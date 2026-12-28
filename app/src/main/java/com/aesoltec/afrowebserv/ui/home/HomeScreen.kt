@@ -1,6 +1,6 @@
 package com.aesoltec.afrowebserv.ui.home
 
-import androidx.compose.animation.AnimatedVisibility
+import android.widget.Toast
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -29,13 +29,16 @@ import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Bolt
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.ConfirmationNumber
+import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.Devices
+import androidx.compose.material.icons.filled.Dns
 import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.ErrorOutline
 import androidx.compose.material.icons.filled.Language
 import androidx.compose.material.icons.filled.Memory
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.NetworkCheck
+import androidx.compose.material.icons.filled.OpenInBrowser
 import androidx.compose.material.icons.filled.Print
 import androidx.compose.material.icons.filled.Radar
 import androidx.compose.material.icons.filled.Refresh
@@ -63,6 +66,8 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
+import androidx.compose.material3.Switch
+import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -76,7 +81,10 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.style.TextOverflow
@@ -85,6 +93,7 @@ import androidx.compose.ui.unit.sp
 import com.aesoltec.afrowebserv.data.mikhmon.MikhmonSite
 import com.aesoltec.afrowebserv.data.mikhmon.VoucherTemplate
 import com.aesoltec.afrowebserv.data.routeros.RouterTelemetry
+import com.aesoltec.afrowebserv.data.server.LocalServerStatus
 import com.aesoltec.afrowebserv.ui.theme.AfroError
 import com.aesoltec.afrowebserv.ui.theme.AfroErrorContainer
 import com.aesoltec.afrowebserv.ui.theme.AfroGoldContainer
@@ -110,6 +119,10 @@ import com.aesoltec.afrowebserv.ui.theme.JetBrainsMonoFontFamily
 @Composable
 fun HomeScreen(
     uiState: DashboardUiState,
+    localServerStatus: LocalServerStatus,
+    onToggleLocalServer: (Boolean) -> Unit,
+    onOpenLocalWeb: (String) -> Unit,
+    onOpenLocalMikhmon: (MikhmonSite) -> Unit,
     onSelectSite: (MikhmonSite) -> Unit,
     onRefreshTelemetry: () -> Unit,
     onDiscoverMndp: () -> Unit,
@@ -216,6 +229,19 @@ fun HomeScreen(
         item {
             Box(modifier = Modifier.padding(horizontal = 16.dp)) {
                 ConnectedDeviceMetricsGrid(telemetry = telemetry)
+            }
+        }
+
+        // 3b. Embedded Local Web Server (127.0.0.1) Card
+        item {
+            Box(modifier = Modifier.padding(horizontal = 16.dp)) {
+                LocalWebServerCard(
+                    serverStatus = localServerStatus,
+                    selectedSite = selectedSite,
+                    onToggle = onToggleLocalServer,
+                    onOpenLocalHub = { onOpenLocalWeb(localServerStatus.baseUrl) },
+                    onOpenMikhmon = { selectedSite?.let(onOpenLocalMikhmon) }
+                )
             }
         }
 
@@ -380,6 +406,7 @@ fun HomeScreen(
                     isSelected = isSelected,
                     isOnline = if (isSelected) (telemetry?.reachable == true) else null,
                     onSelect = { onSelectSite(site) },
+                    onOpenLocalMikhmon = { onOpenLocalMikhmon(site) },
                     onOpenAfroBox = { onOpenAfroBox(site) },
                     onOpenWebFig = { onOpenWebFig(site.ip) },
                     onEdit = {
@@ -1147,11 +1174,136 @@ private fun CompactToolChip(
 }
 
 @Composable
+private fun LocalWebServerCard(
+    serverStatus: LocalServerStatus,
+    selectedSite: MikhmonSite?,
+    onToggle: (Boolean) -> Unit,
+    onOpenLocalHub: () -> Unit,
+    onOpenMikhmon: () -> Unit
+) {
+    val context = LocalContext.current
+    val clipboard = LocalClipboardManager.current
+
+    Card(
+        shape = RoundedCornerShape(20.dp),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+        border = BorderStroke(
+            width = 1.dp,
+            color = if (serverStatus.isRunning) AfroGreenPrimary.copy(alpha = 0.35f) else MaterialTheme.colorScheme.outline
+        ),
+        elevation = CardDefaults.cardElevation(defaultElevation = 2.dp),
+        modifier = Modifier
+            .fillMaxWidth()
+            .testTag("local_web_server_card")
+    ) {
+        Column(modifier = Modifier.padding(16.dp)) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Box(
+                    modifier = Modifier
+                        .size(40.dp)
+                        .clip(RoundedCornerShape(12.dp))
+                        .background(if (serverStatus.isRunning) AfroSuccessContainer else AfroErrorContainer),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.Dns,
+                        contentDescription = null,
+                        tint = if (serverStatus.isRunning) AfroSuccess else AfroError,
+                        modifier = Modifier.size(22.dp)
+                    )
+                }
+                Spacer(modifier = Modifier.width(12.dp))
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = "Serveur Local Mikhmon",
+                        style = MaterialTheme.typography.titleMedium,
+                        color = MaterialTheme.colorScheme.onSurface
+                    )
+                    Text(
+                        text = if (serverStatus.isRunning) {
+                            "${serverStatus.baseUrl} · ${serverStatus.requestsServed} req."
+                        } else {
+                            serverStatus.lastError ?: "Serveur local arrêté (127.0.0.1)"
+                        },
+                        fontFamily = JetBrainsMonoFontFamily,
+                        fontSize = 12.sp,
+                        color = if (serverStatus.isRunning) AfroGreenPrimary else AfroError,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+                IconButton(
+                    onClick = {
+                        clipboard.setText(AnnotatedString(serverStatus.baseUrl))
+                        Toast.makeText(context, "URL copiée : ${serverStatus.baseUrl}", Toast.LENGTH_SHORT).show()
+                    },
+                    modifier = Modifier.testTag("btn_copy_local_url")
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.ContentCopy,
+                        contentDescription = "Copier l'URL locale",
+                        tint = AfroTextMuted
+                    )
+                }
+                Switch(
+                    checked = serverStatus.isRunning,
+                    onCheckedChange = onToggle,
+                    colors = SwitchDefaults.colors(
+                        checkedThumbColor = Color.White,
+                        checkedTrackColor = AfroGreenPrimary
+                    ),
+                    modifier = Modifier.testTag("switch_local_server")
+                )
+            }
+
+            Spacer(modifier = Modifier.height(10.dp))
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                OutlinedButton(
+                    onClick = onOpenLocalHub,
+                    enabled = serverStatus.isRunning,
+                    shape = RoundedCornerShape(12.dp),
+                    modifier = Modifier
+                        .weight(1f)
+                        .height(48.dp)
+                        .testTag("btn_open_local_127")
+                ) {
+                    Icon(Icons.Default.OpenInBrowser, contentDescription = null, modifier = Modifier.size(18.dp))
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Text("127.0.0.1", maxLines = 1)
+                }
+                Button(
+                    onClick = onOpenMikhmon,
+                    enabled = serverStatus.isRunning && selectedSite != null,
+                    shape = RoundedCornerShape(12.dp),
+                    colors = ButtonDefaults.buttonColors(containerColor = AfroGreenPrimary),
+                    modifier = Modifier
+                        .weight(1.3f)
+                        .height(48.dp)
+                        .testTag("btn_open_local_mikhmon")
+                ) {
+                    Icon(Icons.Default.Language, contentDescription = null, modifier = Modifier.size(18.dp))
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Text("Ouvrir Mikhmon", maxLines = 1, overflow = TextOverflow.Ellipsis)
+                }
+            }
+        }
+    }
+}
+
+@Composable
 fun MikhmonCard(
     site: MikhmonSite,
     isSelected: Boolean,
     isOnline: Boolean?,
     onSelect: () -> Unit,
+    onOpenLocalMikhmon: () -> Unit,
     onOpenAfroBox: () -> Unit,
     onOpenWebFig: () -> Unit,
     onEdit: () -> Unit,
@@ -1224,6 +1376,17 @@ fun MikhmonCard(
                 )
             }
 
+            IconButton(
+                onClick = onOpenLocalMikhmon,
+                modifier = Modifier.testTag("btn_open_mikhmon_${site.id}")
+            ) {
+                Icon(
+                    imageVector = Icons.Default.OpenInBrowser,
+                    contentDescription = "Ouvrir Mikhmon (127.0.0.1)",
+                    tint = AfroGreenPrimary
+                )
+            }
+
             Box {
                 IconButton(
                     onClick = { menuExpanded = true },
@@ -1240,6 +1403,13 @@ fun MikhmonCard(
                     expanded = menuExpanded,
                     onDismissRequest = { menuExpanded = false }
                 ) {
+                    DropdownMenuItem(
+                        text = { Text("Ouvrir Mikhmon (127.0.0.1)") },
+                        onClick = {
+                            menuExpanded = false
+                            onOpenLocalMikhmon()
+                        }
+                    )
                     DropdownMenuItem(
                         text = { Text("Ouvrir AfroBox (Gestion Rapide)") },
                         onClick = {

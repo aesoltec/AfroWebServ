@@ -14,6 +14,8 @@ import com.aesoltec.afrowebserv.data.network.NetworkInfo
 import com.aesoltec.afrowebserv.data.routeros.HotspotUser
 import com.aesoltec.afrowebserv.data.routeros.RouterOsApiClient
 import com.aesoltec.afrowebserv.data.routeros.RouterTelemetry
+import com.aesoltec.afrowebserv.data.server.LocalMikhmonServer
+import com.aesoltec.afrowebserv.data.server.LocalServerStatus
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -45,9 +47,23 @@ class DashboardViewModel(application: Application) : AndroidViewModel(applicatio
 
     private val _uiState = MutableStateFlow(DashboardUiState())
     val uiState: StateFlow<DashboardUiState> = _uiState.asStateFlow()
+    val localServerStatus: StateFlow<LocalServerStatus> = LocalMikhmonServer.status
 
     init {
+        LocalMikhmonServer.start(application)
         loadSitesAndRefresh()
+    }
+
+    fun toggleLocalServer(enable: Boolean) {
+        if (enable) {
+            LocalMikhmonServer.start(getApplication())
+        } else {
+            LocalMikhmonServer.stop()
+        }
+    }
+
+    fun restartLocalServer() {
+        LocalMikhmonServer.restart(getApplication())
     }
 
     fun loadSitesAndRefresh() {
@@ -142,6 +158,7 @@ class DashboardViewModel(application: Application) : AndroidViewModel(applicatio
 
     fun importFromZip(inputStream: InputStream): Int {
         val count = repository.importFromMikhmonZip(inputStream)
+        LocalMikhmonServer.refreshInstalledApps(getApplication())
         loadSitesAndRefresh()
         return count
     }

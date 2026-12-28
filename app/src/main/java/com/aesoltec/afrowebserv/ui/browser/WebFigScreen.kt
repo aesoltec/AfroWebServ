@@ -71,6 +71,7 @@ import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
+import com.aesoltec.afrowebserv.data.server.LocalMikhmonServer
 import com.aesoltec.afrowebserv.ui.theme.AfroGoldSecondary
 import com.aesoltec.afrowebserv.ui.theme.AfroGreenDark
 import com.aesoltec.afrowebserv.ui.theme.AfroGreenLight
@@ -109,7 +110,7 @@ fun WebFigScreen(
     }
 
     LaunchedEffect(initialUrl) {
-        val target = resolveBestWebUrl(initialUrl)
+        val target = resolveBestWebUrl(context, initialUrl)
         urlText = target
         resolvedTargetUrl = target
     }
@@ -171,7 +172,7 @@ fun WebFigScreen(
                 Button(
                     onClick = {
                         scope.launch {
-                            val target = resolveBestWebUrl(urlText)
+                            val target = resolveBestWebUrl(context, urlText)
                             urlText = target
                             webViewInstance?.loadUrl(target)
                         }
@@ -385,22 +386,40 @@ fun WebFigScreen(
     }
 }
 
-private suspend fun resolveBestWebUrl(raw: String): String = withContext(Dispatchers.IO) {
+private suspend fun resolveBestWebUrl(context: Context, raw: String): String = withContext(Dispatchers.IO) {
     val trimmed = raw.trim().ifEmpty { "192.168.88.1" }
+    val withoutScheme = trimmed.removePrefix("http://").removePrefix("https://")
+    val hostPortPart = withoutScheme.substringBefore("/")
+    val pathSuffix = if (withoutScheme.contains("/")) "/" + withoutScheme.substringAfter("/") else ""
+    val hostOnly = hostPortPart.substringBefore(":")
+    val explicitPort = if (hostPortPart.contains(":")) hostPortPart.substringAfter(":").toIntOrNull() else null
+
+    val isLocalHost = hostOnly == "127.0.0.1" || hostOnly.equals("localhost", ignoreCase = true)
+    if (isLocalHost) {
+        if (!LocalMikhmonServer.status.value.isRunning) {
+            LocalMikhmonServer.start(context.applicationContext)
+        }
+        val activeBase = LocalMikhmonServer.status.value.baseUrl
+        if (explicitPort == null || explicitPort == 80) {
+            return@withContext "$activeBase$pathSuffix"
+        }
+        return@withContext "http://127.0.0.1:$explicitPort$pathSuffix"
+    }
+
     if (trimmed.startsWith("http://") || trimmed.startsWith("https://")) {
         return@withContext trimmed
     }
-    val host = trimmed.substringBefore("/")
+
     val candidates = listOf(
         80 to "http://$trimmed",
         443 to "https://$trimmed",
-        8080 to "http://$host:8080",
-        8443 to "https://$host:8443"
+        8080 to "http://$hostOnly:8080$pathSuffix",
+        8443 to "https://$hostOnly:8443$pathSuffix"
     )
     for ((port, url) in candidates) {
         try {
             Socket().use { s ->
-                s.connect(InetSocketAddress(host, port), 450)
+                s.connect(InetSocketAddress(hostOnly, port), 450)
                 return@withContext url
             }
         } catch (_: Exception) { }

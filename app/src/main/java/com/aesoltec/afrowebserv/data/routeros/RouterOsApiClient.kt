@@ -114,6 +114,23 @@ data class DhcpLease(
     val status: String = ""
 )
 
+data class PppSecretItem(
+    val id: String = "",
+    val name: String = "",
+    val profile: String = "",
+    val service: String = "pppoe",
+    val disabled: Boolean = false,
+    val comment: String = ""
+)
+
+data class PppActiveItem(
+    val id: String = "",
+    val name: String = "",
+    val address: String = "",
+    val uptime: String = "",
+    val callerId: String = ""
+)
+
 class RouterOsApiClient(
     private val host: String,
     private val port: Int = 8728,
@@ -551,6 +568,65 @@ class RouterOsApiClient(
             writeSentence(listOf("/ip/hotspot/active/remove", "=.id=$id"))
             val reply = readAllSentences().flatten()
             reply.contains("!done")
+        } catch (_: Exception) { false }
+    }
+
+    suspend fun getPppSecrets(): List<PppSecretItem> = withContext(Dispatchers.IO) {
+        val list = mutableListOf<PppSecretItem>()
+        try {
+            writeSentence(listOf("/ppp/secret/print"))
+            for (s in readAllSentences()) {
+                if (s.contains("!re")) {
+                    val m = parseSentenceMap(s)
+                    list.add(
+                        PppSecretItem(
+                            id = m[".id"] ?: "",
+                            name = m["name"] ?: "",
+                            profile = m["profile"] ?: "default",
+                            service = m["service"] ?: "pppoe",
+                            disabled = m["disabled"] == "true",
+                            comment = m["comment"] ?: ""
+                        )
+                    )
+                }
+            }
+        } catch (_: Exception) { }
+        list
+    }
+
+    suspend fun getPppActive(): List<PppActiveItem> = withContext(Dispatchers.IO) {
+        val list = mutableListOf<PppActiveItem>()
+        try {
+            writeSentence(listOf("/ppp/active/print"))
+            for (s in readAllSentences()) {
+                if (s.contains("!re")) {
+                    val m = parseSentenceMap(s)
+                    list.add(
+                        PppActiveItem(
+                            id = m[".id"] ?: "",
+                            name = m["name"] ?: "",
+                            address = m["address"] ?: "",
+                            uptime = m["uptime"] ?: "",
+                            callerId = m["caller-id"] ?: ""
+                        )
+                    )
+                }
+            }
+        } catch (_: Exception) { }
+        list
+    }
+
+    suspend fun setPppSecretDisabled(id: String, disabled: Boolean): Boolean = withContext(Dispatchers.IO) {
+        try {
+            writeSentence(listOf("/ppp/secret/set", "=.id=$id", "=disabled=${if (disabled) "yes" else "no"}"))
+            readAllSentences().flatten().contains("!done")
+        } catch (_: Exception) { false }
+    }
+
+    suspend fun removePppActive(id: String): Boolean = withContext(Dispatchers.IO) {
+        try {
+            writeSentence(listOf("/ppp/active/remove", "=.id=$id"))
+            readAllSentences().flatten().contains("!done")
         } catch (_: Exception) { false }
     }
 

@@ -54,6 +54,7 @@ import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import androidx.navigation.toRoute
 import com.aesoltec.afrowebserv.data.mikhmon.MikhmonSite
+import com.aesoltec.afrowebserv.data.server.LocalMikhmonServer
 import com.aesoltec.afrowebserv.data.vault.VaultCrypto
 import com.aesoltec.afrowebserv.ui.afrobox.AfroBoxScreen
 import com.aesoltec.afrowebserv.ui.antennes.AntennesScreen
@@ -194,6 +195,7 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        LocalMikhmonServer.start(applicationContext)
         enableEdgeToEdge()
         setContent {
             AfroWebServTheme {
@@ -235,6 +237,7 @@ class MainActivity : ComponentActivity() {
         activeDashboardVm = dashboardViewModel
 
         val dashboardState by dashboardViewModel.uiState.collectAsStateWithLifecycle()
+        val localServerStatus by dashboardViewModel.localServerStatus.collectAsStateWithLifecycle()
         val navBackStackEntry by navController.currentBackStackEntryAsState()
         val currentDestination = navBackStackEntry?.destination
 
@@ -378,6 +381,15 @@ class MainActivity : ComponentActivity() {
                             composable<HomeRoute> {
                                 HomeScreen(
                                     uiState = dashboardState,
+                                    localServerStatus = localServerStatus,
+                                    onToggleLocalServer = { enable -> dashboardViewModel.toggleLocalServer(enable) },
+                                    onOpenLocalWeb = { url -> navController.navigate(WebFigRoute(url)) },
+                                    onOpenLocalMikhmon = { site ->
+                                        if (!localServerStatus.isRunning) {
+                                            LocalMikhmonServer.start(applicationContext)
+                                        }
+                                        navController.navigate(WebFigRoute(LocalMikhmonServer.mikhmonUrlForSite(site)))
+                                    },
                                     onSelectSite = { dashboardViewModel.selectSite(it) },
                                     onRefreshTelemetry = { dashboardViewModel.refreshTelemetry() },
                                     onDiscoverMndp = { dashboardViewModel.discoverMikroTikMndp() },

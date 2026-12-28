@@ -21,7 +21,8 @@ data class MikhmonSite(
 )
 
 class MikhmonRepository(context: Context) {
-    private val prefs = context.getSharedPreferences("mikhmon_sites_prefs", Context.MODE_PRIVATE)
+    private val appContext = context.applicationContext
+    private val prefs = appContext.getSharedPreferences("mikhmon_sites_prefs", Context.MODE_PRIVATE)
 
     companion object {
         val DEFAULT_SITES = listOf(
@@ -171,25 +172,35 @@ class MikhmonRepository(context: Context) {
     }
 
     /**
-     * Parses Mikhmon ZIP backups or Mikhmon folder archives containing include/config.php
-     * and extracts configured routers into AfroWebServ.
+     * Parses Mikhmon ZIP backups or Mikhmon folder archives containing include/config.php,
+     * extracts configured routers into AfroWebServ, and deploys web files into filesDir/htdocs.
      */
     fun importFromMikhmonZip(inputStream: InputStream): Int {
         val imported = mutableListOf<MikhmonSite>()
         var foundFolders = 0
+        val htdocsRoot = java.io.File(appContext.filesDir, "htdocs").apply { mkdirs() }
+        val htdocsCanonical = htdocsRoot.canonicalPath
 
         ZipInputStream(inputStream).use { zip ->
             var entry = zip.nextEntry
             while (entry != null) {
-                val entryName = entry.name
-                if (!entry.isDirectory && entryName.endsWith("include/config.php")) {
-                    foundFolders++
-                    val folderName = entryName.substringBefore("/include/config.php")
-                        .substringAfterLast("/")
-                        .ifEmpty { "Mikhmon-Import" }
-                    val content = zip.bufferedReader(Charsets.UTF_8).readText()
-                    val parsed = parseMikhmonConfigPhp(content, folderName)
-                    imported.addAll(parsed)
+                val entryName = entry.name.replace("\\", "/")
+                if (!entry.isDirectory) {
+                    if (entryName.endsWith("include/config.php")) {
+                        foundFolders++
+                        val folderName = entryName.substringBefore("/include/config.php")
+                            .substringAfterLast("/")
+                            .ifEmpty { "Mikhmon-Import" }
+                        val content = zip.bufferedReader(Charsets.UTF_8).readText()
+                        val parsed = parseMikhmonConfigPhp(content, folderName)
+                        imported.addAll(parsed)
+                    } else {
+                        val dest = java.io.File(htdocsRoot, entryName)
+                        if (dest.canonicalPath.startsWith(htdocsCanonical + java.io.File.separator)) {
+                            dest.parentFile?.mkdirs()
+                            dest.outputStream().use { out -> zip.copyTo(out) }
+                        }
+                    }
                 }
                 entry = zip.nextEntry
             }
