@@ -1,6 +1,0 @@
-{
-  "name": "AfroWebServ",
-  "description": "Suite d'administration réseau et serveur web local par AESOLTEC AFRIQUE : serveur HTTP embarqué, gestion MikroTik (API, Hotspot, PPP/PPPoE), assistant de configuration, portail captif, scanner IP et parc d'antennes.",
-  "requestFramePermissions": [],
-  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
-}
