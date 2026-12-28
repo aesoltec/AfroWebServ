@@ -1,29 +1,41 @@
 package com.example.ui.screens
 
 import android.annotation.SuppressLint
+import android.content.Context
 import android.net.http.SslError
+import android.print.PrintAttributes
+import android.print.PrintManager
+import android.webkit.JavascriptInterface
 import android.webkit.SslErrorHandler
 import android.webkit.WebChromeClient
 import android.webkit.WebResourceError
 import android.webkit.WebResourceRequest
 import android.webkit.WebView
 import android.webkit.WebViewClient
+import android.widget.Toast
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.automirrored.rounded.ArrowForward
 import androidx.compose.material.icons.rounded.DesktopWindows
 import androidx.compose.material.icons.rounded.ErrorOutline
+import androidx.compose.material.icons.rounded.Home
+import androidx.compose.material.icons.rounded.Print
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Smartphone
 import androidx.compose.material3.AlertDialog
@@ -45,7 +57,9 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import com.example.ui.components.AfroTopBar
@@ -58,6 +72,7 @@ fun WebBrowserScreen(
     onBack: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    val context = LocalContext.current
     var urlInput by remember(initialUrl) { mutableStateOf(initialUrl) }
     var activeUrl by remember(initialUrl) { mutableStateOf(normalizeUrl(initialUrl)) }
     var progress by remember { mutableIntStateOf(0) }
@@ -67,14 +82,36 @@ fun WebBrowserScreen(
     var pendingSslHost by remember { mutableStateOf("") }
     var webViewRef by remember { mutableStateOf<WebView?>(null) }
 
+    fun triggerPrint(jobName: String = "Mikhmon") {
+        val view = webViewRef
+        if (view == null) {
+            Toast.makeText(context, "Page non prête pour l’impression.", Toast.LENGTH_SHORT).show()
+            return
+        }
+        val pm = context.getSystemService(Context.PRINT_SERVICE) as? PrintManager
+        if (pm == null) {
+            Toast.makeText(context, "Service d’impression Android indisponible.", Toast.LENGTH_LONG).show()
+            return
+        }
+        runCatching {
+            val safeTitle = view.title?.takeIf { it.isNotBlank() }?.take(48) ?: jobName
+            val attrs = PrintAttributes.Builder()
+                .setMediaSize(PrintAttributes.MediaSize.ISO_A4)
+                .build()
+            pm.print(safeTitle, view.createPrintDocumentAdapter(safeTitle), attrs)
+        }.onFailure { err ->
+            Toast.makeText(context, "Erreur impression : ${err.localizedMessage}", Toast.LENGTH_LONG).show()
+        }
+    }
+
     Column(
         modifier = modifier
             .fillMaxSize()
             .background(MaterialTheme.colorScheme.background),
     ) {
         AfroTopBar(
-            title = "Navigateur / WebFig",
-            subtitle = if (desktopMode) "Mode Bureau actif" else "Mode Mobile",
+            title = "Navigateur / Mikhmon",
+            subtitle = if (desktopMode) "Mode Bureau actif" else "Mode Mobile • Impression A4",
             onBack = onBack,
             actions = {
                 IconButton(
@@ -94,39 +131,92 @@ fun WebBrowserScreen(
                 }
             },
         )
-        Surface(color = MaterialTheme.colorScheme.surface, tonalElevation = 2.dp) {
-            Column(Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 6.dp)) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+
+        // Barre d'actions principale fidèle à la capture : Accueil | Actualiser | Imprimer
+        Surface(color = MaterialTheme.colorScheme.background) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 10.dp, vertical = 6.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                OutlinedButton(
+                    onClick = onBack,
+                    shape = RoundedCornerShape(14.dp),
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 10.dp),
+                    modifier = Modifier
+                        .weight(1f)
+                        .heightIn(min = 48.dp)
+                        .testTag("browser_home_button"),
                 ) {
-                    IconButton(onClick = { if (webViewRef?.canGoBack() == true) webViewRef?.goBack() }) {
-                        Icon(Icons.AutoMirrored.Rounded.ArrowBack, "Page précédente")
-                    }
-                    IconButton(onClick = { if (webViewRef?.canGoForward() == true) webViewRef?.goForward() }) {
-                        Icon(Icons.AutoMirrored.Rounded.ArrowForward, "Page suivante")
-                    }
-                    OutlinedTextField(
-                        value = urlInput,
-                        onValueChange = { urlInput = it },
-                        placeholder = { Text("http://192.168.88.1") },
-                        singleLine = true,
-                        modifier = Modifier.weight(1f),
-                    )
-                    Button(
-                        onClick = {
-                            errorMessage = null
-                            activeUrl = normalizeUrl(urlInput)
-                            webViewRef?.loadUrl(activeUrl)
-                        },
-                        shape = RoundedCornerShape(10.dp),
-                        modifier = Modifier.testTag("browser_go_button"),
-                    ) {
-                        Text("Aller")
-                    }
-                    IconButton(onClick = { errorMessage = null; webViewRef?.reload() }) {
-                        Icon(Icons.Rounded.Refresh, "Actualiser")
-                    }
+                    Icon(Icons.Rounded.Home, contentDescription = null, modifier = Modifier.size(18.dp))
+                    Spacer(Modifier.width(4.dp))
+                    Text("Accueil", maxLines = 1, fontWeight = FontWeight.SemiBold)
+                }
+                OutlinedButton(
+                    onClick = {
+                        errorMessage = null
+                        webViewRef?.reload()
+                    },
+                    shape = RoundedCornerShape(14.dp),
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 10.dp),
+                    modifier = Modifier
+                        .weight(1f)
+                        .heightIn(min = 48.dp)
+                        .testTag("browser_refresh_button"),
+                ) {
+                    Icon(Icons.Rounded.Refresh, contentDescription = null, modifier = Modifier.size(18.dp))
+                    Spacer(Modifier.width(4.dp))
+                    Text("Actualiser", maxLines = 1, fontWeight = FontWeight.SemiBold)
+                }
+                Button(
+                    onClick = { triggerPrint("Mikhmon") },
+                    shape = RoundedCornerShape(14.dp),
+                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 10.dp),
+                    modifier = Modifier
+                        .weight(1f)
+                        .heightIn(min = 48.dp)
+                        .testTag("browser_print_button"),
+                ) {
+                    Icon(Icons.Rounded.Print, contentDescription = null, modifier = Modifier.size(18.dp))
+                    Spacer(Modifier.width(4.dp))
+                    Text("Imprimer", maxLines = 1, fontWeight = FontWeight.SemiBold)
+                }
+            }
+        }
+
+        // Barre d'adresse compacte
+        Surface(color = MaterialTheme.colorScheme.surface, tonalElevation = 2.dp) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(4.dp),
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 4.dp),
+            ) {
+                IconButton(onClick = { if (webViewRef?.canGoBack() == true) webViewRef?.goBack() }) {
+                    Icon(Icons.AutoMirrored.Rounded.ArrowBack, "Page précédente")
+                }
+                IconButton(onClick = { if (webViewRef?.canGoForward() == true) webViewRef?.goForward() }) {
+                    Icon(Icons.AutoMirrored.Rounded.ArrowForward, "Page suivante")
+                }
+                OutlinedTextField(
+                    value = urlInput,
+                    onValueChange = { urlInput = it },
+                    placeholder = { Text("http://192.168.88.1") },
+                    singleLine = true,
+                    modifier = Modifier.weight(1f),
+                )
+                Button(
+                    onClick = {
+                        errorMessage = null
+                        activeUrl = normalizeUrl(urlInput)
+                        webViewRef?.loadUrl(activeUrl)
+                    },
+                    shape = RoundedCornerShape(10.dp),
+                    modifier = Modifier.testTag("browser_go_button"),
+                ) {
+                    Text("Aller")
                 }
             }
         }
@@ -148,9 +238,25 @@ fun WebBrowserScreen(
                         settings.displayZoomControls = false
                         settings.useWideViewPort = true
                         settings.loadWithOverviewMode = true
+                        settings.allowFileAccess = false
+                        addJavascriptInterface(
+                            object {
+                                @JavascriptInterface
+                                fun print() {
+                                    post { triggerPrint("Tickets") }
+                                }
+                            },
+                            "Afro",
+                        )
                         webChromeClient = object : WebChromeClient() {
                             override fun onProgressChanged(view: WebView?, newProgress: Int) {
                                 progress = newProgress
+                                if (newProgress == 100) {
+                                    view?.evaluateJavascript(
+                                        "window.print=function(){if(window.Afro&&window.Afro.print){window.Afro.print();}};",
+                                        null,
+                                    )
+                                }
                             }
                         }
                         webViewClient = object : WebViewClient() {
@@ -162,6 +268,10 @@ fun WebBrowserScreen(
 
                             override fun onPageFinished(view: WebView?, url: String?) {
                                 if (!url.isNullOrBlank()) urlInput = url
+                                view?.evaluateJavascript(
+                                    "window.print=function(){if(window.Afro&&window.Afro.print){window.Afro.print();}};",
+                                    null,
+                                )
                             }
 
                             override fun onReceivedError(view: WebView?, request: WebResourceRequest?, error: WebResourceError?) {

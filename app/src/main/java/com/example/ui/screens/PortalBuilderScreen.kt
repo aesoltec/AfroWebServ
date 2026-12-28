@@ -40,8 +40,13 @@ import androidx.compose.material.icons.rounded.Palette
 import androidx.compose.material.icons.rounded.Print
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Save
+import androidx.compose.material.icons.rounded.Sync
+import androidx.compose.material.icons.rounded.Upload
+import androidx.compose.material.icons.rounded.Warning
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Checkbox
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -51,6 +56,7 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -64,6 +70,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import com.example.MainViewModel
@@ -77,6 +84,8 @@ import com.example.ui.components.ScriptViewerDialog
 import com.example.ui.components.StatusPill
 import com.example.ui.theme.Emerald100
 import com.example.ui.theme.Emerald700
+import com.example.ui.theme.Gold100
+import com.example.ui.theme.Gold700
 import com.example.ui.theme.JetBrainsMono
 import com.example.ui.theme.RoseStatus
 
@@ -88,6 +97,10 @@ fun PortalBuilderScreen(
     serverUrl: String,
     onBack: () -> Unit,
     onPreviewInBrowser: (String) -> Unit,
+    routerProfiles: List<String> = emptyList(),
+    defaultRouterHost: String = "192.168.88.1",
+    defaultRouterApiPort: Int = 8728,
+    defaultRouterUser: String = "admin",
     modifier: Modifier = Modifier,
 ) {
     val context = LocalContext.current
@@ -95,12 +108,26 @@ fun PortalBuilderScreen(
     var step by remember { mutableIntStateOf(0) }
     var previewPage by remember { mutableStateOf("login") }
 
+    val realBaseAssets = remember(context) {
+        HotspotPortalGenerator.loadRealPortalAssets(context.assets)
+    }
+
+    // Router FTP upload dialog state
+    var showUploadDialog by remember { mutableStateOf(false) }
+    var uploadHost by remember(defaultRouterHost) { mutableStateOf(defaultRouterHost) }
+    var uploadApiPort by remember(defaultRouterApiPort) { mutableStateOf(defaultRouterApiPort.toString()) }
+    var uploadUser by remember(defaultRouterUser) { mutableStateOf(defaultRouterUser) }
+    var uploadPassword by remember { mutableStateOf("") }
+    var isUploading by remember { mutableStateOf(false) }
+    var uploadResultText by remember { mutableStateOf<String?>(null) }
+    var uploadIsError by remember { mutableStateOf(false) }
+
     // Voucher generator state
     var batchPrefix by remember { mutableStateOf("AES") }
     var codeLength by remember { mutableStateOf("6") }
     var batchCount by remember { mutableStateOf("50") }
     var batchPerPage by remember { mutableStateOf("50") }
-    var batchProfile by remember { mutableStateOf("default") }
+    var batchProfile by remember { mutableStateOf(routerProfiles.firstOrNull() ?: "default") }
     var batchLimit by remember { mutableStateOf("1d") }
     var batchPlan by remember { mutableStateOf(cfg.packages.firstOrNull()?.label ?: "Pass 24h") }
     var batchPrice by remember { mutableStateOf(cfg.packages.firstOrNull()?.price ?: "300 FCFA") }
@@ -112,9 +139,17 @@ fun PortalBuilderScreen(
         ActivityResultContracts.CreateDocument("application/zip")
     ) { uri ->
         if (uri != null) {
-            val bytes = HotspotPortalGenerator.buildZipBytes(cfg)
+            val routerIp = uploadHost.ifBlank { "10.10.10.1" }
+            val bytes = HotspotPortalGenerator.buildZipBytes(cfg, context.assets, routerIp)
             viewModel.writeUriBytes(context, uri, bytes) { ok ->
-                viewModel.notify(if (ok) "pages-hotspot.zip exporté" else "Échec de l’export ZIP")
+                val msg = if (ok && realBaseAssets.isNotEmpty()) {
+                    "pages-hotspot.zip exporté (${realBaseAssets.size + 1} fichiers, sous-dossiers & binaires préservés)"
+                } else if (ok) {
+                    "pages-hotspot.zip exporté"
+                } else {
+                    "Échec de l’export ZIP"
+                }
+                viewModel.notify(msg)
             }
         }
     }
@@ -219,7 +254,11 @@ fun PortalBuilderScreen(
                             ) {
                                 Icon(Icons.Rounded.Palette, null, tint = Emerald700)
                                 Text(
-                                    "Les 3 modèles incluent login.html, status.html, logout.html et style.css prêts à déposer dans le dossier /hotspot MikroTik.",
+                                    if (realBaseAssets.isNotEmpty()) {
+                                        "Portail réel intégré (${realBaseAssets.size} fichiers assets/portail-hotspot) : login, status, logout, error, alogin, CHAP (md5.js), voucher/compte/QR, css/, img/, favicon.ico et xml/."
+                                    } else {
+                                        "Les modèles incluent login.html, status.html, logout.html et style.css prêts à déposer dans le dossier /hotspot MikroTik."
+                                    },
                                     style = MaterialTheme.typography.bodySmall,
                                     color = MaterialTheme.colorScheme.onSurface,
                                 )
@@ -380,11 +419,38 @@ fun PortalBuilderScreen(
                                             "p${System.currentTimeMillis()}",
                                             "Nouveau Pass",
                                             "6 Heures",
-                                            "200 FCFA",
+                                            "200 ${cfg.currency.ifBlank { "FCFA" }}",
                                         )
                                     )
                                 }) {
                                     Text("+ Ajouter un forfait")
+                                }
+                                val realRouterProfiles = remember(routerProfiles) {
+                                    routerProfiles.map { it.trim() }.filter { it.isNotEmpty() }.distinct()
+                                }
+                                if (realRouterProfiles.isNotEmpty()) {
+                                    OutlinedButton(
+                                        onClick = {
+                                            val merged = HotspotPortalGenerator.mergeRealProfiles(
+                                                existing = cfg.packages,
+                                                routerProfiles = realRouterProfiles,
+                                                currency = cfg.currency.ifBlank { "FCFA" },
+                                            )
+                                            cfg = cfg.copy(packages = merged)
+                                            viewModel.notify("${merged.size} profil(s) MikroTik synchronisé(s) — vérifiez les tarifs")
+                                        },
+                                        modifier = Modifier.fillMaxWidth().testTag("portal_sync_profiles_button"),
+                                    ) {
+                                        Icon(Icons.Rounded.Sync, null, modifier = Modifier.size(18.dp))
+                                        Spacer(Modifier.width(6.dp))
+                                        Text("Synchroniser profils MikroTik (${realRouterProfiles.size})")
+                                    }
+                                } else {
+                                    Text(
+                                        "Connectez un routeur dans AfroBox pour importer les profils Hotspot réels.",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    )
                                 }
                                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
                                     Button(
@@ -402,6 +468,31 @@ fun PortalBuilderScreen(
                                         Icon(Icons.Rounded.Archive, null, modifier = Modifier.size(18.dp))
                                         Spacer(Modifier.width(4.dp))
                                         Text("Export ZIP")
+                                    }
+                                }
+                                OutlinedButton(
+                                    onClick = {
+                                        uploadResultText = null
+                                        showUploadDialog = true
+                                    },
+                                    modifier = Modifier.fillMaxWidth().testTag("portal_upload_router_button"),
+                                ) {
+                                    Icon(Icons.Rounded.Upload, null, modifier = Modifier.size(18.dp))
+                                    Spacer(Modifier.width(6.dp))
+                                    Text("Envoyer au routeur (FTP)")
+                                }
+                                uploadResultText?.let { msg ->
+                                    Surface(
+                                        shape = RoundedCornerShape(10.dp),
+                                        color = if (uploadIsError) RoseStatus.copy(alpha = 0.12f) else Emerald100.copy(alpha = 0.6f),
+                                        modifier = Modifier.fillMaxWidth(),
+                                    ) {
+                                        Text(
+                                            text = msg,
+                                            color = if (uploadIsError) RoseStatus else Emerald700,
+                                            style = MaterialTheme.typography.bodySmall,
+                                            modifier = Modifier.padding(10.dp),
+                                        )
                                     }
                                 }
                             }
@@ -425,7 +516,11 @@ fun PortalBuilderScreen(
                                     verticalAlignment = Alignment.CenterVertically,
                                 ) {
                                     Text(
-                                        "Aperçu en direct (${HotspotPortalGenerator.templateFor(cfg.templateId).title})",
+                                        if (realBaseAssets.isNotEmpty()) {
+                                            "Aperçu portail réel (CHAP)"
+                                        } else {
+                                            "Aperçu en direct (${HotspotPortalGenerator.templateFor(cfg.templateId).title})"
+                                        },
                                         style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
                                         color = MaterialTheme.colorScheme.primary,
                                     )
@@ -443,8 +538,17 @@ fun PortalBuilderScreen(
                                     }
                                 }
 
-                                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                                    listOf("login" to "login.html", "status" to "status.html", "logout" to "logout.html").forEach { (key, label) ->
+                                Row(
+                                    modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                ) {
+                                    listOf(
+                                        "login" to "login.html",
+                                        "status" to "status.html",
+                                        "logout" to "logout.html",
+                                        "error" to "error.html",
+                                        "alogin" to "alogin.html",
+                                    ).forEach { (key, label) ->
                                         FilterChip(
                                             selected = previewPage == key,
                                             onClick = { previewPage = key },
@@ -454,8 +558,30 @@ fun PortalBuilderScreen(
                                     }
                                 }
 
-                                val previewHtml = remember(cfg, previewPage) {
-                                    HotspotPortalGenerator.buildInlineHtml(cfg, previewPage)
+                                val realPortalTree = remember(realBaseAssets, cfg, uploadHost) {
+                                    if (realBaseAssets.isNotEmpty()) {
+                                        HotspotPortalGenerator.buildRealPortalTree(
+                                            baseFiles = realBaseAssets,
+                                            cfg = cfg,
+                                            routerIp = uploadHost.ifBlank { "10.10.10.1" },
+                                        )
+                                    } else {
+                                        emptyMap()
+                                    }
+                                }
+                                val previewHtml = remember(realPortalTree, cfg, previewPage) {
+                                    if (realPortalTree.isNotEmpty()) {
+                                        HotspotPortalGenerator.buildRealPortalPreviewHtml(realPortalTree, previewPage)
+                                    } else {
+                                        HotspotPortalGenerator.buildInlineHtml(cfg, previewPage)
+                                    }
+                                }
+                                if (realPortalTree.isNotEmpty()) {
+                                    Text(
+                                        "Balises RouterOS \$(…) neutralisées uniquement dans cet aperçu ; conservées intactes dans le ZIP et l’envoi routeur.",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    )
                                 }
                                 Surface(
                                     shape = RoundedCornerShape(14.dp),
@@ -467,6 +593,7 @@ fun PortalBuilderScreen(
                                             WebView(ctx).apply {
                                                 settings.javaScriptEnabled = true
                                                 settings.domStorageEnabled = true
+                                                settings.allowFileAccess = false
                                                 webViewClient = WebViewClient()
                                                 loadDataWithBaseURL("http://${cfg.dnsName}/", previewHtml, "text/html", "UTF-8", null)
                                             }
@@ -761,6 +888,99 @@ fun PortalBuilderScreen(
             warningNote = "Collez ce script dans WinBox / New Terminal ou importez-le pour créer automatiquement les comptes Hotspot.",
             onDismiss = { scriptDialogText = null },
             onCopied = { viewModel.notify(it) },
+        )
+    }
+
+    if (showUploadDialog) {
+        AlertDialog(
+            onDismissRequest = { if (!isUploading) showUploadDialog = false },
+            title = { Text("Envoyer le portail au MikroTik") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Surface(
+                        shape = RoundedCornerShape(10.dp),
+                        color = Gold100,
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(10.dp),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Icon(Icons.Rounded.Warning, null, tint = Gold700, modifier = Modifier.size(18.dp))
+                            Text(
+                                "Le transfert FTP n’est pas chiffré. Utilisez-le uniquement sur votre réseau local de confiance ou via VPN.",
+                                style = MaterialTheme.typography.bodySmall,
+                            )
+                        }
+                    }
+                    OutlinedTextField(
+                        value = uploadHost,
+                        onValueChange = { uploadHost = it.trim() },
+                        label = { Text("IP du routeur") },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth().testTag("portal_ftp_host_input"),
+                    )
+                    OutlinedTextField(
+                        value = uploadApiPort,
+                        onValueChange = { uploadApiPort = it.filter(Char::isDigit) },
+                        label = { Text("Port API (pour html-directory)") },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                    OutlinedTextField(
+                        value = uploadUser,
+                        onValueChange = { uploadUser = it },
+                        label = { Text("Utilisateur RouterOS") },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth().testTag("portal_ftp_user_input"),
+                    )
+                    OutlinedTextField(
+                        value = uploadPassword,
+                        onValueChange = { uploadPassword = it },
+                        label = { Text("Mot de passe RouterOS") },
+                        singleLine = true,
+                        visualTransformation = PasswordVisualTransformation(),
+                        modifier = Modifier.fillMaxWidth().testTag("portal_ftp_password_input"),
+                    )
+                    if (isUploading) {
+                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            CircularProgressIndicator(modifier = Modifier.size(20.dp), strokeWidth = 2.dp)
+                            Text("Envoi binaire FTP des fichiers et sous-dossiers…", style = MaterialTheme.typography.bodySmall)
+                        }
+                    }
+                }
+            },
+            confirmButton = {
+                Button(
+                    enabled = !isUploading && uploadHost.isNotBlank() && uploadUser.isNotBlank(),
+                    onClick = {
+                        isUploading = true
+                        viewModel.uploadPortalToRouter(
+                            host = uploadHost,
+                            apiPort = uploadApiPort.toIntOrNull() ?: 8728,
+                            user = uploadUser,
+                            password = uploadPassword,
+                            cfg = cfg,
+                        ) { res ->
+                            isUploading = false
+                            uploadIsError = res.isFailure
+                            uploadResultText = res.getOrElse { "Échec : ${it.localizedMessage ?: "erreur inconnue"}" }
+                            showUploadDialog = false
+                        }
+                    },
+                    modifier = Modifier.testTag("portal_ftp_confirm_button"),
+                ) {
+                    Text("Envoyer")
+                }
+            },
+            dismissButton = {
+                TextButton(
+                    enabled = !isUploading,
+                    onClick = { showUploadDialog = false },
+                ) {
+                    Text("Annuler")
+                }
+            },
         )
     }
 }

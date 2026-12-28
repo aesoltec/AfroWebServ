@@ -17,6 +17,7 @@ import androidx.compose.material.icons.rounded.ConfirmationNumber
 import androidx.compose.material.icons.rounded.Dashboard
 import androidx.compose.material.icons.rounded.Public
 import androidx.compose.material.icons.rounded.SettingsInputAntenna
+import androidx.compose.material.icons.rounded.Speed
 import androidx.compose.material.icons.rounded.TravelExplore
 import androidx.compose.material.icons.rounded.Web
 import androidx.compose.material3.MaterialTheme
@@ -44,6 +45,7 @@ fun ToolsScreen(
     onOpenScanner: () -> Unit,
     onOpenPortalBuilder: () -> Unit,
     onOpenWebSites: () -> Unit,
+    onOpenNetworkDiagnostics: () -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     Column(
@@ -139,15 +141,28 @@ fun ToolsScreen(
                 }
             }
             item {
-                ElevatedToolTile(
-                    title = "Sites locaux & Serveur HTTP",
-                    subtitle = "Éditer vos pages HTML/CSS/JS, régler le port, mode local/LAN et consulter les journaux en direct",
-                    icon = Icons.Rounded.Web,
-                    startColor = Emerald700Fallback,
-                    endColor = TealAccent,
-                    onClick = onOpenWebSites,
-                    testTag = "tool_websites",
-                )
+                Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    ElevatedToolTile(
+                        title = "Sites locaux & Serveur HTTP",
+                        subtitle = "Mikhmon, pages locales, ZIP & journaux en direct",
+                        icon = Icons.Rounded.Web,
+                        startColor = Emerald700Fallback,
+                        endColor = TealAccent,
+                        onClick = onOpenWebSites,
+                        testTag = "tool_websites",
+                        modifier = Modifier.weight(1f),
+                    )
+                    ElevatedToolTile(
+                        title = "Débit, DNS & DHCP",
+                        subtitle = "Test ping/débit réel, résolveur DNS local & baux DHCP",
+                        icon = Icons.Rounded.Speed,
+                        startColor = SapphireAccent,
+                        endColor = IndigoAccent,
+                        onClick = onOpenNetworkDiagnostics,
+                        testTag = "tool_network_diagnostics",
+                        modifier = Modifier.weight(1f),
+                    )
+                }
                 Spacer(Modifier.height(12.dp))
             }
         }

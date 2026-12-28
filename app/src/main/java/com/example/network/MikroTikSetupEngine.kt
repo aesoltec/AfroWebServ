@@ -26,6 +26,7 @@ object MikroTikSetupEngine {
         sb.appendLine("# ATTENTION : Vérifiez ce script avant exécution.")
         sb.appendLine("# Ne partagez pas ce script s'il contient des mots de passe.")
         sb.appendLine("# ==========================================================")
+        sb.appendLine(":global afroFailed false")
         sb.appendLine()
 
         if (cfg.createBackupFirst) {
@@ -91,14 +92,14 @@ object MikroTikSetupEngine {
 
         if (cfg.enableHotspot) {
             sb.appendLine("# 6. Serveur Hotspot (addresses-per-mac=${cfg.addressesPerMac})")
-            sb.appendLine(":do { /ip hotspot profile add name=hsprof-afro hotspot-address=${cfg.gatewayIp} dns-name=\"${esc(cfg.hotspotDnsName)}\" html-directory=hotspot login-by=$loginMethods ${if (cfg.enableRadius) "use-radius=yes" else "use-radius=no"} } on-error={}")
-            sb.appendLine(":do { /ip hotspot add name=hs-afro interface=\"${esc(cfg.bridgeName)}\" address-pool=pool-hotspot profile=hsprof-afro addresses-per-mac=${cfg.addressesPerMac} disabled=no } on-error={ :log warning \"AfroSetup échec hotspot\" }")
-            sb.appendLine(":do { /ip hotspot user profile set [find default=yes] shared-users=${cfg.hotspotSharedUsers} rate-limit=\"${esc(cfg.hotspotDefaultRateLimit)}\" } on-error={}")
+            sb.appendLine(":do { /ip hotspot profile add name=hsprof-afro hotspot-address=${cfg.gatewayIp} dns-name=\"${esc(cfg.hotspotDnsName)}\" html-directory=hotspot login-by=$loginMethods ${if (cfg.enableRadius) "use-radius=yes" else "use-radius=no"} } on-error={ :set afroFailed true; :log error \"AfroSetup échec: profil hotspot\" }")
+            sb.appendLine(":do { /ip hotspot add name=hs-afro interface=\"${esc(cfg.bridgeName)}\" address-pool=pool-hotspot profile=hsprof-afro addresses-per-mac=${cfg.addressesPerMac} disabled=no } on-error={ :set afroFailed true; :log error \"AfroSetup échec: serveur hotspot\" }")
+            sb.appendLine(":do { /ip hotspot user profile set [find default=yes] shared-users=${cfg.hotspotSharedUsers} rate-limit=\"${esc(cfg.hotspotDefaultRateLimit)}\" } on-error={ :set afroFailed true; :log error \"AfroSetup échec: profil utilisateur hotspot\" }")
             if (cfg.firstHotspotUser.isNotBlank()) {
-                sb.appendLine(":do { /ip hotspot user add name=\"${esc(cfg.firstHotspotUser)}\" password=\"${esc(cfg.firstHotspotPassword)}\" profile=default comment=\"Premier utilisateur test AfroWebServ\" } on-error={}")
+                sb.appendLine(":do { /ip hotspot user add name=\"${esc(cfg.firstHotspotUser)}\" password=\"${esc(cfg.firstHotspotPassword)}\" profile=default comment=\"Premier utilisateur test AfroWebServ\" } on-error={ :log warning \"AfroSetup échec: premier utilisateur (existe déjà ?)\" }")
             }
             cfg.walledGardenHosts.split(",", ";", "\n").map { it.trim() }.filter { it.isNotBlank() }.forEach { host ->
-                sb.appendLine(":do { /ip hotspot walled-garden add dst-host=\"${esc(host)}\" action=allow } on-error={}")
+                sb.appendLine(":do { /ip hotspot walled-garden add dst-host=\"${esc(host)}\" action=allow } on-error={ :set afroFailed true; :log error \"AfroSetup échec: walled-garden $host\" }")
             }
             sb.appendLine()
         }
@@ -154,7 +155,7 @@ object MikroTikSetupEngine {
             sb.appendLine()
         }
 
-        sb.appendLine(":log info \"AfroSetup terminé avec succès\"")
+        sb.appendLine(":if (\$afroFailed) do={ :log error \"AfroSetup terminé avec erreurs : consulter le journal\" } else={ :log info \"AfroSetup terminé avec succès\" }")
         return sb.toString()
     }
 

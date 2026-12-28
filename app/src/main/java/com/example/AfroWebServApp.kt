@@ -27,10 +27,15 @@ class AfroWebServApp : Application() {
         webSitesRoot = File(filesDir, "www").apply { mkdirs() }
         webServer = HttpWebServer(webSitesRoot)
 
-        // Ensure default starter sites exist without bundling any private router credentials
+        // Déploie le vrai portail captif /afroClaude/assets/portail-hotspot au premier lancement
+        // sans écraser les modifications existantes de l'utilisateur.
         val portalDir = File(webSitesRoot, "portail-hotspot")
-        if (!portalDir.exists()) {
-            HotspotPortalGenerator.writePortalToDir(com.example.data.PortalConfig(), portalDir)
+        if (!portalDir.exists() || !File(portalDir, "portal.js").exists()) {
+            HotspotPortalGenerator.writeRealPortalToDir(
+                assets = assets,
+                cfg = com.example.data.PortalConfig(),
+                dir = portalDir,
+            )
         }
         val demoSite = File(webSitesRoot, "accueil-aesoltec")
         if (!demoSite.exists()) {

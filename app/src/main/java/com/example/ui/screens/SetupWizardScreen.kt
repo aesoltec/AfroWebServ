@@ -26,6 +26,7 @@ import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.TravelExplore
 import androidx.compose.material.icons.rounded.VerifiedUser
 import androidx.compose.material.icons.rounded.Warning
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Checkbox
@@ -38,6 +39,7 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -69,6 +71,8 @@ fun SetupWizardScreen(
 ) {
     val cfg = state.config
     var showScript by remember { mutableStateOf(false) }
+    var showApplyConfirm by remember { mutableStateOf(false) }
+    var showModeConfirm by remember { mutableStateOf(false) }
 
     Column(
         modifier = modifier
@@ -141,36 +145,77 @@ fun SetupWizardScreen(
                             Text("Diagnostiquer", maxLines = 1)
                         }
                     }
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+                        OutlinedButton(
+                            onClick = { viewModel.auditWizardRouter() },
+                            enabled = !state.isBusy,
+                            modifier = Modifier.weight(1f).testTag("wizard_audit_button"),
+                        ) {
+                            Icon(Icons.Rounded.VerifiedUser, null, modifier = Modifier.size(18.dp))
+                            Spacer(Modifier.width(4.dp))
+                            Text("Audit (lecture)", maxLines = 1)
+                        }
+                        OutlinedButton(
+                            onClick = { showModeConfirm = true },
+                            enabled = !state.isBusy,
+                            modifier = Modifier.weight(1f).testTag("wizard_device_mode_button"),
+                        ) {
+                            Icon(Icons.Rounded.Warning, null, modifier = Modifier.size(18.dp))
+                            Spacer(Modifier.width(4.dp))
+                            Text("Mode avancé", maxLines = 1)
+                        }
+                    }
                     if (state.statusLog.isNotBlank()) {
+                        val isErrorLog = state.statusLog.contains("Échec", ignoreCase = true) ||
+                            state.statusLog.contains("BLOQUÉ") ||
+                            state.statusLog.contains("⚠") ||
+                            state.statusLog.contains("refusé", ignoreCase = true)
                         Surface(
-                            color = MaterialTheme.colorScheme.surfaceVariant,
+                            color = if (isErrorLog) RoseStatus.copy(alpha = 0.12f) else MaterialTheme.colorScheme.surfaceVariant,
+                            border = if (isErrorLog) BorderStroke(1.dp, RoseStatus.copy(alpha = 0.4f)) else null,
                             shape = RoundedCornerShape(10.dp),
                             modifier = Modifier.fillMaxWidth(),
                         ) {
                             Text(
                                 text = state.statusLog,
                                 fontFamily = JetBrainsMono,
+                                color = if (isErrorLog) RoseStatus else MaterialTheme.colorScheme.onSurface,
                                 style = MaterialTheme.typography.bodySmall,
                                 modifier = Modifier.padding(10.dp),
                             )
                         }
                     }
                     state.diagnostic?.let { d ->
+                        val blocker = d.deviceModeBlockerMessage(cfg.enableHotspot)
                         Surface(
-                            color = MaterialTheme.colorScheme.primaryContainer,
+                            color = if (blocker != null) RoseStatus.copy(alpha = 0.12f) else MaterialTheme.colorScheme.primaryContainer,
+                            border = if (blocker != null) BorderStroke(1.dp, RoseStatus) else null,
                             shape = RoundedCornerShape(10.dp),
                             modifier = Modifier.fillMaxWidth(),
                         ) {
-                            Column(Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                            Column(Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(3.dp)) {
                                 Text("${d.boardName} • RouterOS ${d.version} (${d.architecture})", style = MaterialTheme.typography.labelLarge)
                                 Text(
                                     "Radios Wi-Fi : ${if (d.wirelessInterfaces.isEmpty()) "Aucune carte détectée (AP externe requis)" else d.wirelessInterfaces.joinToString()}",
                                     style = MaterialTheme.typography.bodySmall,
                                 )
                                 Text(
+                                    "Planificateur : ${if (d.schedulerAllowed) "autorisé" else "BLOQUÉ"} • Hotspot : ${if (d.hotspotAllowed) "autorisé" else "BLOQUÉ"}",
+                                    style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.SemiBold),
+                                    color = if (d.schedulerAllowed && d.hotspotAllowed) Emerald700 else RoseStatus,
+                                )
+                                Text(
                                     "ZeroTier : ${if (d.hasZeroTierPackage) "Paquet installé" else "Paquet absent"} • Mode : ${d.deviceModeSummary}",
                                     style = MaterialTheme.typography.bodySmall,
                                 )
+                                if (blocker != null) {
+                                    Spacer(Modifier.height(4.dp))
+                                    Text(
+                                        blocker,
+                                        style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.Bold),
+                                        color = RoseStatus,
+                                    )
+                                }
                             }
                         }
                     }
@@ -454,7 +499,7 @@ fun SetupWizardScreen(
                         }
                     }
                     Button(
-                        onClick = { viewModel.applyWizardViaScheduler() },
+                        onClick = { showApplyConfirm = true },
                         enabled = !state.isBusy,
                         colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primary),
                         modifier = Modifier.fillMaxWidth().testTag("wizard_apply_button"),
@@ -509,6 +554,48 @@ fun SetupWizardScreen(
             scriptText = script,
             onDismiss = { showScript = false },
             onCopied = { viewModel.notify(it) },
+        )
+    }
+
+    if (showApplyConfirm) {
+        AlertDialog(
+            onDismissRequest = { showApplyConfirm = false },
+            title = { Text("Appliquer au routeur ${cfg.routerHost} ?") },
+            text = {
+                Text(
+                    "Vérifiez d’abord le diagnostic : Planificateur et Hotspot doivent être autorisés. " +
+                        "Si RouterOS les bloque, activez le mode avancé puis confirmez-le physiquement dans les 5 minutes.\n\n" +
+                        "Une sauvegarde préalable (avant-afro.backup) sera vérifiée avant toute modification."
+                )
+            },
+            dismissButton = { TextButton(onClick = { showApplyConfirm = false }) { Text("Annuler") } },
+            confirmButton = {
+                Button(onClick = {
+                    showApplyConfirm = false
+                    viewModel.applyWizardViaScheduler()
+                }) { Text("Continuer") }
+            },
+        )
+    }
+
+    if (showModeConfirm) {
+        AlertDialog(
+            onDismissRequest = { showModeConfirm = false },
+            title = { Text("Activer le mode avancé RouterOS ?") },
+            text = {
+                Text(
+                    "La commande /system/device-mode/update (advanced / enterprise) sera envoyée au routeur.\n\n" +
+                        "Dans les 5 minutes suivantes, DÉBRANCHEZ l’alimentation puis rebranchez (ou appuyez brièvement sur Mode/Reset). " +
+                        "Un simple redémarrage logiciel annule la demande."
+                )
+            },
+            dismissButton = { TextButton(onClick = { showModeConfirm = false }) { Text("Annuler") } },
+            confirmButton = {
+                Button(onClick = {
+                    showModeConfirm = false
+                    viewModel.enableAdvancedDeviceMode()
+                }) { Text("Envoyer la demande") }
+            },
         )
     }
 }

@@ -31,12 +31,16 @@ import com.example.network.PppSecret
 import com.example.network.PppoeServer
 import com.example.network.RouterDiagnostic
 import com.example.network.RouterOsApiClient
+import com.example.network.RouterOsFtpUploader
 import com.example.network.ScannedHost
 import com.example.network.SetupConfig
 import com.example.portal.HotspotPortalGenerator
 import com.example.server.ServerState
+import com.example.server.SiteArchiveManager
+import com.example.server.SiteInstanceStatus
 import com.example.server.WebServerService
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.TimeoutCancellationException
@@ -103,6 +107,11 @@ data class LocalSiteInfo(
     val folderName: String,
     val fileCount: Int,
     val files: List<String>,
+    val isMikhmon: Boolean = false,
+    val hasDefaultMikhmonPassword: Boolean = false,
+    val isValid: Boolean = true,
+    val diagnostic: String = "",
+    val totalSizeBytes: Long = 0L,
 )
 
 class MainViewModel(application: Application) : AndroidViewModel(application) {
@@ -200,19 +209,115 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     fun refreshLocalSites() {
         viewModelScope.launch(Dispatchers.IO) {
-            val dirs = app.webSitesRoot.listFiles()?.filter { it.isDirectory }
-                ?.sortedBy { it.name.lowercase() }.orEmpty()
-            _sites.value = dirs.map { d ->
-                val files = d.listFiles()?.filter { it.isFile }?.map { it.name }?.sorted().orEmpty()
-                LocalSiteInfo(d.name, files.size, files)
+            val statuses: List<SiteInstanceStatus> = SiteArchiveManager.listInstances(app.webSitesRoot)
+            _sites.value = statuses.map { st ->
+                LocalSiteInfo(
+                    folderName = st.folderName,
+                    fileCount = st.fileCount,
+                    files = st.topFiles,
+                    isMikhmon = st.isMikhmon,
+                    hasDefaultMikhmonPassword = st.hasDefaultMikhmonPassword,
+                    isValid = st.isValid,
+                    diagnostic = st.diagnostic,
+                    totalSizeBytes = st.totalSizeBytes,
+                )
             }
             app.webServer.refreshDirectoryInfo()
         }
     }
 
+    fun importSiteZipFromUri(context: Context, uri: Uri, fallbackName: String = "site-importe") {
+        viewModelScope.launch(Dispatchers.IO) {
+            val result = runCatching {
+                context.contentResolver.openInputStream(uri)?.use { input ->
+                    val workDir = File(app.filesDir, "travail_import")
+                    SiteArchiveManager.importZipSite(input, app.webSitesRoot, workDir, fallbackName)
+                } ?: throw IllegalStateException("Impossible d’ouvrir le fichier ZIP sélectionné.")
+            }
+            withContext(Dispatchers.Main) {
+                result.onSuccess { res ->
+                    refreshLocalSites()
+                    notify("Import réussi : ${res.importedNames.joinToString(", ")} (${res.fileCount} fichiers)")
+                }.onFailure { err ->
+                    notify("Échec import ZIP : ${err.localizedMessage ?: "archive invalide"}")
+                }
+            }
+        }
+    }
+
+    fun exportSiteZipToUri(context: Context, folderName: String, uri: Uri) {
+        viewModelScope.launch(Dispatchers.IO) {
+            val result = runCatching {
+                val target = File(app.webSitesRoot, folderName)
+                context.contentResolver.openOutputStream(uri)?.use { out ->
+                    SiteArchiveManager.exportFolderToZip(target, out, wrapInRootName = true)
+                } ?: throw IllegalStateException("Impossible d’écrire dans le fichier choisi.")
+            }
+            withContext(Dispatchers.Main) {
+                result.onSuccess { count ->
+                    notify("Sauvegarde ZIP de '$folderName' enregistrée ($count fichiers)")
+                }.onFailure { err ->
+                    notify("Échec sauvegarde ZIP : ${err.localizedMessage ?: "erreur d’écriture"}")
+                }
+            }
+        }
+    }
+
+    fun exportAllSitesBackupToUri(context: Context, uri: Uri, configsOnly: Boolean = false) {
+        viewModelScope.launch(Dispatchers.IO) {
+            val result = runCatching {
+                context.contentResolver.openOutputStream(uri)?.use { out ->
+                    SiteArchiveManager.exportBackupZip(app.webSitesRoot, out, configsOnly)
+                } ?: throw IllegalStateException("Impossible d’écrire dans le fichier choisi.")
+            }
+            withContext(Dispatchers.Main) {
+                result.onSuccess { count ->
+                    notify("Sauvegarde enregistrée ($count fichiers). Gardez-la en lieu sûr.")
+                }.onFailure { err ->
+                    notify("Échec sauvegarde : ${err.localizedMessage ?: "erreur d’écriture"}")
+                }
+            }
+        }
+    }
+
+    fun renameLocalSite(oldName: String, newName: String) {
+        viewModelScope.launch(Dispatchers.IO) {
+            val res = SiteArchiveManager.renameSite(app.webSitesRoot, oldName, newName)
+            withContext(Dispatchers.Main) {
+                res.onSuccess { clean ->
+                    if (settings.value.activeSiteFolder == oldName) {
+                        repo.preferences.updateActiveSite(clean)
+                        app.webServer.switchActiveSite(clean)
+                    }
+                    refreshLocalSites()
+                    notify("Dossier renommé en '$clean'")
+                }.onFailure { err ->
+                    notify(err.localizedMessage ?: "Renommage refusé")
+                }
+            }
+        }
+    }
+
+    fun deleteLocalSite(folderName: String) {
+        viewModelScope.launch(Dispatchers.IO) {
+            val res = SiteArchiveManager.deleteSite(app.webSitesRoot, folderName)
+            withContext(Dispatchers.Main) {
+                res.onSuccess {
+                    refreshLocalSites()
+                    notify("Dossier '$folderName' supprimé")
+                }.onFailure { err ->
+                    notify(err.localizedMessage ?: "Suppression impossible")
+                }
+            }
+        }
+    }
+
+    fun listEditableFiles(folder: String): List<String> =
+        SiteArchiveManager.listEditableFiles(File(app.webSitesRoot, folder))
+
     fun createLocalSite(name: String) {
-        val clean = name.trim().replace(Regex("[^a-zA-Z0-9_-]"), "-")
-        if (clean.isEmpty()) {
+        val clean = SiteArchiveManager.sanitizeFolderName(name)
+        if (name.trim().isEmpty()) {
             notify("Nom de dossier invalide")
             return
         }
@@ -232,13 +337,22 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun readSiteFile(folder: String, filename: String): String = runCatching {
-        File(File(app.webSitesRoot, folder), filename).readText(Charsets.UTF_8)
+        val base = File(app.webSitesRoot, folder).canonicalFile
+        val target = File(base, filename).canonicalFile
+        if (!target.path.startsWith(base.path + File.separator)) return ""
+        target.readText(Charsets.UTF_8)
     }.getOrDefault("")
 
     fun saveSiteFile(folder: String, filename: String, content: String) {
         viewModelScope.launch(Dispatchers.IO) {
-            val dir = File(app.webSitesRoot, folder).apply { mkdirs() }
-            File(dir, filename).writeText(content, Charsets.UTF_8)
+            val base = File(app.webSitesRoot, folder).apply { mkdirs() }.canonicalFile
+            val target = File(base, filename).canonicalFile
+            if (!target.path.startsWith(base.path + File.separator)) {
+                withContext(Dispatchers.Main) { notify("Chemin de fichier refusé") }
+                return@launch
+            }
+            target.parentFile?.mkdirs()
+            target.writeText(content, Charsets.UTF_8)
             refreshLocalSites()
             notify("Fichier $filename enregistré")
         }
@@ -613,6 +727,15 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                             .filter { it.type == "ether" }
                             .map { it.name }
                             .filter { it != cfg.wanInterface }
+                        val blocker = diag.deviceModeBlockerMessage(cfg.enableHotspot)
+                        val logText = buildString {
+                            append("Diagnostic : ${diag.boardName} (RouterOS ${diag.version})\n")
+                            append("Device Mode : ${diag.deviceModeSummary} • Planificateur : ${if (diag.schedulerAllowed) "autorisé" else "BLOQUÉ"} • Hotspot : ${if (diag.hotspotAllowed) "autorisé" else "BLOQUÉ"}\n")
+                            append("Wi-Fi intégré : ${if (diag.wirelessInterfaces.isEmpty()) "aucune carte (AP externe requis)" else diag.wirelessInterfaces.joinToString()} • ZeroTier : ${if (diag.hasZeroTierPackage) "installé" else "absent"}")
+                            if (blocker != null) {
+                                append("\n⚠ ").append(blocker)
+                            }
+                        }
                         _wizardState.update {
                             it.copy(
                                 isBusy = false,
@@ -621,7 +744,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                                     lanPorts = ethPorts.ifEmpty { it.config.lanPorts },
                                     wifiPorts = diag.wirelessInterfaces,
                                 ),
-                                statusLog = "Diagnostic réussi : ${diag.boardName} (RouterOS ${diag.version}, ${diag.wirelessInterfaces.size} radio(s) Wi-Fi, ZeroTier=${if (diag.hasZeroTierPackage) "Oui" else "Non"})",
+                                statusLog = logText,
                             )
                         }
                     }.onFailure { err ->
@@ -631,6 +754,55 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 }
                 .onFailure { err ->
                     _wizardState.update { it.copy(isBusy = false, statusLog = "Échec connexion : ${err.localizedMessage}") }
+                }
+        }
+    }
+
+    fun auditWizardRouter() {
+        val cfg = _wizardState.value.config
+        viewModelScope.launch {
+            _wizardState.update { it.copy(isBusy = true, statusLog = "Audit sécurité (lecture seule) de ${cfg.routerHost}...") }
+            val client = RouterOsApiClient(cfg.routerHost, cfg.routerPort)
+            client.connectAndLogin(cfg.routerUser, cfg.routerPassword)
+                .onSuccess {
+                    val checks = runCatching { client.runSecurityAudit() }.getOrElse { err ->
+                        client.disconnect()
+                        _wizardState.update { it.copy(isBusy = false, statusLog = "Échec audit : ${err.localizedMessage}") }
+                        return@onSuccess
+                    }
+                    client.disconnect()
+                    _wizardState.update {
+                        it.copy(
+                            isBusy = false,
+                            verifyChecks = checks,
+                            statusLog = "Audit terminé (lecture seule — rien n’a été modifié) : ${checks.count { c -> c.ok }}/${checks.size} points conformes.",
+                        )
+                    }
+                }
+                .onFailure { err ->
+                    _wizardState.update { it.copy(isBusy = false, statusLog = "Connexion refusée : ${err.localizedMessage}") }
+                }
+        }
+    }
+
+    fun enableAdvancedDeviceMode() {
+        val cfg = _wizardState.value.config
+        viewModelScope.launch {
+            _wizardState.update { it.copy(isBusy = true, statusLog = "Demande d’activation du mode avancé…") }
+            val client = RouterOsApiClient(cfg.routerHost, cfg.routerPort)
+            client.connectAndLogin(cfg.routerUser, cfg.routerPassword)
+                .onSuccess {
+                    val res = client.requestAdvancedDeviceMode()
+                    client.disconnect()
+                    _wizardState.update {
+                        it.copy(
+                            isBusy = false,
+                            statusLog = res.getOrElse { err -> "⚠ ${err.localizedMessage}" },
+                        )
+                    }
+                }
+                .onFailure { err ->
+                    _wizardState.update { it.copy(isBusy = false, statusLog = "Connexion refusée : ${err.localizedMessage}") }
                 }
         }
     }
@@ -663,45 +835,100 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         val isRos7 = _wizardState.value.diagnostic?.version?.startsWith("7") ?: true
         val script = MikroTikSetupEngine.generateScript(cfg, isRos7)
         viewModelScope.launch {
-            _wizardState.update { it.copy(isBusy = true, statusLog = "Envoi du script vers ${cfg.routerHost}...") }
+            _wizardState.update { it.copy(isBusy = true, statusLog = "Vérification préalable de ${cfg.routerHost}:${cfg.routerPort}...") }
             val client = RouterOsApiClient(cfg.routerHost, cfg.routerPort)
             client.connectAndLogin(cfg.routerUser, cfg.routerPassword)
                 .onSuccess {
                     runCatching {
-                        val allScripts = client.execute("/system/script/print")
-                        val existing = allScripts.firstOrNull { it["name"] == "afro-setup" }
-                        val scriptId = if (existing != null) {
-                            val id = existing[".id"].orEmpty()
-                            client.execute(
-                                "/system/script/set",
-                                mapOf(
-                                    ".id" to id,
-                                    "source" to script,
-                                    "policy" to "read,write,policy,test,password,sniff,sensitive,romon",
-                                )
-                            )
-                            id
-                        } else {
-                            val added = client.execute(
-                                "/system/script/add",
-                                mapOf(
-                                    "name" to "afro-setup",
-                                    "source" to script,
-                                    "policy" to "read,write,policy,test,password,sniff,sensitive,romon",
-                                    "comment" to "AfroWebServ Setup",
-                                )
-                            )
-                            added.firstOrNull()?.get("ret") ?: "afro-setup"
+                        // 1. Contrôle strict Device Mode (planificateur & Hotspot) — refus explicite si bloqué
+                        val diag = client.fetchDiagnostic()
+                        _wizardState.update { it.copy(diagnostic = diag) }
+                        val blocker = diag.deviceModeBlockerMessage(cfg.enableHotspot)
+                        if (blocker != null) {
+                            throw IllegalStateException(blocker)
                         }
-                        client.execute("/system/script/run", mapOf("number" to scriptId.ifBlank { "afro-setup" }))
+
+                        // 2. Protection configuration existante si wipeExistingConfig == false
+                        if (!cfg.wipeExistingConfig) {
+                            val conflicts = client.detectExistingConfigConflicts(cfg.lanPorts)
+                            if (conflicts.isNotEmpty()) {
+                                throw IllegalStateException(
+                                    "Configuration existante détectée (${conflicts.joinToString(", ")}). " +
+                                        "Rien n’a été modifié. Cochez « Effacer la configuration existante » pour la remplacer."
+                                )
+                            }
+                        }
+
+                        // 3. Sauvegarde préalable vérifiée sur le routeur
+                        if (cfg.createBackupFirst) {
+                            client.execute(
+                                "/system/backup/save",
+                                mapOf("name" to "avant-afro", "dont-encrypt" to "yes"),
+                            )
+                            delay(2000L)
+                            val files = client.execute("/file/print")
+                            val hasBackup = files.any {
+                                (it["name"] ?: "").substringAfterLast('/') == "avant-afro.backup"
+                            }
+                            if (!hasBackup) {
+                                throw IllegalStateException("Sauvegarde avant-afro.backup introuvable sur le routeur : application annulée.")
+                            }
+                        }
+
+                        // 4. Suppression de TOUS les anciens scripts afro-setup (corrige "item with such name already exists")
+                        val allScripts = client.execute("/system/script/print")
+                        allScripts.filter { it["name"] == "afro-setup" }.forEach { old ->
+                            val oldId = old[".id"]
+                            if (!oldId.isNullOrBlank()) {
+                                runCatching { client.execute("/system/script/remove", mapOf(".id" to oldId)) }
+                            }
+                        }
+
+                        client.execute(
+                            "/system/script/add",
+                            mapOf(
+                                "name" to "afro-setup",
+                                "source" to script,
+                                "policy" to "ftp,reboot,read,write,policy,test,password,sensitive",
+                                "comment" to "AfroWebServ Setup",
+                            )
+                        )
+                        val verifyScript = client.execute("/system/script/print")
+                            .firstOrNull { it["name"] == "afro-setup" }
+                            ?: throw IllegalStateException("Le script 'afro-setup' a été ajouté, mais RouterOS ne le retrouve pas. Rien n’a été planifié.")
+
+                        // 5. Remplacement propre du planificateur afro-setup-run (avec refus explicite si RouterOS bloque)
+                        val allSched = client.execute("/system/scheduler/print")
+                        allSched.filter { it["name"] == "afro-setup-run" }.forEach { old ->
+                            val oldId = old[".id"]
+                            if (!oldId.isNullOrBlank()) {
+                                runCatching { client.execute("/system/scheduler/remove", mapOf(".id" to oldId)) }
+                            }
+                        }
+
+                        client.execute(
+                            "/system/scheduler/add",
+                            mapOf(
+                                "name" to "afro-setup-run",
+                                "interval" to "10s",
+                                "on-event" to "/system scheduler remove [find name=afro-setup-run]; /system script run afro-setup",
+                                "policy" to "ftp,reboot,read,write,policy,test,password,sensitive",
+                            )
+                        )
+
                         _wizardState.update {
                             it.copy(
                                 isBusy = false,
-                                statusLog = "Script 'afro-setup' exécuté. Attendez 1 minute, reconnectez-vous sur ${cfg.gatewayIp}, puis lancez « Vérifier ».",
+                                statusLog = "Script 'afro-setup' planifié (${verifyScript[".id"]}). Après le changement de réseau, reconnectez-vous à ${cfg.gatewayIp} puis consultez le journal RouterOS (« AfroSetup échec » si une étape échoue) et lancez « Vérifier ».",
                             )
                         }
                     }.onFailure { err ->
-                        _wizardState.update { it.copy(isBusy = false, statusLog = "Échec d'application : ${err.localizedMessage}") }
+                        _wizardState.update {
+                            it.copy(
+                                isBusy = false,
+                                statusLog = "Échec d’application (rien de confirmé) : ${err.localizedMessage ?: "erreur RouterOS"}",
+                            )
+                        }
                     }
                     client.disconnect()
                 }
@@ -926,10 +1153,75 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         viewModelScope.launch {
             repo.preferences.updatePortalConfig(config)
             withContext(Dispatchers.IO) {
-                HotspotPortalGenerator.writePortalToDir(config, File(app.webSitesRoot, "portail-hotspot"))
+                HotspotPortalGenerator.writeRealPortalToDir(
+                    assets = app.assets,
+                    cfg = config,
+                    dir = File(app.webSitesRoot, "portail-hotspot"),
+                )
             }
             refreshLocalSites()
-            notify("Portail captif mis à jour")
+            notify("Portail captif réel mis à jour (config.js + config.json)")
+        }
+    }
+
+    fun uploadPortalToRouter(
+        host: String,
+        apiPort: Int,
+        user: String,
+        password: String,
+        cfg: PortalConfig,
+        onResult: (Result<String>) -> Unit,
+    ) {
+        viewModelScope.launch {
+            val res = withContext(Dispatchers.IO) {
+                val base = HotspotPortalGenerator.loadRealPortalAssets(app.assets)
+                if (base.isEmpty()) {
+                    return@withContext Result.failure(IllegalStateException("Fichiers assets/portail-hotspot introuvables."))
+                }
+                val tree = HotspotPortalGenerator.buildRealPortalTree(base, cfg, routerIp = host)
+                val client = RouterOsApiClient(host, apiPort)
+                var ftpWasDisabled: Boolean? = null
+                var remoteDir = "aes-hotspot"
+                val apiConnected = client.connectAndLogin(user, password).isSuccess
+                try {
+                    if (apiConnected) {
+                        val hasFlash = runCatching {
+                            client.execute("/file/print").any { it["name"] == "flash" }
+                        }.getOrDefault(false)
+                        remoteDir = if (hasFlash) "flash/aes-hotspot" else "aes-hotspot"
+                        ftpWasDisabled = runCatching { client.setFtpEnabled(true) }.getOrNull()
+                    }
+                    val uploadRes = RouterOsFtpUploader.uploadBinaryTree(
+                        host = host,
+                        user = user,
+                        password = password,
+                        remoteDir = remoteDir,
+                        files = tree,
+                    )
+                    if (uploadRes.isFailure) {
+                        return@withContext Result.failure(uploadRes.exceptionOrNull() ?: IllegalStateException("Échec FTP"))
+                    }
+                    val count = uploadRes.getOrDefault(0)
+                    val profCount = if (apiConnected) {
+                        runCatching { client.setHotspotHtmlDirectory(remoteDir) }.getOrDefault(0)
+                    } else 0
+                    val detail = if (apiConnected) {
+                        "$count fichiers envoyés dans $remoteDir et appliqués à $profCount profil(s) Hotspot."
+                    } else {
+                        "$count fichiers envoyés via FTP dans $remoteDir (API non connectée : réglez html-directory=$remoteDir sur le profil Hotspot)."
+                    }
+                    Result.success(detail)
+                } finally {
+                    if (apiConnected) {
+                        if (ftpWasDisabled == true) {
+                            runCatching { client.setFtpEnabled(false) }
+                        }
+                        client.disconnect()
+                    }
+                }
+            }
+            onResult(res)
+            notify(res.getOrElse { "Échec envoi portail : ${it.localizedMessage}" })
         }
     }
 

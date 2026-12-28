@@ -13,6 +13,9 @@ data class RouterDiagnostic(
     val wirelessInterfaces: List<String> = emptyList(),
     val hasZeroTierPackage: Boolean = false,
     val deviceModeSummary: String = "Non vérifié",
+    val schedulerAllowed: Boolean = true,
+    val hotspotAllowed: Boolean = true,
+    val deviceModeRaw: Map<String, String> = emptyMap(),
 ) {
     val isRouterOs710OrNewer: Boolean
         get() {
@@ -22,6 +25,17 @@ data class RouterDiagnostic(
             val minor = parts.getOrNull(1)?.toIntOrNull() ?: 0
             return major > 7 || (major == 7 && minor >= 10)
         }
+
+    fun deviceModeBlockerMessage(requiresHotspot: Boolean): String? {
+        val blocked = buildList {
+            if (!schedulerAllowed) add("Planificateur (scheduler)")
+            if (requiresHotspot && !hotspotAllowed) add("Hotspot")
+        }
+        if (blocked.isEmpty()) return null
+        return "RouterOS bloque ${blocked.joinToString(" et ")} dans le Device Mode (${deviceModeSummary}). " +
+            "Activez le mode avancé, confirmez physiquement le changement par coupure/rétablissement de l’alimentation " +
+            "(ou bouton Mode/Reset) dans les 5 minutes, puis relancez le diagnostic et l’application."
+    }
 }
 
 data class RouterInterface(

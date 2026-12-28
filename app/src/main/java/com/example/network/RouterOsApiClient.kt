@@ -237,9 +237,12 @@ class RouterOsApiClient(
 
         val pkgs = runCatching { execute("/system/package/print") }.getOrDefault(emptyList())
         val hasZt = pkgs.any { it["name"]?.contains("zerotier", ignoreCase = true) == true }
-        val mode = runCatching {
-            execute("/system/device-mode/print").firstOrNull()?.get("mode") ?: "Non géré"
-        }.getOrDefault("Non disponible")
+        val dmMap = runCatching {
+            execute("/system/device-mode/print").firstOrNull().orEmpty()
+        }.getOrDefault(emptyMap())
+        val mode = dmMap["mode"]?.takeIf { it.isNotBlank() } ?: "non géré (RouterOS ancien)"
+        val schedulerAllowed = dmMap["scheduler"]?.lowercase() !in listOf("false", "no")
+        val hotspotAllowed = dmMap["hotspot"]?.lowercase() !in listOf("false", "no")
 
         return RouterDiagnostic(
             identity = id?.get("name").orEmpty(),
@@ -254,7 +257,126 @@ class RouterOsApiClient(
             wirelessInterfaces = wifi,
             hasZeroTierPackage = hasZt,
             deviceModeSummary = mode,
+            schedulerAllowed = schedulerAllowed,
+            hotspotAllowed = hotspotAllowed,
+            deviceModeRaw = dmMap,
         )
+    }
+
+    /**
+     * Demande le passage en mode avancé (ou enterprise en secours) avec un délai de 5 minutes
+     * pour confirmation physique, comme dans /afroClaude/assets/wizard.php.
+     */
+    suspend fun requestAdvancedDeviceMode(): Result<String> = withContext(Dispatchers.IO) {
+        val advancedTrap = runCatching {
+            execute("/system/device-mode/update", mapOf("mode" to "advanced", "activation-timeout" to "5m"))
+        }
+        if (advancedTrap.isSuccess) {
+            return@withContext Result.success(
+                "Demande de mode avancé envoyée. Dans les 5 minutes : DÉBRANCHEZ l’alimentation puis rebranchez, " +
+                    "ou appuyez brièvement sur le bouton Mode/Reset. Un redémarrage logiciel annule la demande."
+            )
+        }
+        val enterpriseTrap = runCatching {
+            execute("/system/device-mode/update", mapOf("mode" to "enterprise", "activation-timeout" to "5m"))
+        }
+        if (enterpriseTrap.isSuccess) {
+            return@withContext Result.success(
+                "Demande de mode enterprise envoyée. Dans les 5 minutes : DÉBRANCHEZ l’alimentation puis rebranchez, " +
+                    "ou appuyez brièvement sur le bouton Mode/Reset."
+            )
+        }
+        val errMsg = enterpriseTrap.exceptionOrNull()?.localizedMessage
+            ?: advancedTrap.exceptionOrNull()?.localizedMessage
+            ?: "Refusé par RouterOS"
+        Result.failure(RouterOsApiException("Activation du mode avancé refusée : $errMsg"))
+    }
+
+    /**
+     * Audit sécurité en lecture seule (ne modifie rien), repris de /afroClaude/assets/wizard.php.
+     */
+    suspend fun runSecurityAudit(): List<AuditCheck> {
+        val checks = mutableListOf<AuditCheck>()
+        val res = runCatching { execute("/system/resource/print").firstOrNull() }.getOrNull()
+        val dm = runCatching { execute("/system/device-mode/print").firstOrNull().orEmpty() }.getOrDefault(emptyMap())
+        val schedulerOk = dm["scheduler"]?.lowercase() !in listOf("false", "no")
+        val hotspotOk = dm["hotspot"]?.lowercase() !in listOf("false", "no")
+
+        checks.add(
+            AuditCheck(
+                "Version RouterOS & Device Mode",
+                schedulerOk && hotspotOk,
+                "RouterOS ${res?.get("version") ?: "?"} • mode=${dm["mode"] ?: "non géré"} • " +
+                    "scheduler=${if (schedulerOk) "oui" else "BLOQUÉ"} • hotspot=${if (hotspotOk) "oui" else "BLOQUÉ"}",
+                isWarning = !(schedulerOk && hotspotOk),
+            )
+        )
+
+        val filterRules = runCatching { execute("/ip/firewall/filter/print") }.getOrDefault(emptyList())
+        val hasInputDrop = filterRules.any {
+            it["chain"] == "input" && it["action"] == "drop" && it["disabled"] != "true"
+        }
+        checks.add(
+            AuditCheck(
+                "Pare-feu en entrée (drop)",
+                hasInputDrop,
+                if (hasInputDrop) "Règle de blocage active" else "Aucune règle drop : routeur potentiellement exposé",
+                isWarning = !hasInputDrop,
+            )
+        )
+
+        val services = runCatching { execute("/ip/service/print") }.getOrDefault(emptyList())
+        val exposed = services.filter {
+            it["disabled"] != "true" &&
+                it["name"] in setOf("telnet", "ftp", "www", "api") &&
+                it["address"].isNullOrBlank()
+        }.mapNotNull { it["name"] }
+        checks.add(
+            AuditCheck(
+                "Services sans restriction IP",
+                exposed.isEmpty(),
+                if (exposed.isEmpty()) "Aucun parmi telnet, ftp, www, api" else exposed.joinToString(", "),
+                isWarning = exposed.isNotEmpty(),
+            )
+        )
+
+        val users = runCatching { execute("/user/print") }.getOrDefault(emptyList())
+        val hasAdmin = users.any { it["name"] == "admin" }
+        checks.add(
+            AuditCheck(
+                "Compte administrateur",
+                !hasAdmin,
+                if (hasAdmin) "Le compte « admin » existe : mot de passe fort obligatoire" else "Compte « admin » renommé",
+                isWarning = hasAdmin,
+            )
+        )
+
+        val hs = runCatching { execute("/ip/hotspot/print") }.getOrDefault(emptyList())
+        val dhcp = runCatching { execute("/ip/dhcp-server/print") }.getOrDefault(emptyList())
+        val bridges = runCatching { execute("/interface/bridge/print") }.getOrDefault(emptyList())
+        checks.add(
+            AuditCheck(
+                "Équipements existants",
+                true,
+                "Hotspots : ${hs.size} • DHCP : ${dhcp.size} • Ponts : ${bridges.mapNotNull { it["name"] }.ifEmpty { listOf("aucun") }.joinToString(", ")}",
+            )
+        )
+        return checks
+    }
+
+    /**
+     * Détecte si une configuration existante risque d'entrer en conflit (Hotspot, DHCP, ports déjà dans un pont).
+     */
+    suspend fun detectExistingConfigConflicts(lanPorts: List<String>): List<String> {
+        val conflicts = mutableListOf<String>()
+        val hs = runCatching { execute("/ip/hotspot/print") }.getOrDefault(emptyList())
+        if (hs.isNotEmpty()) conflicts.add("hotspot (${hs.size})")
+        val dhcp = runCatching { execute("/ip/dhcp-server/print") }.getOrDefault(emptyList())
+        if (dhcp.isNotEmpty()) conflicts.add("serveur DHCP (${dhcp.size})")
+        val bp = runCatching { execute("/interface/bridge/port/print") }.getOrDefault(emptyList())
+        val usedPorts = bp.mapNotNull { it["interface"] }.filter { it in lanPorts }.distinct()
+        if (usedPorts.isNotEmpty()) conflicts.add("ports déjà dans un pont (${usedPorts.joinToString(", ")})")
+        return conflicts
     }
 
     suspend fun fetchHotspotUsers(): List<HotspotUser> =
@@ -485,6 +607,36 @@ class RouterOsApiClient(
             )
         )
         return checks
+    }
+
+    /**
+     * Active/désactive temporairement le service FTP (pour envoi du portail captif).
+     * Retourne l'état précédent (true = était désactivé) ou null si service absent.
+     */
+    suspend fun setFtpEnabled(enabled: Boolean): Boolean? {
+        val ftp = execute("/ip/service/print").firstOrNull { it["name"] == "ftp" } ?: return null
+        val wasDisabled = ftp["disabled"] == "true"
+        val id = ftp[".id"].orEmpty()
+        if (id.isNotBlank()) {
+            execute("/ip/service/set", mapOf(".id" to id, "disabled" to if (enabled) "no" else "yes"))
+        }
+        return wasDisabled
+    }
+
+    /**
+     * Met à jour html-directory sur tous les profils Hotspot existants. Retourne le nombre modifié.
+     */
+    suspend fun setHotspotHtmlDirectory(remoteDir: String): Int {
+        val profiles = execute("/ip/hotspot/profile/print")
+        var updated = 0
+        for (p in profiles) {
+            val id = p[".id"] ?: continue
+            val r = runCatching {
+                execute("/ip/hotspot/profile/set", mapOf(".id" to id, "html-directory" to remoteDir))
+            }
+            if (r.isSuccess) updated++
+        }
+        return updated
     }
 
     suspend fun installPppAutoExpireScheduler(isRos710Plus: Boolean) {

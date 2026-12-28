@@ -197,7 +197,8 @@ class HttpWebServer(private val sitesRoot: File) {
             }
 
             val canonicalSite = siteDir.canonicalFile
-            if (!canonicalSite.path.startsWith(baseRoot.path)) {
+            val basePrefix = baseRoot.path + File.separator
+            if (canonicalSite.path != baseRoot.path && !canonicalSite.path.startsWith(basePrefix)) {
                 sendText(out, 403, "Forbidden", "Accès interdit", method == "HEAD")
                 appendLog(method, decodedPath, 403, clientIp)
                 return
@@ -209,15 +210,20 @@ class HttpWebServer(private val sitesRoot: File) {
             if (target.isDirectory) {
                 val idx = File(target, "index.html")
                 val login = File(target, "login.html")
+                val adminPhp = File(target, "admin.php")
+                val indexPhp = File(target, "index.php")
                 target = when {
                     idx.exists() -> idx
                     login.exists() -> login
+                    adminPhp.exists() -> adminPhp
+                    indexPhp.exists() -> indexPhp
                     else -> target
                 }
             }
 
             val canonicalTarget = target.canonicalFile
-            if (!canonicalTarget.path.startsWith(canonicalSite.path)) {
+            val sitePrefix = canonicalSite.path + File.separator
+            if (canonicalTarget.path != canonicalSite.path && !canonicalTarget.path.startsWith(sitePrefix)) {
                 sendText(out, 403, "Forbidden", "Accès interdit", method == "HEAD")
                 appendLog(method, decodedPath, 403, clientIp)
                 return
@@ -239,6 +245,22 @@ class HttpWebServer(private val sitesRoot: File) {
             if (canonicalTarget.isDirectory) {
                 sendText(out, 200, "OK", directoryListingHtml(decodedPath, canonicalTarget), method == "HEAD", "text/html; charset=utf-8")
                 appendLog(method, decodedPath, 200, clientIp)
+                return
+            }
+
+            // Sécurité : ne jamais exposer le code source PHP (ex. include/config.php) en téléchargement brut.
+            if (canonicalTarget.extension.equals("php", ignoreCase = true) ||
+                canonicalTarget.name.equals("config.php", ignoreCase = true)
+            ) {
+                sendText(
+                    out,
+                    501,
+                    "Not Implemented",
+                    phpUnsupportedHtml(decodedPath),
+                    method == "HEAD",
+                    "text/html; charset=utf-8",
+                )
+                appendLog(method, decodedPath, 501, clientIp)
                 return
             }
 
@@ -301,16 +323,33 @@ class HttpWebServer(private val sitesRoot: File) {
         "svg" -> "image/svg+xml"
         "png" -> "image/png"
         "jpg", "jpeg" -> "image/jpeg"
+        "gif" -> "image/gif"
+        "bmp" -> "image/bmp"
         "webp" -> "image/webp"
         "ico" -> "image/x-icon"
+        "pdf" -> "application/pdf"
         "txt", "rsc", "log", "csv" -> "text/plain; charset=utf-8"
-        "xml" -> "application/xml; charset=utf-8"
+        "xml", "xsd" -> "application/xml; charset=utf-8"
+        "woff" -> "font/woff"
         "woff2" -> "font/woff2"
         else -> "application/octet-stream"
     }
 
     private fun escapeHtml(s: String): String =
         s.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;").replace("\"", "&quot;")
+
+    private fun phpUnsupportedHtml(path: String) = """
+        <!DOCTYPE html><html lang="fr"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+        <title>Exécution PHP non disponible — AfroWebServ</title>
+        <style>body{font-family:system-ui,sans-serif;background:#f4f7f5;color:#0f241b;padding:28px;text-align:center}
+        .card{background:#fff;border-radius:16px;padding:24px;max-width:460px;margin:auto;box-shadow:0 4px 18px rgba(0,0,0,.06)}
+        h1{color:#8c6200;margin:0 0 8px;font-size:20px}code{background:#eaf0ec;padding:2px 6px;border-radius:6px;word-break:break-all}</style></head>
+        <body><div class="card"><h1>Moteur PHP non embarqué</h1>
+        <p>La page demandée est un script PHP (ex. instance Mikhmon) :</p>
+        <p><code>${escapeHtml(path)}</code></p>
+        <p style="font-size:13px;color:#4f645b">Par sécurité, ce serveur HTTP statique ne sert pas le code source PHP (qui peut contenir des identifiants routeur). Vos fichiers et dossiers Mikhmon restent intacts et sauvegardables en ZIP.</p>
+        <p style="font-size:13px;color:#0a6844">Pour gérer vos routeurs MikroTik directement dans cette application, utilisez <b>AfroBox (API)</b> ou <b>Portail &amp; Tickets</b>.</p></div></body></html>
+    """.trimIndent()
 
     private fun notFoundHtml(path: String) = """
         <!DOCTYPE html><html lang="fr"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">

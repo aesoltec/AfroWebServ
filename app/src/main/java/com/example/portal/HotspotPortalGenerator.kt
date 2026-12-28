@@ -1,8 +1,13 @@
 package com.example.portal
 
+import android.content.res.AssetManager
+import com.example.data.HotspotPackage
 import com.example.data.PortalConfig
+import org.json.JSONArray
+import org.json.JSONObject
 import java.io.ByteArrayOutputStream
 import java.io.File
+import java.io.FileOutputStream
 import java.security.SecureRandom
 import java.util.zip.ZipEntry
 import java.util.zip.ZipOutputStream
@@ -68,6 +73,294 @@ object HotspotPortalGenerator {
     fun templateFor(id: String): PortalTemplateOption =
         templates.firstOrNull { it.id == id } ?: templates.first()
 
+    const val REAL_PORTAL_ASSET_PATH = "portail-hotspot"
+
+    /**
+     * Charge récursivement l'arborescence réelle [assets/portail-hotspot] en binaire pur
+     * (préserve les sous-dossiers css/, img/, xml/ et favicon.ico).
+     */
+    fun loadRealPortalAssets(assets: AssetManager, basePath: String = REAL_PORTAL_ASSET_PATH): Map<String, ByteArray> {
+        val result = linkedMapOf<String, ByteArray>()
+        fun walk(assetPath: String, relPath: String) {
+            val children = assets.list(assetPath).orEmpty()
+            if (children.isNotEmpty()) {
+                for (child in children.sorted()) {
+                    val nextAsset = "$assetPath/$child"
+                    val nextRel = if (relPath.isEmpty()) child else "$relPath/$child"
+                    walk(nextAsset, nextRel)
+                }
+            } else if (relPath.isNotEmpty()) {
+                if (relPath.endsWith("README-portail.md")) return
+                runCatching {
+                    assets.open(assetPath).use { input ->
+                        result[relPath] = input.readBytes()
+                    }
+                }
+            }
+        }
+        walk(basePath.trim('/'), "")
+        return result
+    }
+
+    /**
+     * Charge récursivement une arborescence portail depuis le disque en binaire pur.
+     */
+    fun loadPortalTreeFromDir(rootDir: File): Map<String, ByteArray> {
+        if (!rootDir.isDirectory) return emptyMap()
+        val base = rootDir.canonicalPath + File.separator
+        val result = linkedMapOf<String, ByteArray>()
+        rootDir.walkTopDown()
+            .filter { it.isFile && it.name != "README-portail.md" }
+            .sortedBy { it.canonicalPath }
+            .forEach { file ->
+                val rel = file.canonicalPath.removePrefix(base).replace(File.separatorChar, '/')
+                result[rel] = file.readBytes()
+            }
+        return result
+    }
+
+    /**
+     * Construit le JSON de configuration compatible avec /afroClaude/assets/portail-hotspot/config.js & config.json.
+     * SÉCURITÉ : ne contient JAMAIS de mot de passe routeur / hotspot.
+     */
+    fun buildPortalConfigJson(cfg: PortalConfig, routerIp: String = "10.10.10.1", wifiSsid: String = ""): JSONObject {
+        val activeModes = buildList {
+            if (cfg.enableTicketMode) add("voucher")
+            if (cfg.enableUserPassMode) add("userpass")
+            if (cfg.enableQrMode) add("qr")
+        }.ifEmpty { listOf("voucher", "userpass") }
+        val defaultMode = activeModes.first()
+
+        val waDigits = cfg.phone.replace(Regex("[^0-9+]"), "")
+        val profils = JSONArray()
+        for (p in cfg.packages) {
+            val numericPrice = p.price.replace(Regex("[^0-9]"), "").toIntOrNull() ?: 0
+            val cleanId = p.id.ifBlank { p.label.replace(Regex("[^A-Za-z0-9_-]"), "-") }.take(24)
+            profils.put(JSONObject().apply {
+                put("id", cleanId)
+                put("nom", p.label)
+                put("dureeLabel", p.duration)
+                put("prix", numericPrice)
+                put("description", if (p.price.isNotBlank() && numericPrice == 0) p.price else p.duration)
+                put("badge", "")
+            })
+        }
+
+        return JSONObject().apply {
+            put("nomWifi", wifiSsid.ifBlank { cfg.hotspotName })
+            put("nomHotspot", cfg.hotspotName)
+            put("slogan", cfg.slogan)
+            put("dnsName", cfg.dnsName)
+            put("adresseIp", routerIp.ifBlank { "10.10.10.1" })
+            put("proprietaire", JSONObject().apply {
+                put("nom", cfg.ownerName)
+                put("telephone", cfg.phone)
+                put("whatsapp", waDigits)
+                put("ville", "")
+                put("email", "")
+            })
+            put("devise", cfg.currency.ifBlank { "FCFA" })
+            put("modeDefaut", defaultMode)
+            put("modesActifs", JSONArray(activeModes))
+            put("autoLoginQr", cfg.enableQrMode)
+            put("afficherProfils", cfg.packages.isNotEmpty())
+            put("texteBouton", "Se connecter")
+            put("messageAccueil", "Choisissez votre pass, entrez votre code voucher, puis connectez-vous.")
+            put("aideVoucher", "Le code est imprime sur votre ticket voucher (achete aupres du revendeur).")
+            put("aideUserpass", "Entrez le nom d'utilisateur et le mot de passe de votre compte.")
+            put("aideQr", "Scannez le QR Code du voucher avec votre telephone, ou collez son lien ici.")
+            put("texteEssaiGratuit", "Essai gratuit disponible, cliquez ici.")
+            put("profils", profils)
+            put("piedDePage", "Powered by MikroTik RouterOS")
+        }
+    }
+
+    /**
+     * Applique la configuration [cfg] sur l'arborescence réelle [baseFiles] en préservant
+     * tous les sous-dossiers, fichiers binaires (favicon.ico, img/, xml/), CHAP (md5.js),
+     * et l'injection portail-config.js compatible avec /afroClaude/assets/hotspot.php.
+     */
+    fun buildRealPortalTree(
+        baseFiles: Map<String, ByteArray>,
+        cfg: PortalConfig,
+        routerIp: String = "10.10.10.1",
+        wifiSsid: String = "",
+    ): Map<String, ByteArray> {
+        val out = linkedMapOf<String, ByteArray>()
+        val configJson = buildPortalConfigJson(cfg, routerIp, wifiSsid)
+        val prettyJson = configJson.toString(2)
+        val configJs = """
+            /* Configuration generee par AfroWebServ — ne mettez JAMAIS de mot de passe routeur ici. */
+            window.HOTSPOT_CONFIG = $prettyJson;
+        """.trimIndent() + "\n"
+
+        val overlayJs = "(function(){var c=window.HOTSPOT_CONFIG=window.HOTSPOT_CONFIG||{};" +
+            "var o=${configJson.toString()};" +
+            "for(var k in o)if(k!==\"proprietaire\")c[k]=o[k];" +
+            "if(o.proprietaire)c.proprietaire=Object.assign(c.proprietaire||{},o.proprietaire);})();"
+
+        for ((path, bytes) in baseFiles) {
+            when {
+                path == "config.js" -> out[path] = configJs.toByteArray(Charsets.UTF_8)
+                path == "config.json" -> out[path] = (prettyJson + "\n").toByteArray(Charsets.UTF_8)
+                path.endsWith(".html") -> {
+                    val html = String(bytes, Charsets.UTF_8)
+                    val patched = if (html.contains("""<script src="config.js"></script>""") &&
+                        !html.contains("""portail-config.js""")
+                    ) {
+                        html.replace(
+                            """<script src="config.js"></script>""",
+                            """<script src="config.js"></script><script src="portail-config.js"></script>""",
+                        )
+                    } else html
+                    out[path] = patched.toByteArray(Charsets.UTF_8)
+                }
+                else -> out[path] = bytes // binaire pur préservé octet par octet
+            }
+        }
+        out["portail-config.js"] = overlayJs.toByteArray(Charsets.UTF_8)
+        return out.toSortedMap()
+    }
+
+    /**
+     * Déploie le portail réel depuis les assets vers [dir] en préservant sous-dossiers et fichiers binaires.
+     */
+    fun writeRealPortalToDir(
+        assets: AssetManager,
+        cfg: PortalConfig,
+        dir: File,
+        routerIp: String = "10.10.10.1",
+        wifiSsid: String = "",
+    ): Int {
+        val base = loadRealPortalAssets(assets)
+        if (base.isEmpty()) {
+            writePortalToDir(cfg, dir)
+            return 0
+        }
+        val tree = buildRealPortalTree(base, cfg, routerIp, wifiSsid)
+        writeTreeToDir(tree, dir)
+        return tree.size
+    }
+
+    fun writeTreeToDir(tree: Map<String, ByteArray>, dir: File) {
+        dir.mkdirs()
+        for ((relPath, bytes) in tree) {
+            val target = File(dir, relPath)
+            target.parentFile?.mkdirs()
+            FileOutputStream(target).use { it.write(bytes) }
+        }
+    }
+
+    /**
+     * Crée un ZIP binaire préservant tous les sous-dossiers (css/, img/, xml/) et fichiers binaires.
+     * [rootFolder] = "aes-hotspot" reprend exactement le format de /afroClaude/Wizard.java.
+     */
+    fun buildZipBytesFromTree(tree: Map<String, ByteArray>, rootFolder: String = "aes-hotspot"): ByteArray {
+        val prefix = rootFolder.trim('/').let { if (it.isEmpty()) "" else "$it/" }
+        val bos = ByteArrayOutputStream()
+        ZipOutputStream(bos).use { zip ->
+            for ((relPath, bytes) in tree.toSortedMap()) {
+                val safeRel = relPath.replace('\\', '/').trimStart('/')
+                if (safeRel.isEmpty() || safeRel.split('/').any { it == ".." }) continue
+                zip.putNextEntry(ZipEntry(prefix + safeRel))
+                zip.write(bytes)
+                zip.closeEntry()
+            }
+        }
+        return bos.toByteArray()
+    }
+
+    /**
+     * Construit un aperçu HTML autonome à partir du vrai portail /afroClaude/assets/portail-hotspot.
+     * Remplace les balises RouterOS ($(if ...), $(username), etc.) UNIQUEMENT pour l'aperçu WebView.
+     */
+    fun buildRealPortalPreviewHtml(
+        tree: Map<String, ByteArray>,
+        page: String = "login",
+    ): String {
+        val fileName = if (page.endsWith(".html")) page else "$page.html"
+        val rawBytes = tree[fileName] ?: tree["login.html"] ?: return ""
+        var html = String(rawBytes, Charsets.UTF_8)
+
+        // Neutralize RouterOS conditionals cleanly for local preview while preserving real files on disk/export
+        html = html
+            .replace(Regex("""\$\(if chap-id\)[\s\S]*?\$\(endif\)"""), "")
+            .replace(Regex("""\$\(if error == ""\)"""), "")
+            .replace(Regex("""\$\(if error\)[\s\S]*?\$\(endif\)"""), "")
+            .replace(Regex("""\$\(if trial == 'yes'\)[\s\S]*?\$\(endif\)"""), "")
+            .replace(Regex("""\$\(if advert-pending == 'yes'\)[\s\S]*?\$\(endif\)"""), "")
+            .replace(Regex("""\$\(if refresh-timeout\)[\s\S]*?\$\(endif\)"""), "")
+            .replace(Regex("""\$\(if login-by == 'trial'\)[\s\S]*?\$\(elif login-by != 'mac'\)"""), "")
+            .replace(Regex("""\$\(if blocked == 'yes'\)[\s\S]*?\$\(elif refresh-timeout\)[\s\S]*?\$\(endif\)"""), "")
+            .replace(Regex("""\$\(if session-time-left\)"""), "")
+            .replace(Regex("""\$\(if login-by-mac != 'yes'\)"""), "")
+            .replace("$(else)", "")
+            .replace("$(endif)", "")
+            .replace("$(link-login-only)", "#preview")
+            .replace("$(link-login)", "#login")
+            .replace("$(link-logout)", "#logout")
+            .replace("$(link-orig)", "#orig")
+            .replace("$(link-orig-esc)", "#orig")
+            .replace("$(link-advert)", "#advert")
+            .replace("$(username)", "VOUCHER-8492")
+            .replace("$(ip)", "10.10.10.42")
+            .replace("$(mac)", "AA:BB:CC:DD:EE:FF")
+            .replace("$(mac-esc)", "AA:BB:CC:DD:EE:FF")
+            .replace("$(uptime)", "01:24:18")
+            .replace("$(session-time-left)", "22:35:42")
+            .replace("$(bytes-out-nice)", "148.2 MiB")
+            .replace("$(bytes-in-nice)", "19.4 MiB")
+            .replace("$(error)", "Exemple d’erreur : code voucher invalide ou expiré")
+
+        // Inline CSS and JS assets from the real tree for instant self-contained WebView rendering
+        val css = tree["css/style.css"]?.toString(Charsets.UTF_8)
+        if (css != null) {
+            html = html.replace("""<link rel="stylesheet" href="css/style.css">""", "<style>\n$css\n</style>")
+        }
+        val configJs = tree["config.js"]?.toString(Charsets.UTF_8)
+        if (configJs != null) {
+            html = html.replace("""<script src="config.js"></script>""", "<script>\n$configJs\n</script>")
+        }
+        val overlayJs = tree["portail-config.js"]?.toString(Charsets.UTF_8)
+        if (overlayJs != null) {
+            html = html.replace("""<script src="portail-config.js"></script>""", "<script>\n$overlayJs\n</script>")
+        }
+        val portalJs = tree["portal.js"]?.toString(Charsets.UTF_8)
+        if (portalJs != null) {
+            html = html.replace("""<script src="portal.js"></script>""", "<script>\n$portalJs\n</script>")
+        }
+        val userSvg = tree["img/user.svg"]?.let { "data:image/svg+xml;base64," + java.util.Base64.getEncoder().encodeToString(it) }
+        val passSvg = tree["img/password.svg"]?.let { "data:image/svg+xml;base64," + java.util.Base64.getEncoder().encodeToString(it) }
+        if (userSvg != null) html = html.replace("img/user.svg", userSvg)
+        if (passSvg != null) html = html.replace("img/password.svg", passSvg)
+        return html
+    }
+
+    /**
+     * Convertit une liste de noms de profils RouterOS réels en forfaits [HotspotPackage]
+     * en préservant les prix existants s'il y a correspondance de nom.
+     */
+    fun mergeRealProfiles(
+        existing: List<HotspotPackage>,
+        routerProfiles: List<String>,
+        currency: String = "FCFA",
+    ): List<HotspotPackage> {
+        val cleanProfiles = routerProfiles.map { it.trim() }.filter { it.isNotEmpty() }.distinct()
+        if (cleanProfiles.isEmpty()) return existing
+        return cleanProfiles.map { profName ->
+            val match = existing.firstOrNull {
+                it.id.equals(profName, ignoreCase = true) ||
+                    it.label.equals(profName, ignoreCase = true)
+            }
+            match ?: HotspotPackage(
+                id = profName,
+                label = profName,
+                duration = "Profil MikroTik",
+                price = "— $currency",
+            )
+        }
+    }
+
     fun writePortalToDir(cfg: PortalConfig, dir: File) {
         dir.mkdirs()
         File(dir, "index.html").writeText(buildLoginHtml(cfg), Charsets.UTF_8)
@@ -77,7 +370,14 @@ object HotspotPortalGenerator {
         File(dir, "style.css").writeText(buildCss(cfg), Charsets.UTF_8)
     }
 
-    fun buildZipBytes(cfg: PortalConfig): ByteArray {
+    fun buildZipBytes(cfg: PortalConfig, assets: AssetManager? = null, routerIp: String = "10.10.10.1"): ByteArray {
+        if (assets != null) {
+            val base = loadRealPortalAssets(assets)
+            if (base.isNotEmpty()) {
+                val tree = buildRealPortalTree(base, cfg, routerIp)
+                return buildZipBytesFromTree(tree, "aes-hotspot")
+            }
+        }
         val bos = ByteArrayOutputStream()
         ZipOutputStream(bos).use { zip ->
             val files = mapOf(

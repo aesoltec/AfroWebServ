@@ -53,6 +53,7 @@ import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import com.example.ai.AiInsightState
 import com.example.ai.configureAppCheck
+import com.example.server.ServerStatus
 import com.example.ui.navigation.Routes
 import com.example.ui.screens.AntennasScreen
 import com.example.ui.screens.HomeScreen
@@ -63,6 +64,7 @@ import com.example.ui.screens.MoreHelpScreen
 import com.example.ui.screens.MoreLegalScreen
 import com.example.ui.screens.MoreMenuScreen
 import com.example.ui.screens.MoreServicesScreen
+import com.example.ui.screens.NetworkDiagnosticsScreen
 import com.example.ui.screens.PortalBuilderScreen
 import com.example.ui.screens.RouterManagerScreen
 import com.example.ui.screens.ScannerScreen
@@ -234,6 +236,9 @@ private fun AfroWebServAppContent(vm: MainViewModel) {
                         vm.refreshLocalSites()
                         navController.navigate(Routes.WEB_SITES)
                     },
+                    onOpenNetworkDiagnostics = {
+                        navController.navigate(Routes.NETWORK_DIAGNOSTICS)
+                    },
                 )
             }
             composable(Routes.MORE) {
@@ -309,6 +314,7 @@ private fun AfroWebServAppContent(vm: MainViewModel) {
                 )
             }
             composable(Routes.PORTAL_BUILDER) {
+                val activeRouter = routerMgr.selectedRouter ?: routers.firstOrNull()
                 PortalBuilderScreen(
                     viewModel = vm,
                     initialConfig = settings.portalConfig,
@@ -318,6 +324,19 @@ private fun AfroWebServAppContent(vm: MainViewModel) {
                         vm.openInBrowser(url)
                         navController.navigate(Routes.BROWSER)
                     },
+                    routerProfiles = if (routerMgr.isConnected) routerMgr.hotspotProfiles else emptyList(),
+                    defaultRouterHost = activeRouter?.host ?: "192.168.88.1",
+                    defaultRouterApiPort = activeRouter?.apiPort ?: 8728,
+                    defaultRouterUser = activeRouter?.username ?: "admin",
+                )
+            }
+            composable(Routes.NETWORK_DIAGNOSTICS) {
+                NetworkDiagnosticsScreen(
+                    serverUrl = serverState.displayUrl,
+                    serverRunning = serverState.status == ServerStatus.RUNNING,
+                    dhcpLeaseCount = routerMgr.dhcpLeases.size,
+                    onBack = { navController.popBackStack() },
+                    onOpenDhcpLeases = { navController.navigate(Routes.ROUTER_MANAGER) },
                 )
             }
             composable(Routes.WEB_SITES) {

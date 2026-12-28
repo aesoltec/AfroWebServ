@@ -11,6 +11,7 @@ object Routes {
     const val BROWSER = "browser"
     const val PORTAL_BUILDER = "portal_builder"
     const val WEB_SITES = "web_sites"
+    const val NETWORK_DIAGNOSTICS = "network_diagnostics"
     const val MORE_ABOUT = "more_about"
     const val MORE_SERVICES = "more_services"
     const val MORE_CONTACT = "more_contact"
