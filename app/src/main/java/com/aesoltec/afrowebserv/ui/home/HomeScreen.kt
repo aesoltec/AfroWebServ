@@ -118,6 +118,7 @@ fun HomeScreen(
     onOpenWebFig: (String) -> Unit,
     onOpenScanner: () -> Unit,
     onOpenWizard: () -> Unit,
+    onOpenHealth: (MikhmonSite) -> Unit,
     onAddZip: () -> Unit,
     onBackupVault: (String) -> Unit,
     onRestoreVault: (String) -> Unit,
@@ -259,11 +260,18 @@ fun HomeScreen(
 
                 Spacer(modifier = Modifier.height(10.dp))
 
-                // Secondary quick actions row
+                // Secondary quick actions grid (2x2 for generous label legibility)
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
+                    CompactToolChip(
+                        title = "Santé & Diag",
+                        icon = Icons.Default.NetworkCheck,
+                        color = AfroSuccess,
+                        modifier = Modifier.weight(1f).testTag("btn_quick_health"),
+                        onClick = { selectedSite?.let(onOpenHealth) }
+                    )
                     CompactToolChip(
                         title = "Wizard",
                         icon = Icons.Default.Settings,
@@ -271,6 +279,12 @@ fun HomeScreen(
                         modifier = Modifier.weight(1f).testTag("btn_quick_wizard"),
                         onClick = onOpenWizard
                     )
+                }
+                Spacer(modifier = Modifier.height(10.dp))
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
                     CompactToolChip(
                         title = "AfroBox",
                         icon = Icons.Default.TableChart,

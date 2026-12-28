@@ -19,16 +19,52 @@ data class SystemResource(
     val version: String = "",
     val uptime: String = "",
     val cpuLoad: Int = 0,
+    val cpuCount: Int = 1,
+    val cpuFrequencyMhz: Int = 0,
+    val architectureName: String = "",
     val freeMemoryBytes: Long = 0L,
     val totalMemoryBytes: Long = 0L,
     val freeMemory: String = "",
     val totalMemory: String = ""
 ) {
+    val memoryUsedBytes: Long
+        get() = (totalMemoryBytes - freeMemoryBytes).coerceAtLeast(0L)
+
     val memoryUsedPercent: Int
         get() = if (totalMemoryBytes > 0) {
             (((totalMemoryBytes - freeMemoryBytes).toDouble() / totalMemoryBytes) * 100).toInt().coerceIn(0, 100)
         } else 0
 }
+
+data class InterfaceTrafficSample(
+    val name: String = "",
+    val type: String = "",
+    val running: Boolean = false,
+    val disabled: Boolean = false,
+    val rxBitsPerSecond: Long = 0L,
+    val txBitsPerSecond: Long = 0L,
+    val rxPacketsPerSecond: Long = 0L,
+    val txPacketsPerSecond: Long = 0L,
+    val rxTotalBytes: Long = 0L,
+    val txTotalBytes: Long = 0L
+)
+
+data class RouterPingSample(
+    val seq: Int = 0,
+    val host: String = "",
+    val timeMs: Double? = null,
+    val ttl: Int = 0,
+    val status: String = ""
+)
+
+data class HealthPollSnapshot(
+    val reachable: Boolean = false,
+    val apiLatencyMs: Long = 0L,
+    val systemResource: SystemResource = SystemResource(),
+    val interfaces: List<InterfaceTrafficSample> = emptyList(),
+    val monitoredInterface: InterfaceTrafficSample? = null,
+    val errorMessage: String? = null
+)
 
 data class HotspotServerInfo(
     val name: String = "",
@@ -202,6 +238,9 @@ class RouterOsApiClient(
             version = out["version"] ?: "RouterOS",
             uptime = out["uptime"] ?: "Inconnu",
             cpuLoad = out["cpu-load"]?.toIntOrNull() ?: 0,
+            cpuCount = out["cpu-count"]?.toIntOrNull() ?: 1,
+            cpuFrequencyMhz = out["cpu-frequency"]?.toIntOrNull() ?: 0,
+            architectureName = out["architecture-name"] ?: "",
             freeMemoryBytes = freeMem,
             totalMemoryBytes = totalMem,
             freeMemory = formatBytes(freeMem),
@@ -222,6 +261,136 @@ class RouterOsApiClient(
             }
         } catch (_: Exception) { }
         list
+    }
+
+    suspend fun getInterfaceDetails(): List<InterfaceTrafficSample> = withContext(Dispatchers.IO) {
+        val list = mutableListOf<InterfaceTrafficSample>()
+        try {
+            writeSentence(listOf("/interface/print"))
+            val replies = readAllSentences()
+            for (s in replies) {
+                if (s.contains("!re")) {
+                    val map = parseSentenceMap(s)
+                    val name = map["name"] ?: continue
+                    list.add(
+                        InterfaceTrafficSample(
+                            name = name,
+                            type = map["type"] ?: "",
+                            running = map["running"] == "true",
+                            disabled = map["disabled"] == "true",
+                            rxTotalBytes = map["rx-byte"]?.toLongOrNull() ?: 0L,
+                            txTotalBytes = map["tx-byte"]?.toLongOrNull() ?: 0L
+                        )
+                    )
+                }
+            }
+        } catch (_: Exception) { }
+        list
+    }
+
+    suspend fun monitorInterfaceTraffic(interfaceName: String): InterfaceTrafficSample? = withContext(Dispatchers.IO) {
+        try {
+            writeSentence(listOf("/interface/monitor-traffic", "=interface=$interfaceName", "=once="))
+            val replies = readAllSentences()
+            for (s in replies) {
+                if (s.contains("!re")) {
+                    val map = parseSentenceMap(s)
+                    return@withContext InterfaceTrafficSample(
+                        name = interfaceName,
+                        running = true,
+                        rxBitsPerSecond = map["rx-bits-per-second"]?.toLongOrNull() ?: 0L,
+                        txBitsPerSecond = map["tx-bits-per-second"]?.toLongOrNull() ?: 0L,
+                        rxPacketsPerSecond = map["rx-packets-per-second"]?.toLongOrNull() ?: 0L,
+                        txPacketsPerSecond = map["tx-packets-per-second"]?.toLongOrNull() ?: 0L
+                    )
+                }
+            }
+        } catch (_: Exception) { }
+        null
+    }
+
+    suspend fun runRouterPing(target: String, count: Int = 4): List<RouterPingSample> = withContext(Dispatchers.IO) {
+        val list = mutableListOf<RouterPingSample>()
+        try {
+            socket?.soTimeout = (count.coerceIn(1, 10) * 1500) + 2500
+            writeSentence(listOf("/ping", "=address=$target", "=count=${count.coerceIn(1, 10)}"))
+            val replies = readAllSentences()
+            for (s in replies) {
+                if (s.contains("!re")) {
+                    val map = parseSentenceMap(s)
+                    val timeRaw = map["time"] ?: ""
+                    val parsedMs = parseRouterOsTimeMs(timeRaw)
+                    list.add(
+                        RouterPingSample(
+                            seq = map["seq"]?.toIntOrNull() ?: list.size,
+                            host = map["host"] ?: target,
+                            timeMs = parsedMs,
+                            ttl = map["ttl"]?.toIntOrNull() ?: 0,
+                            status = map["status"] ?: if (parsedMs != null) "OK" else "timeout"
+                        )
+                    )
+                }
+            }
+        } catch (_: Exception) { }
+        list
+    }
+
+    suspend fun pollHealthSnapshot(
+        user: String,
+        pass: String,
+        preferredInterface: String? = null
+    ): HealthPollSnapshot = withContext(Dispatchers.IO) {
+        val ok = connectAndLogin(user, pass)
+        if (!ok) {
+            close()
+            return@withContext HealthPollSnapshot(
+                reachable = false,
+                errorMessage = "Impossible de joindre l'API MikroTik sur $host:$port"
+            )
+        }
+        try {
+            val res = getSystemResource()
+            val ifaces = getInterfaceDetails()
+            val targetName = preferredInterface?.takeIf { pref -> ifaces.any { it.name == pref } }
+                ?: ifaces.firstOrNull { it.running && !it.disabled }?.name
+                ?: ifaces.firstOrNull()?.name
+            val live = if (targetName != null) monitorInterfaceTraffic(targetName) else null
+            val merged = ifaces.map { item ->
+                if (live != null && item.name == live.name) {
+                    item.copy(
+                        rxBitsPerSecond = live.rxBitsPerSecond,
+                        txBitsPerSecond = live.txBitsPerSecond,
+                        rxPacketsPerSecond = live.rxPacketsPerSecond,
+                        txPacketsPerSecond = live.txPacketsPerSecond
+                    )
+                } else item
+            }
+            HealthPollSnapshot(
+                reachable = true,
+                apiLatencyMs = lastConnectLatencyMs,
+                systemResource = res,
+                interfaces = merged,
+                monitoredInterface = merged.firstOrNull { it.name == targetName } ?: live
+            )
+        } catch (e: Exception) {
+            HealthPollSnapshot(
+                reachable = false,
+                errorMessage = e.message ?: "Erreur lors du relevé de santé"
+            )
+        } finally {
+            close()
+        }
+    }
+
+    private fun parseRouterOsTimeMs(raw: String): Double? {
+        if (raw.isBlank()) return null
+        val trimmed = raw.trim().lowercase(Locale.ROOT)
+        return when {
+            trimmed.endsWith("us") -> trimmed.removeSuffix("us").toDoubleOrNull()?.div(1000.0)
+            trimmed.endsWith("ms") -> trimmed.removeSuffix("ms").toDoubleOrNull()
+            trimmed.endsWith("s") -> trimmed.removeSuffix("s").toDoubleOrNull()?.times(1000.0)
+            else -> trimmed.toDoubleOrNull()
+        }
     }
 
     suspend fun getHotspotServers(): List<HotspotServerInfo> = withContext(Dispatchers.IO) {

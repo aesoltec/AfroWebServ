@@ -58,6 +58,7 @@ import com.aesoltec.afrowebserv.data.vault.VaultCrypto
 import com.aesoltec.afrowebserv.ui.afrobox.AfroBoxScreen
 import com.aesoltec.afrowebserv.ui.antennes.AntennesScreen
 import com.aesoltec.afrowebserv.ui.browser.WebFigScreen
+import com.aesoltec.afrowebserv.ui.health.RouterHealthScreen
 import com.aesoltec.afrowebserv.ui.home.DashboardViewModel
 import com.aesoltec.afrowebserv.ui.home.HomeScreen
 import com.aesoltec.afrowebserv.ui.more.AProposScreen
@@ -84,6 +85,7 @@ import kotlinx.serialization.Serializable
 @Serializable object AntennesRoute
 @Serializable data class WebFigRoute(val url: String)
 @Serializable data class AfroBoxRoute(val siteId: String)
+@Serializable data class RouterHealthRoute(val siteId: String)
 @Serializable data class MoreDetailRoute(val page: String)
 
 class MainActivity : ComponentActivity() {
@@ -392,6 +394,9 @@ class MainActivity : ComponentActivity() {
                                     onOpenWizard = {
                                         navController.navigate(WizardRoute)
                                     },
+                                    onOpenHealth = { site ->
+                                        navController.navigate(RouterHealthRoute(site.id))
+                                    },
                                     onAddZip = {
                                         openZipDocLauncher.launch(arrayOf("application/zip", "application/octet-stream", "*/*"))
                                     },
@@ -450,6 +455,12 @@ class MainActivity : ComponentActivity() {
                                             ?: dashboardState.sites.firstOrNull()
                                             ?: MikhmonSite("default", "MikroTik", "192.168.88.1")
                                         navController.navigate(AfroBoxRoute(site.id))
+                                    },
+                                    onOpenHealth = {
+                                        val site = dashboardState.selectedSite
+                                            ?: dashboardState.sites.firstOrNull()
+                                            ?: MikhmonSite("default", "MikroTik", "192.168.88.1")
+                                        navController.navigate(RouterHealthRoute(site.id))
                                     },
                                     onOpenScanner = { navController.navigate(ScannerRoute) },
                                     onOpenAntennes = { navController.navigate(AntennesRoute) }
@@ -523,6 +534,17 @@ class MainActivity : ComponentActivity() {
                                     ?: dashboardState.selectedSite
                                     ?: MikhmonSite("default", "MikroTik", "192.168.88.1")
                                 AfroBoxScreen(
+                                    site = site,
+                                    onNavigateBack = { navController.popBackStack() }
+                                )
+                            }
+
+                            composable<RouterHealthRoute> { backStackEntry ->
+                                val route = backStackEntry.toRoute<RouterHealthRoute>()
+                                val site = dashboardState.sites.firstOrNull { it.id == route.siteId }
+                                    ?: dashboardState.selectedSite
+                                    ?: MikhmonSite("default", "MikroTik", "192.168.88.1")
+                                RouterHealthScreen(
                                     site = site,
                                     onNavigateBack = { navController.popBackStack() }
                                 )

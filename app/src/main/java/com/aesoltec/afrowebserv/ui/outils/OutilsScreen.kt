@@ -22,6 +22,7 @@ import androidx.compose.material.icons.filled.ChevronRight
 import androidx.compose.material.icons.filled.Language
 import androidx.compose.material.icons.filled.Radar
 import androidx.compose.material.icons.filled.Settings
+import androidx.compose.material.icons.filled.Speed
 import androidx.compose.material.icons.filled.TableChart
 import androidx.compose.material.icons.filled.Wifi
 import androidx.compose.material3.Card
@@ -44,6 +45,7 @@ import com.aesoltec.afrowebserv.ui.theme.AfroInfo
 import com.aesoltec.afrowebserv.ui.theme.AfroOrange
 import com.aesoltec.afrowebserv.ui.theme.AfroOutline
 import com.aesoltec.afrowebserv.ui.theme.AfroPurple
+import com.aesoltec.afrowebserv.ui.theme.AfroSuccess
 import com.aesoltec.afrowebserv.ui.theme.AfroTextInk
 import com.aesoltec.afrowebserv.ui.theme.AfroTextMuted
 
@@ -52,6 +54,7 @@ fun OutilsScreen(
     onOpenWizard: () -> Unit,
     onOpenWebFig: () -> Unit,
     onOpenAfroBox: () -> Unit,
+    onOpenHealth: () -> Unit,
     onOpenScanner: () -> Unit,
     onOpenAntennes: () -> Unit,
     modifier: Modifier = Modifier
@@ -99,6 +102,17 @@ fun OutilsScreen(
                 icon = Icons.Default.Language,
                 testTag = "tool_webfig",
                 onClick = onOpenWebFig
+            )
+        }
+
+        item {
+            ToolCard(
+                title = "Santé & Diagnostics Routeur",
+                subtitle = "Graphes CPU temps réel · RAM · Trafic RX/TX interfaces · Ping",
+                color = AfroSuccess,
+                icon = Icons.Default.Speed,
+                testTag = "tool_health",
+                onClick = onOpenHealth
             )
         }
 
