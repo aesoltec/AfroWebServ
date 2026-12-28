@@ -48,5 +48,9 @@ class AppRepository(
         antennaDao.updateStatus(id, online, latencyMs, System.currentTimeMillis())
     }
 
+    suspend fun updateAntennaSignal(id: Long, signalDbm: Int?, noiseFloorDbm: Int?, ccqPercent: Int?) {
+        antennaDao.updateSignalMetrics(id, signalDbm, noiseFloorDbm, ccqPercent, System.currentTimeMillis())
+    }
+
     suspend fun deleteAntenna(id: Long) = antennaDao.deleteById(id)
 }

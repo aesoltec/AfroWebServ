@@ -50,13 +50,16 @@ interface AntennaDao {
     @Query("UPDATE antennas SET lastOnline = :online, lastLatencyMs = :latencyMs, lastCheckedAt = :checkedAt WHERE id = :id")
     suspend fun updateStatus(id: Long, online: Boolean, latencyMs: Int?, checkedAt: Long)
 
+    @Query("UPDATE antennas SET signalDbm = :signalDbm, noiseFloorDbm = :noiseFloorDbm, ccqPercent = :ccqPercent, lastCheckedAt = :checkedAt WHERE id = :id")
+    suspend fun updateSignalMetrics(id: Long, signalDbm: Int?, noiseFloorDbm: Int?, ccqPercent: Int?, checkedAt: Long)
+
     @Query("DELETE FROM antennas WHERE id = :id")
     suspend fun deleteById(id: Long)
 }
 
 @Database(
     entities = [RouterEntity::class, AntennaEntity::class],
-    version = 1,
+    version = 2,
     exportSchema = false
 )
 abstract class AfroDatabase : RoomDatabase() {

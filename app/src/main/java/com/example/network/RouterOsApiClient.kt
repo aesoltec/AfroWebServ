@@ -289,6 +289,43 @@ class RouterOsApiClient(
     suspend fun fetchHotspotProfiles(): List<String> =
         execute("/ip/hotspot/user/profile/print").mapNotNull { it["name"] }.distinct()
 
+    suspend fun fetchPppActiveSessions(): List<PppActiveSession> =
+        runCatching {
+            val activeRows = execute("/ppp/active/print")
+            val ifaceMap = runCatching {
+                execute("/interface/print").associateBy { it["name"].orEmpty() }
+            }.getOrDefault(emptyMap())
+            activeRows.map { row ->
+                val user = row["name"].orEmpty()
+                val ifaceCandidates = listOf(
+                    row["interface"].orEmpty(),
+                    "<pppoe-$user>",
+                    "<pptp-$user>",
+                    "<l2tp-$user>",
+                    "<sstp-$user>",
+                    "<ovpn-$user>",
+                ).filter { it.isNotBlank() }
+                val matchedIface = ifaceCandidates.firstNotNullOfOrNull { ifaceMap[it] }
+                val rx = matchedIface?.get("rx-byte")?.toLongOrNull() ?: 0L
+                val tx = matchedIface?.get("tx-byte")?.toLongOrNull() ?: 0L
+                PppActiveSession(
+                    id = row[".id"].orEmpty(),
+                    name = user,
+                    service = row["service"] ?: "pppoe",
+                    callerId = row["caller-id"].orEmpty(),
+                    address = row["address"].orEmpty(),
+                    uptime = row["uptime"] ?: "0s",
+                    encoding = row["encoding"].orEmpty(),
+                    sessionId = row["session-id"].orEmpty(),
+                    interfaceName = matchedIface?.get("name") ?: row["interface"].orEmpty(),
+                    bytesIn = rx,
+                    bytesOut = tx,
+                    limitBytesIn = row["limit-bytes-in"]?.toLongOrNull() ?: 0L,
+                    limitBytesOut = row["limit-bytes-out"]?.toLongOrNull() ?: 0L,
+                )
+            }
+        }.getOrDefault(emptyList())
+
     suspend fun fetchPppSecrets(): List<PppSecret> {
         val activeNames = runCatching {
             execute("/ppp/active/print").mapNotNull { it["name"] }.toSet()
@@ -301,6 +338,8 @@ class RouterOsApiClient(
             val comment = it["comment"].orEmpty()
             val expMatch = Regex("EXP:(\\d{4}-\\d{2}-\\d{2})").find(comment)?.groupValues?.get(1).orEmpty()
             val telMatch = Regex("TEL:([+0-9]+)").find(comment)?.groupValues?.get(1).orEmpty()
+            val quotaMatch = Regex("QUOTA:(\\d+(?:\\.\\d+)?)", RegexOption.IGNORE_CASE)
+                .find(comment)?.groupValues?.get(1)?.toDoubleOrNull() ?: 0.0
             val autoExp = comment.contains("AUTOEXP:1")
             val isExp = expMatch.isNotEmpty() && expMatch < today
             val soon = expMatch.isNotEmpty() && !isExp && expMatch <= soonDate
@@ -319,6 +358,10 @@ class RouterOsApiClient(
                 isActive = activeNames.contains(it["name"]),
                 isExpired = isExp,
                 expiresSoon = soon,
+                quotaGb = quotaMatch,
+                limitBytesOut = it["limit-bytes-out"]?.toLongOrNull() ?: 0L,
+                lastLoggedOut = it["last-logged-out"].orEmpty(),
+                lastCallerId = it["last-caller-id"].orEmpty(),
             )
         }
     }

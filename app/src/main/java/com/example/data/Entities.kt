@@ -42,6 +42,17 @@ data class AntennaEntity(
     val lastOnline: Boolean? = null,
     val lastLatencyMs: Int? = null,
     val lastCheckedAt: Long = 0L,
+    val role: String = "CPE",
+    val inventoryStatus: String = "En service",
+    val signalDbm: Int? = null,
+    val noiseFloorDbm: Int? = null,
+    val ccqPercent: Int? = null,
+    val frequencyMhz: Int? = null,
+    val channelWidthMhz: Int? = null,
+    val azimuthDeg: Float? = null,
+    val tiltDeg: Float? = null,
+    val siteLocation: String = "",
+    val serialNumber: String = "",
 )
 
 data class HotspotPackage(

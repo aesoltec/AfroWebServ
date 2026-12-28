@@ -9,6 +9,9 @@ import android.webkit.WebView
 import android.webkit.WebViewClient
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
+import android.util.Log
+import com.example.ai.AiInsightState
+import com.example.ai.NetworkAiAssistant
 import com.example.data.AntennaEntity
 import com.example.data.AppSettings
 import com.example.data.BackupCrypto
@@ -22,6 +25,7 @@ import com.example.network.HotspotActive
 import com.example.network.HotspotUser
 import com.example.network.MikroTikSetupEngine
 import com.example.network.NetworkScanner
+import com.example.network.PppActiveSession
 import com.example.network.PppProfile
 import com.example.network.PppSecret
 import com.example.network.PppoeServer
@@ -32,8 +36,10 @@ import com.example.network.SetupConfig
 import com.example.portal.HotspotPortalGenerator
 import com.example.server.ServerState
 import com.example.server.WebServerService
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.TimeoutCancellationException
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -58,6 +64,7 @@ data class RouterManagerState(
     val hotspotActive: List<HotspotActive> = emptyList(),
     val hotspotProfiles: List<String> = listOf("default"),
     val pppSecrets: List<PppSecret> = emptyList(),
+    val pppActiveSessions: List<PppActiveSession> = emptyList(),
     val pppProfiles: List<PppProfile> = emptyList(),
     val pppoeServers: List<PppoeServer> = emptyList(),
     val dhcpLeases: List<DhcpLease> = emptyList(),
@@ -138,6 +145,11 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     private val _prefillRouter = MutableStateFlow<RouterEntity?>(null)
     val prefillRouter: StateFlow<RouterEntity?> = _prefillRouter.asStateFlow()
+
+    private val aiAssistant by lazy { NetworkAiAssistant() }
+
+    private val _aiInsight = MutableStateFlow<AiInsightState>(AiInsightState.Idle)
+    val aiInsight: StateFlow<AiInsightState> = _aiInsight.asStateFlow()
 
     private val _messages = MutableSharedFlow<String>(extraBufferCapacity = 8)
     val messages = _messages.asSharedFlow()
@@ -326,6 +338,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 val hsActive = runCatching { client.fetchHotspotActive() }.getOrDefault(emptyList())
                 val hsProfiles = runCatching { client.fetchHotspotProfiles() }.getOrDefault(listOf("default"))
                 val pppSecrets = runCatching { client.fetchPppSecrets() }.getOrDefault(emptyList())
+                val pppActive = runCatching { client.fetchPppActiveSessions() }.getOrDefault(emptyList())
                 val pppProfiles = runCatching { client.fetchPppProfiles() }.getOrDefault(emptyList())
                 val pppoeServers = runCatching { client.fetchPppoeServers() }.getOrDefault(emptyList())
                 val dhcpLeases = runCatching { client.fetchDhcpLeases() }.getOrDefault(emptyList())
@@ -339,6 +352,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                         hotspotActive = hsActive,
                         hotspotProfiles = hsProfiles.ifEmpty { listOf("default") },
                         pppSecrets = pppSecrets,
+                        pppActiveSessions = pppActive,
                         pppProfiles = pppProfiles,
                         pppoeServers = pppoeServers,
                         dhcpLeases = dhcpLeases,
@@ -413,6 +427,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         phone: String,
         autoExpire: Boolean,
         note: String,
+        quotaGb: Double = 0.0,
     ) {
         val client = apiClient ?: return
         viewModelScope.launch {
@@ -420,6 +435,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 val commentParts = buildList {
                     if (expireDate.isNotBlank()) add("EXP:$expireDate")
                     if (phone.isNotBlank()) add("TEL:${phone.replace(" ", "")}")
+                    if (quotaGb > 0.0) add("QUOTA:${if (quotaGb % 1.0 == 0.0) quotaGb.toInt().toString() else quotaGb.toString()}")
                     if (autoExpire && expireDate.isNotBlank()) add("AUTOEXP:1")
                     if (note.isNotBlank()) add(note)
                 }
@@ -510,6 +526,37 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             runCatching {
                 client.execute("/ppp/secret/remove", mapOf(".id" to secret.id))
                 notify("Abonné '${secret.name}' supprimé")
+                refreshRouterData()
+            }.onFailure { notify("Erreur : ${it.localizedMessage}") }
+        }
+    }
+
+    fun kickPppSession(session: PppActiveSession) {
+        val client = apiClient ?: return
+        viewModelScope.launch {
+            runCatching {
+                client.execute("/ppp/active/remove", mapOf(".id" to session.id))
+                notify("Session PPP '${session.name}' déconnectée")
+                refreshRouterData()
+            }.onFailure { notify("Erreur : ${it.localizedMessage}") }
+        }
+    }
+
+    fun updatePppQuota(secret: PppSecret, quotaGb: Double) {
+        val client = apiClient ?: return
+        viewModelScope.launch {
+            runCatching {
+                val cleaned = secret.comment
+                    .replace(Regex("\\s*\\|?\\s*QUOTA:\\d+(?:\\.\\d+)?", RegexOption.IGNORE_CASE), "")
+                    .trim(' ', '|')
+                val newComment = if (quotaGb > 0.0) {
+                    val qStr = if (quotaGb % 1.0 == 0.0) quotaGb.toInt().toString() else quotaGb.toString()
+                    listOf(cleaned, "QUOTA:$qStr").filter { it.isNotBlank() }.joinToString(" | ")
+                } else {
+                    cleaned
+                }
+                client.execute("/ppp/secret/set", mapOf(".id" to secret.id, "comment" to newComment))
+                notify(if (quotaGb > 0.0) "Quota de ${secret.name} défini à $quotaGb Go" else "Quota retiré pour ${secret.name}")
                 refreshRouterData()
             }.onFailure { notify("Erreur : ${it.localizedMessage}") }
         }
@@ -804,6 +851,73 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 repo.updateAntennaStatus(ant.id, ok, latency)
             }
             notify("Vérification du parc terminée")
+        }
+    }
+
+    fun updateAntennaSignal(id: Long, signalDbm: Int?, noiseFloorDbm: Int?, ccqPercent: Int?) {
+        viewModelScope.launch {
+            repo.updateAntennaSignal(id, signalDbm, noiseFloorDbm, ccqPercent)
+            notify("Mesure de signal enregistrée")
+        }
+    }
+
+    // --- Firebase AI Logic Diagnostics ---
+    fun dismissAiInsight() {
+        _aiInsight.value = AiInsightState.Idle
+    }
+
+    fun analyzePppWithAi() {
+        val st = _routerMgr.value
+        val activeSummary = st.pppActiveSessions.take(25).joinToString("\n") { s ->
+            val sec = st.pppSecrets.firstOrNull { it.name == s.name }
+            val qInfo = if (sec != null && sec.quotaGb > 0.0) " / quota ${sec.quotaGb} Go" else ""
+            "- ${s.name} (${s.service}, IP=${s.address}, uptime=${s.uptime}, rx=${s.bytesIn / 1_048_576} Mo, tx=${s.bytesOut / 1_048_576} Mo$qInfo)"
+        }.ifBlank { "Aucune session active actuellement." }
+        val prompt = """
+            Analyse ces données PPP/PPPoE MikroTik et propose 3 à 5 actions concrètes (quotas, congestion, sécurité, abonnés expirés) :
+            Routeur : ${st.diagnostic?.identity ?: "MikroTik"} (ROS ${st.diagnostic?.version ?: "?"})
+            Comptes totaux : ${st.pppSecrets.size}, Connectés : ${st.pppActiveSessions.size}, Expirés : ${st.pppSecrets.count { it.isExpired }}, Suspendus : ${st.pppSecrets.count { it.disabled }}
+            Sessions actives :
+            $activeSummary
+        """.trimIndent()
+        runAiInsight("Diagnostic IA — PPP / PPPoE", prompt)
+    }
+
+    fun analyzeAntennasWithAi() {
+        val list = antennas.value
+        val summary = list.take(25).joinToString("\n") { a ->
+            "- ${a.name} (${a.brand} ${a.model}, rôle=${a.role}, statut=${a.inventoryStatus}, signal=${a.signalDbm?.let { "$it dBm" } ?: "N/A"}, bruit=${a.noiseFloorDbm?.let { "$it dBm" } ?: "N/A"}, CCQ=${a.ccqPercent?.let { "$it%" } ?: "N/A"}, freq=${a.frequencyMhz ?: 0} MHz, latence=${a.lastLatencyMs?.let { "$it ms" } ?: "N/A"})"
+        }.ifBlank { "Aucune antenne dans le parc." }
+        val prompt = """
+            Analyse ce parc d'antennes sans fil (ISP) et identifie les liens faibles, risques d'interférence ou priorités de réalignement/maintenance :
+            Total : ${list.size}, En ligne : ${list.count { it.lastOnline == true }}, Hors ligne : ${list.count { it.lastOnline == false }}
+            Nœuds :
+            $summary
+        """.trimIndent()
+        runAiInsight("Diagnostic IA — Parc d’antennes", prompt)
+    }
+
+    private fun runAiInsight(title: String, prompt: String) {
+        viewModelScope.launch {
+            _aiInsight.value = AiInsightState.Loading(title)
+            try {
+                val text = aiAssistant.streamInsight(prompt) { partial ->
+                    _aiInsight.value = AiInsightState.Streaming(title, partial)
+                }
+                if (text.isNotBlank()) {
+                    _aiInsight.value = AiInsightState.Success(title, text)
+                } else {
+                    _aiInsight.value = AiInsightState.Error(title, "Réponse vide du modèle IA.")
+                }
+            } catch (e: TimeoutCancellationException) {
+                Log.e("MainViewModel", "AI insight timed out", e)
+                _aiInsight.value = AiInsightState.Error(title, "Délai dépassé lors de l’analyse IA. Vérifiez la connexion internet.")
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Log.e("MainViewModel", "AI insight failed", e)
+                _aiInsight.value = AiInsightState.Error(title, e.localizedMessage ?: "Échec de l’analyse IA.")
+            }
         }
     }
 

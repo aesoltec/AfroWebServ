@@ -69,6 +69,24 @@ data class HotspotActive(
     val bytesOut: Long,
 )
 
+data class PppActiveSession(
+    val id: String,
+    val name: String,
+    val service: String,
+    val callerId: String,
+    val address: String,
+    val uptime: String,
+    val encoding: String = "",
+    val sessionId: String = "",
+    val interfaceName: String = "",
+    val bytesIn: Long = 0L,
+    val bytesOut: Long = 0L,
+    val limitBytesIn: Long = 0L,
+    val limitBytesOut: Long = 0L,
+) {
+    val totalBytes: Long get() = bytesIn + bytesOut
+}
+
 data class PppSecret(
     val id: String,
     val name: String,
@@ -84,7 +102,13 @@ data class PppSecret(
     val isActive: Boolean = false,
     val isExpired: Boolean = false,
     val expiresSoon: Boolean = false,
-)
+    val quotaGb: Double = 0.0,
+    val limitBytesOut: Long = 0L,
+    val lastLoggedOut: String = "",
+    val lastCallerId: String = "",
+) {
+    val quotaBytes: Long get() = (quotaGb * 1024.0 * 1024.0 * 1024.0).toLong()
+}
 
 data class PppProfile(
     val id: String,

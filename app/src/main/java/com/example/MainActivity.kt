@@ -8,9 +8,17 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Build
 import androidx.compose.material.icons.outlined.GridView
@@ -18,6 +26,8 @@ import androidx.compose.material.icons.outlined.Home
 import androidx.compose.material.icons.rounded.Build
 import androidx.compose.material.icons.rounded.GridView
 import androidx.compose.material.icons.rounded.Home
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.NavigationBar
@@ -26,18 +36,23 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
+import com.example.ai.AiInsightState
+import com.example.ai.configureAppCheck
 import com.example.ui.navigation.Routes
 import com.example.ui.screens.AntennasScreen
 import com.example.ui.screens.HomeScreen
@@ -60,6 +75,7 @@ import com.example.ui.theme.AfroWebServTheme
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        configureAppCheck(this, intent)
         enableEdgeToEdge()
         setContent {
             val vm: MainViewModel = viewModel()
@@ -88,6 +104,7 @@ private fun AfroWebServAppContent(vm: MainViewModel) {
     val browserUrl by vm.browserUrl.collectAsStateWithLifecycle()
     val sites by vm.sites.collectAsStateWithLifecycle()
     val prefillRouter by vm.prefillRouter.collectAsStateWithLifecycle()
+    val aiInsight by vm.aiInsight.collectAsStateWithLifecycle()
 
     val notifLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.RequestPermission()
@@ -323,5 +340,49 @@ private fun AfroWebServAppContent(vm: MainViewModel) {
             composable(Routes.MORE_LEGAL) { MoreLegalScreen { navController.popBackStack() } }
             composable(Routes.MORE_BACKUP) { MoreBackupScreen(vm) { navController.popBackStack() } }
         }
+    }
+
+    when (val ai = aiInsight) {
+        is AiInsightState.Idle -> Unit
+        is AiInsightState.Loading -> AlertDialog(
+            onDismissRequest = { vm.dismissAiInsight() },
+            title = { Text(ai.title) },
+            text = {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    CircularProgressIndicator()
+                    Spacer(Modifier.width(14.dp))
+                    Text("Analyse en cours…")
+                }
+            },
+            confirmButton = { TextButton(onClick = { vm.dismissAiInsight() }) { Text("Fermer") } },
+        )
+        is AiInsightState.Streaming -> AlertDialog(
+            onDismissRequest = { vm.dismissAiInsight() },
+            title = { Text(ai.title) },
+            text = {
+                Column(Modifier.fillMaxWidth().heightIn(max = 380.dp).verticalScroll(rememberScrollState())) {
+                    Text(ai.text, style = MaterialTheme.typography.bodySmall)
+                }
+            },
+            confirmButton = { TextButton(onClick = { vm.dismissAiInsight() }) { Text("Fermer") } },
+        )
+        is AiInsightState.Success -> AlertDialog(
+            onDismissRequest = { vm.dismissAiInsight() },
+            title = { Text(ai.title) },
+            text = {
+                Column(Modifier.fillMaxWidth().heightIn(max = 380.dp).verticalScroll(rememberScrollState())) {
+                    Text(ai.text, style = MaterialTheme.typography.bodySmall)
+                }
+            },
+            confirmButton = { TextButton(onClick = { vm.dismissAiInsight() }) { Text("Fermer") } },
+        )
+        is AiInsightState.Error -> AlertDialog(
+            onDismissRequest = { vm.dismissAiInsight() },
+            title = { Text(ai.title) },
+            text = {
+                Text(ai.message, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
+            },
+            confirmButton = { TextButton(onClick = { vm.dismissAiInsight() }) { Text("Fermer") } },
+        )
     }
 }

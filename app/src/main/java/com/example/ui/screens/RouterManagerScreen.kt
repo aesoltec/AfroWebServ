@@ -25,8 +25,10 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.ArrowDownward
 import androidx.compose.material.icons.rounded.ArrowUpward
+import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.Cable
 import androidx.compose.material.icons.rounded.CheckCircle
+import androidx.compose.material.icons.rounded.DataUsage
 import androidx.compose.material.icons.rounded.Delete
 import androidx.compose.material.icons.rounded.Devices
 import androidx.compose.material.icons.rounded.Error
@@ -51,6 +53,7 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
@@ -84,6 +87,7 @@ import androidx.compose.ui.unit.dp
 import com.example.MainViewModel
 import com.example.RouterManagerState
 import com.example.data.RouterEntity
+import com.example.network.PppSecret
 import com.example.ui.components.AfroTopBar
 import com.example.ui.components.EmptyStateCard
 import com.example.ui.components.StatusPill
@@ -115,6 +119,9 @@ fun RouterManagerScreen(
     var page by remember { mutableIntStateOf(0) }
     var showAddHsDialog by remember { mutableStateOf(false) }
     var showAddPppDialog by remember { mutableStateOf(false) }
+    var pppSubTab by remember { mutableIntStateOf(0) }
+    var pppSearch by remember { mutableStateOf("") }
+    var quotaDialogTarget by remember { mutableStateOf<PppSecret?>(null) }
     var consoleCmd by remember { mutableStateOf("/system/resource/print") }
 
     // Direct login form state
@@ -837,113 +844,354 @@ fun RouterManagerScreen(
                 }
             }
 
-            // 4. PPP / PPPoE
+            // 4. PPP / PPPoE Session & Quota Manager
             4 -> {
-                val activeCount = state.pppSecrets.count { it.isActive }
-                val disabledCount = state.pppSecrets.count { it.disabled }
+                val activeSessions = state.pppActiveSessions
+                val secretByName = state.pppSecrets.associateBy { it.name }
+                val totalTrafficBytes = activeSessions.sumOf { it.totalBytes }
+                val quotaAlerts = activeSessions.count { s ->
+                    val qBytes = secretByName[s.name]?.quotaBytes ?: 0L
+                    qBytes > 0L && (s.totalBytes.toDouble() / qBytes.toDouble()) >= 0.85
+                }
                 val expiredCount = state.pppSecrets.count { it.isExpired }
-                val soonCount = state.pppSecrets.count { it.expiresSoon }
+                val disabledCount = state.pppSecrets.count { it.disabled }
+
                 LazyColumn(contentPadding = PaddingValues(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     item {
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
-                            StatBox("Connectés", activeCount.toString(), Emerald700, Modifier.weight(1f))
-                            StatBox("Suspendus", disabledCount.toString(), RoseStatus, Modifier.weight(1f))
+                            StatBox("Actifs", activeSessions.size.toString(), Emerald700, Modifier.weight(1f))
+                            StatBox("Trafic", formatBytes(totalTrafficBytes), InfoBlue, Modifier.weight(1f))
+                            StatBox("Alerte Q.", quotaAlerts.toString(), Gold700, Modifier.weight(1f))
                             StatBox("Expirés", expiredCount.toString(), RoseStatus, Modifier.weight(1f))
-                            StatBox("< 7 jours", soonCount.toString(), Gold700, Modifier.weight(1f))
                         }
                     }
                     item {
-                        Surface(
-                            shape = RoundedCornerShape(14.dp),
-                            color = MaterialTheme.colorScheme.surface,
-                            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
-                            modifier = Modifier.fillMaxWidth(),
+                        Row(
+                            modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
                         ) {
-                            Row(
-                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                            ) {
-                                Column(Modifier.weight(1f)) {
-                                    Text("Expiration auto par le routeur", style = MaterialTheme.typography.labelLarge)
-                                    Text("Tâche afro-ppp-expire (chaque heure)", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                                }
-                                Switch(
-                                    checked = state.hasPppAutoExpire,
-                                    onCheckedChange = { viewModel.toggleAutoExpireScheduler(it) },
-                                )
-                            }
+                            FilterChip(
+                                selected = pppSubTab == 0,
+                                onClick = { pppSubTab = 0 },
+                                label = { Text("Sessions actives (${activeSessions.size})") },
+                                modifier = Modifier.testTag("ppp_subtab_sessions"),
+                            )
+                            FilterChip(
+                                selected = pppSubTab == 1,
+                                onClick = { pppSubTab = 1 },
+                                label = { Text("Comptes & Quotas (${state.pppSecrets.size})") },
+                                modifier = Modifier.testTag("ppp_subtab_accounts"),
+                            )
+                            FilterChip(
+                                selected = pppSubTab == 2,
+                                onClick = { pppSubTab = 2 },
+                                label = { Text("Serveurs (${state.pppoeServers.size})") },
+                                modifier = Modifier.testTag("ppp_subtab_servers"),
+                            )
                         }
                     }
                     item {
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
-                            Button(onClick = { showAddPppDialog = true }, modifier = Modifier.weight(1f)) {
-                                Icon(Icons.Rounded.Add, null, modifier = Modifier.size(18.dp))
+                            OutlinedTextField(
+                                value = pppSearch,
+                                onValueChange = { pppSearch = it },
+                                label = { Text("Filtrer client PPP / IP / MAC") },
+                                leadingIcon = { Icon(Icons.Rounded.Search, null) },
+                                singleLine = true,
+                                modifier = Modifier.weight(1f).testTag("ppp_search_input"),
+                            )
+                            OutlinedButton(
+                                onClick = { viewModel.analyzePppWithAi() },
+                                modifier = Modifier.testTag("ppp_ai_analyze_button"),
+                            ) {
+                                Icon(Icons.Rounded.AutoAwesome, "Analyse IA", modifier = Modifier.size(18.dp))
                                 Spacer(Modifier.width(4.dp))
-                                Text("Nouvel abonné")
-                            }
-                            OutlinedButton(onClick = { viewModel.suspendAllExpiredPpp() }, modifier = Modifier.weight(1f)) {
-                                Text("Suspendre expirés", maxLines = 1)
+                                Text("IA")
                             }
                         }
                     }
-                    items(state.pppSecrets, key = { it.id.ifEmpty { it.name } }) { p ->
-                        Surface(
-                            shape = RoundedCornerShape(14.dp),
-                            color = MaterialTheme.colorScheme.surface,
-                            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
-                        ) {
-                            Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                                Row(verticalAlignment = Alignment.CenterVertically) {
-                                    Column(Modifier.weight(1f)) {
-                                        Text(p.name, style = MaterialTheme.typography.titleSmall, fontFamily = JetBrainsMono)
-                                        Text("Profil : ${p.profile} • ${p.service}", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                                        if (p.expireDate.isNotBlank()) {
-                                            Text("Exp : ${p.expireDate}${if (p.autoExpire) " (Auto)" else ""}", style = MaterialTheme.typography.labelSmall, color = if (p.isExpired) RoseStatus else Emerald700)
-                                        }
-                                    }
-                                    StatusPill(
-                                        label = when {
-                                            p.disabled -> "Suspendu"
-                                            p.isExpired -> "Expiré"
-                                            p.isActive -> "Connecté"
-                                            else -> "Hors ligne"
-                                        },
-                                        color = when {
-                                            p.disabled || p.isExpired -> RoseStatus
-                                            p.isActive -> Emerald700
-                                            else -> Gold700
-                                        },
-                                        containerColor = when {
-                                            p.disabled || p.isExpired -> RoseContainer
-                                            p.isActive -> Emerald100
-                                            else -> Gold100
+
+                    when (pppSubTab) {
+                        // Active PPP / PPPoE Sessions
+                        0 -> {
+                            val filtered = activeSessions.filter { s ->
+                                pppSearch.isBlank() ||
+                                    s.name.contains(pppSearch, true) ||
+                                    s.address.contains(pppSearch, true) ||
+                                    s.callerId.contains(pppSearch, true) ||
+                                    s.service.contains(pppSearch, true)
+                            }
+                            if (filtered.isEmpty()) {
+                                item {
+                                    EmptyStateCard(
+                                        icon = Icons.Rounded.Cable,
+                                        title = "Aucune session PPP active",
+                                        message = if (activeSessions.isEmpty()) {
+                                            "Aucun client PPP/PPPoE n’est connecté actuellement sur ce routeur."
+                                        } else {
+                                            "Aucune session ne correspond à « $pppSearch »."
                                         },
                                     )
                                 }
-                                Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                                    TextButton(onClick = { viewModel.renewPpp30Days(p) }) {
-                                        Icon(Icons.Rounded.Update, null, modifier = Modifier.size(16.dp))
-                                        Spacer(Modifier.width(4.dp))
-                                        Text("+30 j")
+                            } else {
+                                items(filtered, key = { it.id.ifEmpty { it.name + it.address } }) { s ->
+                                    val sec = secretByName[s.name]
+                                    val quotaGb = sec?.quotaGb ?: 0.0
+                                    val quotaBytes = sec?.quotaBytes ?: 0L
+                                    val usedRatio = if (quotaBytes > 0L) (s.totalBytes.toDouble() / quotaBytes.toDouble()).toFloat() else 0f
+                                    val pct = (usedRatio * 100).toInt().coerceAtLeast(0)
+                                    val (qLabel, qColor, qBg) = when {
+                                        quotaBytes > 0L && usedRatio >= 1f -> Triple("Quota dépassé ($pct%)", RoseStatus, RoseContainer)
+                                        quotaBytes > 0L && usedRatio >= 0.85f -> Triple("Alerte $pct%", Gold700, Gold100)
+                                        else -> Triple(s.service.uppercase(), Emerald700, Emerald100)
                                     }
-                                    TextButton(onClick = { viewModel.suspendPppSecret(p, !p.disabled) }) {
-                                        Icon(if (p.disabled) Icons.Rounded.PlayCircle else Icons.Rounded.PauseCircle, null, modifier = Modifier.size(16.dp))
-                                        Spacer(Modifier.width(4.dp))
-                                        Text(if (p.disabled) "Réactiver" else "Suspendre")
-                                    }
-                                    if (p.phone.isNotBlank()) {
-                                        IconButton(onClick = {
-                                            val msg = Uri.encode("Bonjour, votre abonnement PPPoE (${p.name}) arrive à échéance le ${p.expireDate}. Merci de renouveler. AESOLTEC AFRIQUE.")
-                                            runCatching {
-                                                context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://wa.me/${p.phone.replace("+", "")}?text=$msg")))
+                                    Surface(
+                                        shape = RoundedCornerShape(14.dp),
+                                        color = MaterialTheme.colorScheme.surface,
+                                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                                        modifier = Modifier.fillMaxWidth(),
+                                    ) {
+                                        Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                            Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
+                                                Column(Modifier.weight(1f)) {
+                                                    Text(
+                                                        s.name,
+                                                        fontFamily = JetBrainsMono,
+                                                        style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+                                                    )
+                                                    Text(
+                                                        "${s.address.ifBlank { "—" }} • ${s.callerId.ifBlank { "—" }}",
+                                                        fontFamily = JetBrainsMono,
+                                                        style = MaterialTheme.typography.bodySmall,
+                                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                        maxLines = 1,
+                                                        overflow = TextOverflow.Ellipsis,
+                                                    )
+                                                }
+                                                StatusPill(qLabel, qColor, qBg)
                                             }
-                                        }) {
-                                            Icon(Icons.Rounded.Message, "Rappel WhatsApp", tint = Emerald700)
+                                            Row(horizontalArrangement = Arrangement.spacedBy(14.dp), verticalAlignment = Alignment.CenterVertically) {
+                                                Text("Uptime : ${s.uptime}", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(2.dp)) {
+                                                    Icon(Icons.Rounded.ArrowDownward, "Rx", tint = Emerald700, modifier = Modifier.size(13.dp))
+                                                    Text(formatBytes(s.bytesIn), fontFamily = JetBrainsMono, style = MaterialTheme.typography.labelSmall)
+                                                }
+                                                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(2.dp)) {
+                                                    Icon(Icons.Rounded.ArrowUpward, "Tx", tint = InfoBlue, modifier = Modifier.size(13.dp))
+                                                    Text(formatBytes(s.bytesOut), fontFamily = JetBrainsMono, style = MaterialTheme.typography.labelSmall)
+                                                }
+                                            }
+                                            if (quotaGb > 0.0) {
+                                                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                                                        Text("Quota utilisé", style = MaterialTheme.typography.labelSmall)
+                                                        Text(
+                                                            "${formatBytes(s.totalBytes)} / ${if (quotaGb % 1.0 == 0.0) quotaGb.toInt() else quotaGb} Go ($pct%)",
+                                                            fontFamily = JetBrainsMono,
+                                                            style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                                                        )
+                                                    }
+                                                    LinearProgressIndicator(
+                                                        progress = { usedRatio.coerceIn(0f, 1f) },
+                                                        modifier = Modifier.fillMaxWidth().height(7.dp).clip(RoundedCornerShape(99.dp)),
+                                                        color = when {
+                                                            usedRatio >= 1f -> RoseStatus
+                                                            usedRatio >= 0.85f -> Gold700
+                                                            else -> Emerald700
+                                                        },
+                                                    )
+                                                }
+                                            }
+                                            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+                                                if (s.address.isNotBlank()) {
+                                                    TextButton(onClick = { onPingIp(s.address) }) {
+                                                        Icon(Icons.Rounded.NetworkPing, null, modifier = Modifier.size(16.dp))
+                                                        Spacer(Modifier.width(4.dp))
+                                                        Text("Ping")
+                                                    }
+                                                }
+                                                if (sec != null) {
+                                                    TextButton(onClick = { quotaDialogTarget = sec }) {
+                                                        Icon(Icons.Rounded.DataUsage, null, modifier = Modifier.size(16.dp))
+                                                        Spacer(Modifier.width(4.dp))
+                                                        Text("Quota")
+                                                    }
+                                                }
+                                                TextButton(onClick = { viewModel.kickPppSession(s) }) {
+                                                    Icon(Icons.Rounded.LinkOff, null, tint = RoseStatus, modifier = Modifier.size(16.dp))
+                                                    Spacer(Modifier.width(4.dp))
+                                                    Text("Couper", color = RoseStatus)
+                                                }
+                                            }
                                         }
                                     }
-                                    IconButton(onClick = { viewModel.deletePppSecret(p) }) {
-                                        Icon(Icons.Rounded.Delete, "Supprimer", tint = RoseStatus)
+                                }
+                            }
+                        }
+
+                        // Accounts & Quotas
+                        1 -> {
+                            item {
+                                Surface(
+                                    shape = RoundedCornerShape(14.dp),
+                                    color = MaterialTheme.colorScheme.surface,
+                                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                                    modifier = Modifier.fillMaxWidth(),
+                                ) {
+                                    Row(
+                                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.SpaceBetween,
+                                    ) {
+                                        Column(Modifier.weight(1f)) {
+                                            Text("Expiration auto par le routeur", style = MaterialTheme.typography.labelLarge)
+                                            Text("Tâche afro-ppp-expire • $disabledCount suspendu(s)", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                        }
+                                        Switch(
+                                            checked = state.hasPppAutoExpire,
+                                            onCheckedChange = { viewModel.toggleAutoExpireScheduler(it) },
+                                        )
+                                    }
+                                }
+                            }
+                            item {
+                                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+                                    Button(onClick = { showAddPppDialog = true }, modifier = Modifier.weight(1f).testTag("ppp_add_secret_button")) {
+                                        Icon(Icons.Rounded.Add, null, modifier = Modifier.size(18.dp))
+                                        Spacer(Modifier.width(4.dp))
+                                        Text("Nouvel abonné")
+                                    }
+                                    OutlinedButton(onClick = { viewModel.suspendAllExpiredPpp() }, modifier = Modifier.weight(1f)) {
+                                        Text("Suspendre expirés", maxLines = 1)
+                                    }
+                                }
+                            }
+                            val filteredSecrets = state.pppSecrets.filter { p ->
+                                pppSearch.isBlank() ||
+                                    p.name.contains(pppSearch, true) ||
+                                    p.profile.contains(pppSearch, true) ||
+                                    p.comment.contains(pppSearch, true)
+                            }
+                            items(filteredSecrets, key = { it.id.ifEmpty { it.name } }) { p ->
+                                val live = activeSessions.firstOrNull { it.name == p.name }
+                                val usedBytes = live?.totalBytes ?: 0L
+                                val ratio = if (p.quotaBytes > 0L) (usedBytes.toDouble() / p.quotaBytes.toDouble()).toFloat() else 0f
+                                Surface(
+                                    shape = RoundedCornerShape(14.dp),
+                                    color = MaterialTheme.colorScheme.surface,
+                                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                                ) {
+                                    Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                        Row(verticalAlignment = Alignment.CenterVertically) {
+                                            Column(Modifier.weight(1f)) {
+                                                Text(p.name, style = MaterialTheme.typography.titleSmall, fontFamily = JetBrainsMono)
+                                                Text("Profil : ${p.profile} • ${p.service}", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                                if (p.expireDate.isNotBlank()) {
+                                                    Text("Exp : ${p.expireDate}${if (p.autoExpire) " (Auto)" else ""}", style = MaterialTheme.typography.labelSmall, color = if (p.isExpired) RoseStatus else Emerald700)
+                                                }
+                                                if (p.quotaGb > 0.0) {
+                                                    Text(
+                                                        "Quota : ${formatBytes(usedBytes)} / ${if (p.quotaGb % 1.0 == 0.0) p.quotaGb.toInt() else p.quotaGb} Go",
+                                                        fontFamily = JetBrainsMono,
+                                                        style = MaterialTheme.typography.labelSmall,
+                                                        color = if (ratio >= 1f) RoseStatus else InfoBlue,
+                                                    )
+                                                }
+                                            }
+                                            StatusPill(
+                                                label = when {
+                                                    p.disabled -> "Suspendu"
+                                                    p.isExpired -> "Expiré"
+                                                    p.isActive -> "Connecté"
+                                                    else -> "Hors ligne"
+                                                },
+                                                color = when {
+                                                    p.disabled || p.isExpired -> RoseStatus
+                                                    p.isActive -> Emerald700
+                                                    else -> Gold700
+                                                },
+                                                containerColor = when {
+                                                    p.disabled || p.isExpired -> RoseContainer
+                                                    p.isActive -> Emerald100
+                                                    else -> Gold100
+                                                },
+                                            )
+                                        }
+                                        if (p.quotaGb > 0.0 && live != null) {
+                                            LinearProgressIndicator(
+                                                progress = { ratio.coerceIn(0f, 1f) },
+                                                modifier = Modifier.fillMaxWidth().height(6.dp).clip(RoundedCornerShape(99.dp)),
+                                                color = when {
+                                                    ratio >= 1f -> RoseStatus
+                                                    ratio >= 0.85f -> Gold700
+                                                    else -> InfoBlue
+                                                },
+                                            )
+                                        }
+                                        Row(horizontalArrangement = Arrangement.spacedBy(2.dp), verticalAlignment = Alignment.CenterVertically) {
+                                            TextButton(onClick = { viewModel.renewPpp30Days(p) }) {
+                                                Icon(Icons.Rounded.Update, null, modifier = Modifier.size(16.dp))
+                                                Spacer(Modifier.width(3.dp))
+                                                Text("+30 j")
+                                            }
+                                            TextButton(onClick = { quotaDialogTarget = p }) {
+                                                Icon(Icons.Rounded.DataUsage, null, modifier = Modifier.size(16.dp))
+                                                Spacer(Modifier.width(3.dp))
+                                                Text("Quota")
+                                            }
+                                            TextButton(onClick = { viewModel.suspendPppSecret(p, !p.disabled) }) {
+                                                Icon(if (p.disabled) Icons.Rounded.PlayCircle else Icons.Rounded.PauseCircle, null, modifier = Modifier.size(16.dp))
+                                                Spacer(Modifier.width(3.dp))
+                                                Text(if (p.disabled) "Activer" else "Stop")
+                                            }
+                                            if (p.phone.isNotBlank()) {
+                                                IconButton(onClick = {
+                                                    val msg = Uri.encode("Bonjour, votre abonnement PPPoE (${p.name}) arrive à échéance le ${p.expireDate}. Merci de renouveler. AESOLTEC AFRIQUE.")
+                                                    runCatching {
+                                                        context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://wa.me/${p.phone.replace("+", "")}?text=$msg")))
+                                                    }
+                                                }) {
+                                                    Icon(Icons.Rounded.Message, "Rappel WhatsApp", tint = Emerald700)
+                                                }
+                                            }
+                                            IconButton(onClick = { viewModel.deletePppSecret(p) }) {
+                                                Icon(Icons.Rounded.Delete, "Supprimer", tint = RoseStatus)
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+
+                        // PPPoE Servers
+                        2 -> {
+                            if (state.pppoeServers.isEmpty()) {
+                                item {
+                                    EmptyStateCard(
+                                        icon = Icons.Rounded.Router,
+                                        title = "Aucun serveur PPPoE",
+                                        message = "Configurez un serveur PPPoE via l’assistant MikroTik ou WinBox.",
+                                    )
+                                }
+                            } else {
+                                items(state.pppoeServers, key = { it.id.ifEmpty { it.serviceName + it.iface } }) { srv ->
+                                    Surface(
+                                        shape = RoundedCornerShape(14.dp),
+                                        color = MaterialTheme.colorScheme.surface,
+                                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                                        modifier = Modifier.fillMaxWidth(),
+                                    ) {
+                                        Row(Modifier.padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
+                                            Column(Modifier.weight(1f)) {
+                                                Text(srv.serviceName.ifBlank { "service-pppoe" }, style = MaterialTheme.typography.titleSmall, fontFamily = JetBrainsMono)
+                                                Text("Interface : ${srv.iface} • Profil : ${srv.defaultProfile}", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                            }
+                                            StatusPill(
+                                                label = if (srv.disabled) "Désactivé" else "Actif",
+                                                color = if (srv.disabled) RoseStatus else Emerald700,
+                                                containerColor = if (srv.disabled) RoseContainer else Emerald100,
+                                            )
+                                        }
                                     }
                                 }
                             }
@@ -1056,6 +1304,7 @@ fun RouterManagerScreen(
         var profile by remember { mutableStateOf(state.pppProfiles.firstOrNull()?.name ?: "default") }
         var exp by remember { mutableStateOf("") }
         var phone by remember { mutableStateOf("") }
+        var quotaText by remember { mutableStateOf("") }
         var autoExp by remember { mutableStateOf(false) }
         AlertDialog(
             onDismissRequest = { showAddPppDialog = false },
@@ -1065,7 +1314,17 @@ fun RouterManagerScreen(
                     OutlinedTextField(name, { name = it }, label = { Text("Identifiant") }, singleLine = true)
                     OutlinedTextField(pass, { pass = it }, label = { Text("Mot de passe") }, singleLine = true)
                     OutlinedTextField(profile, { profile = it }, label = { Text("Profil PPP") }, singleLine = true)
-                    OutlinedTextField(exp, { exp = it }, label = { Text("Expiration (AAAA-MM-JJ)") }, singleLine = true)
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        OutlinedTextField(exp, { exp = it }, label = { Text("Expiration (AAAA-MM-JJ)") }, singleLine = true, modifier = Modifier.weight(1.3f))
+                        OutlinedTextField(
+                            quotaText,
+                            { quotaText = it.filter { c -> c.isDigit() || c == '.' } },
+                            label = { Text("Quota Go") },
+                            singleLine = true,
+                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                            modifier = Modifier.weight(0.9f),
+                        )
+                    }
                     OutlinedTextField(phone, { phone = it }, label = { Text("Téléphone WhatsApp") }, singleLine = true)
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Checkbox(checked = autoExp, onCheckedChange = { autoExp = it })
@@ -1076,9 +1335,51 @@ fun RouterManagerScreen(
             dismissButton = { TextButton(onClick = { showAddPppDialog = false }) { Text("Annuler") } },
             confirmButton = {
                 Button(onClick = {
-                    if (name.isNotBlank()) viewModel.addPppSecret(name.trim(), pass, profile.trim(), exp.trim(), phone.trim(), autoExp, "")
+                    val q = quotaText.toDoubleOrNull() ?: 0.0
+                    if (name.isNotBlank()) viewModel.addPppSecret(name.trim(), pass, profile.trim(), exp.trim(), phone.trim(), autoExp, "", q)
                     showAddPppDialog = false
                 }) { Text("Créer") }
+            },
+        )
+    }
+
+    quotaDialogTarget?.let { target ->
+        var qInput by remember(target.id) { mutableStateOf(if (target.quotaGb > 0.0) target.quotaGb.toString().removeSuffix(".0") else "") }
+        AlertDialog(
+            onDismissRequest = { quotaDialogTarget = null },
+            title = { Text("Quota de ${target.name}") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(
+                        "Définissez le volume mensuel en Go (stocké dans le commentaire RouterOS QUOTA:X). Laissez vide ou 0 pour illimité.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    OutlinedTextField(
+                        value = qInput,
+                        onValueChange = { qInput = it.filter { c -> c.isDigit() || c == '.' } },
+                        label = { Text("Quota (Go)") },
+                        singleLine = true,
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                        modifier = Modifier.fillMaxWidth().testTag("ppp_quota_input"),
+                    )
+                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        listOf("10", "30", "50", "100").forEach { preset ->
+                            FilterChip(
+                                selected = qInput == preset,
+                                onClick = { qInput = preset },
+                                label = { Text("${preset}G") },
+                            )
+                        }
+                    }
+                }
+            },
+            dismissButton = { TextButton(onClick = { quotaDialogTarget = null }) { Text("Annuler") } },
+            confirmButton = {
+                Button(onClick = {
+                    viewModel.updatePppQuota(target, qInput.toDoubleOrNull() ?: 0.0)
+                    quotaDialogTarget = null
+                }) { Text("Enregistrer") }
             },
         )
     }
