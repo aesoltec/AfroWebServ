@@ -1,9 +1,0 @@
-[hidden]{display:none!important}*{box-sizing:border-box}body{font:15px system-ui,sans-serif;background:#f4f8f6;color:#16352a;margin:0;padding:14px}
-h2{margin:10px 0 14px;font-size:24px}h3{margin:12px 0 6px}a{color:#0B6E4F}
-.c,.r{background:#fff;border:1px solid #dfe9e4;border-radius:18px;padding:14px;margin:12px 0;box-shadow:0 3px 10px #0b6e4f14;overflow-wrap:anywhere}
-.r{border-left:5px solid #F2A900}small{display:block;color:#6b8077;margin:3px 0}
-button,a.b{background:linear-gradient(135deg,#0B6E4F,#17a673);color:#fff;border:0;border-radius:14px;padding:12px;width:100%;margin:6px 0;font:600 15px system-ui;display:block;text-align:center;text-decoration:none}
-button:disabled{opacity:.4}#stop{background:#c0392b}
-input,select{width:100%;padding:12px;border-radius:12px;border:1px solid #cfded6;background:#fff;margin:6px 0;font-size:15px}
-input[type=checkbox]{width:auto;margin-right:8px}label{display:block;padding:6px 0}
-.row{display:grid;grid-template-columns:repeat(4,1fr);gap:8px;margin:12px 0}.row button{margin:0;padding:12px 2px;font-size:13px}.row b{display:block;font-size:22px;font-weight:400}

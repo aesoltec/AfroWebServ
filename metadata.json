@@ -1,0 +1,6 @@
+{
+  "name": "AfroWebServ",
+  "description": "MikroTik hotspot and router management, network scanner, antenna diagnostics, and voucher printing by AESOLTEC.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

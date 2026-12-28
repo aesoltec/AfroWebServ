@@ -1,0 +1,409 @@
+package com.aesoltec.afrowebserv.ui.browser
+
+import android.annotation.SuppressLint
+import android.content.ActivityNotFoundException
+import android.content.Context
+import android.content.Intent
+import android.net.Uri
+import android.net.http.SslError
+import android.os.Handler
+import android.os.Looper
+import android.print.PrintManager
+import android.view.ViewGroup
+import android.webkit.JavascriptInterface
+import android.webkit.SslErrorHandler
+import android.webkit.ValueCallback
+import android.webkit.WebChromeClient
+import android.webkit.WebResourceError
+import android.webkit.WebResourceRequest
+import android.webkit.WebSettings
+import android.webkit.WebView
+import android.webkit.WebViewClient
+import android.widget.Toast
+import androidx.activity.compose.BackHandler
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.automirrored.filled.ArrowForward
+import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.DesktopWindows
+import androidx.compose.material.icons.filled.Print
+import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedTextFieldDefaults
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.compose.ui.viewinterop.AndroidView
+import com.aesoltec.afrowebserv.ui.theme.AfroGoldSecondary
+import com.aesoltec.afrowebserv.ui.theme.AfroGreenDark
+import com.aesoltec.afrowebserv.ui.theme.AfroGreenLight
+import com.aesoltec.afrowebserv.ui.theme.AfroGreenPrimary
+import com.aesoltec.afrowebserv.ui.theme.AfroTextInk
+import com.aesoltec.afrowebserv.ui.theme.AfroTextMuted
+import com.aesoltec.afrowebserv.ui.theme.JetBrainsMonoFontFamily
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import java.net.InetSocketAddress
+import java.net.Socket
+
+@SuppressLint("SetJavaScriptEnabled")
+@Composable
+fun WebFigScreen(
+    initialUrl: String,
+    onClose: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    var urlText by remember { mutableStateOf(initialUrl) }
+    var resolvedTargetUrl by remember { mutableStateOf<String?>(null) }
+    var webViewInstance by remember { mutableStateOf<WebView?>(null) }
+    var progress by remember { mutableFloatStateOf(0f) }
+    var isDesktopMode by remember { mutableStateOf(false) }
+    var sslDialogState by remember { mutableStateOf<Pair<SslErrorHandler, String>?>(null) }
+
+    var pendingFileCallback by remember { mutableStateOf<ValueCallback<Array<Uri>>?>(null) }
+    val fileChooserLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.OpenMultipleDocuments()
+    ) { uris ->
+        pendingFileCallback?.onReceiveValue(if (uris.isEmpty()) null else uris.toTypedArray())
+        pendingFileCallback = null
+    }
+
+    LaunchedEffect(initialUrl) {
+        val target = resolveBestWebUrl(initialUrl)
+        urlText = target
+        resolvedTargetUrl = target
+    }
+
+    BackHandler {
+        if (webViewInstance?.canGoBack() == true) {
+            webViewInstance?.goBack()
+        } else {
+            onClose()
+        }
+    }
+
+    Column(
+        modifier = modifier
+            .fillMaxSize()
+            .background(Color.White)
+            .testTag("webfig_screen")
+    ) {
+        // Top Toolbar with readable white URL field
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .background(AfroGreenPrimary)
+                .statusBarsPadding()
+                .padding(horizontal = 8.dp, vertical = 8.dp)
+        ) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                IconButton(onClick = onClose, modifier = Modifier.testTag("btn_webfig_close")) {
+                    Icon(Icons.Default.Close, contentDescription = "Fermer", tint = Color.White)
+                }
+
+                OutlinedTextField(
+                    value = urlText,
+                    onValueChange = { urlText = it },
+                    singleLine = true,
+                    shape = RoundedCornerShape(24.dp),
+                    textStyle = TextStyle(
+                        fontFamily = JetBrainsMonoFontFamily,
+                        fontSize = 13.sp,
+                        color = AfroTextInk
+                    ),
+                    placeholder = { Text("http://192.168.88.1", fontSize = 13.sp, color = AfroTextMuted) },
+                    colors = OutlinedTextFieldDefaults.colors(
+                        focusedContainerColor = Color.White,
+                        unfocusedContainerColor = Color.White,
+                        focusedTextColor = AfroTextInk,
+                        unfocusedTextColor = AfroTextInk,
+                        focusedBorderColor = AfroGoldSecondary,
+                        unfocusedBorderColor = Color.Transparent,
+                        cursorColor = AfroGreenPrimary
+                    ),
+                    modifier = Modifier.weight(1f).testTag("input_webfig_url")
+                )
+
+                Spacer(modifier = Modifier.width(6.dp))
+
+                Button(
+                    onClick = {
+                        scope.launch {
+                            val target = resolveBestWebUrl(urlText)
+                            urlText = target
+                            webViewInstance?.loadUrl(target)
+                        }
+                    },
+                    colors = ButtonDefaults.buttonColors(containerColor = AfroGreenDark),
+                    shape = RoundedCornerShape(20.dp),
+                    modifier = Modifier.height(48.dp).testTag("btn_webfig_go")
+                ) {
+                    Text("Aller", color = Color.White)
+                }
+            }
+        }
+
+        // Secondary navigation row
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .background(AfroGreenDark)
+                .padding(horizontal = 6.dp, vertical = 2.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            IconButton(onClick = { if (webViewInstance?.canGoBack() == true) webViewInstance?.goBack() }) {
+                Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Précédent", tint = Color.White)
+            }
+            IconButton(onClick = { if (webViewInstance?.canGoForward() == true) webViewInstance?.goForward() }) {
+                Icon(Icons.AutoMirrored.Filled.ArrowForward, contentDescription = "Suivant", tint = Color.White)
+            }
+            IconButton(onClick = { webViewInstance?.reload() }) {
+                Icon(Icons.Default.Refresh, contentDescription = "Actualiser", tint = Color.White)
+            }
+            IconButton(onClick = {
+                isDesktopMode = !isDesktopMode
+                webViewInstance?.settings?.userAgentString = if (isDesktopMode) {
+                    "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126 Safari/537.36"
+                } else null
+                webViewInstance?.reload()
+            }) {
+                Icon(
+                    Icons.Default.DesktopWindows,
+                    contentDescription = "Mode Bureau",
+                    tint = if (isDesktopMode) AfroGoldSecondary else Color.White
+                )
+            }
+            Spacer(modifier = Modifier.weight(1f))
+            IconButton(onClick = {
+                val printManager = context.getSystemService(Context.PRINT_SERVICE) as? PrintManager
+                webViewInstance?.let { web ->
+                    val adapter = web.createPrintDocumentAdapter("AfroWebServ_Page")
+                    printManager?.print("AfroWebServ_Page", adapter, null)
+                }
+            }) {
+                Icon(Icons.Default.Print, contentDescription = "Imprimer", tint = Color.White)
+            }
+        }
+
+        if (progress in 0.01f..0.99f) {
+            LinearProgressIndicator(
+                progress = { progress },
+                modifier = Modifier.fillMaxWidth().height(4.dp),
+                color = AfroGreenLight
+            )
+        }
+
+        val readyUrl = resolvedTargetUrl
+        if (readyUrl != null) {
+            AndroidView(
+                factory = { ctx ->
+                    WebView(ctx).apply {
+                        layoutParams = ViewGroup.LayoutParams(
+                            ViewGroup.LayoutParams.MATCH_PARENT,
+                            ViewGroup.LayoutParams.MATCH_PARENT
+                        )
+                        settings.apply {
+                            javaScriptEnabled = true
+                            domStorageEnabled = true
+                            databaseEnabled = true
+                            useWideViewPort = true
+                            loadWithOverviewMode = true
+                            builtInZoomControls = true
+                            displayZoomControls = false
+                            allowFileAccess = false
+                            mixedContentMode = WebSettings.MIXED_CONTENT_COMPATIBILITY_MODE
+                        }
+
+                        // JavascriptInterface executes on JavaBridge background thread -> dispatch print to Main Looper
+                        addJavascriptInterface(object {
+                            @JavascriptInterface
+                            fun print() {
+                                Handler(Looper.getMainLooper()).post {
+                                    val pm = ctx.getSystemService(Context.PRINT_SERVICE) as? PrintManager
+                                    val adapter = createPrintDocumentAdapter("Tickets")
+                                    pm?.print("Tickets", adapter, null)
+                                }
+                            }
+                        }, "Afro")
+
+                        setDownloadListener { url, _, _, _, _ ->
+                            try {
+                                ctx.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)))
+                            } catch (_: ActivityNotFoundException) {
+                                Toast.makeText(ctx, "Aucune application trouvée pour ce téléchargement.", Toast.LENGTH_SHORT).show()
+                            }
+                        }
+
+                        webViewClient = object : WebViewClient() {
+                            override fun shouldOverrideUrlLoading(view: WebView?, request: WebResourceRequest?): Boolean {
+                                val uri = request?.url ?: return false
+                                if (uri.scheme == "http" || uri.scheme == "https") {
+                                    urlText = uri.toString()
+                                    return false
+                                }
+                                try {
+                                    ctx.startActivity(Intent(Intent.ACTION_VIEW, uri))
+                                } catch (_: Exception) { }
+                                return true
+                            }
+
+                            override fun onReceivedSslError(view: WebView?, handler: SslErrorHandler?, error: SslError?) {
+                                val host = error?.url?.let { Uri.parse(it).host } ?: ""
+                                if (handler != null) {
+                                    sslDialogState = Pair(handler, host)
+                                }
+                            }
+
+                            override fun onReceivedError(view: WebView?, request: WebResourceRequest?, error: WebResourceError?) {
+                                if (request?.isForMainFrame == true) {
+                                    view?.loadDataWithBaseURL(
+                                        null,
+                                        "<html><body style='font-family:sans-serif;padding:24px;background:#f3f7f5;color:#143025'>" +
+                                            "<h2>Page inaccessible</h2><p>Impossible de joindre l'équipement sur <code>${request.url}</code>.</p>" +
+                                            "<p>Vérifiez votre connexion Wi-Fi au routeur MikroTik et l'activation du service WebFig (port 80/443).</p></body></html>",
+                                        "text/html",
+                                        "UTF-8",
+                                        null
+                                    )
+                                }
+                            }
+                        }
+
+                        webChromeClient = object : WebChromeClient() {
+                            override fun onProgressChanged(view: WebView?, newProgress: Int) {
+                                progress = newProgress / 100f
+                                if (newProgress == 100) {
+                                    view?.evaluateJavascript("window.print = function(){ Afro.print(); }", null)
+                                }
+                            }
+
+                            override fun onShowFileChooser(
+                                webView: WebView?,
+                                filePathCallback: ValueCallback<Array<Uri>>?,
+                                fileChooserParams: FileChooserParams?
+                            ): Boolean {
+                                pendingFileCallback?.onReceiveValue(null)
+                                pendingFileCallback = filePathCallback
+                                return try {
+                                    fileChooserLauncher.launch(arrayOf("*/*"))
+                                    true
+                                } catch (_: Exception) {
+                                    pendingFileCallback = null
+                                    false
+                                }
+                            }
+                        }
+
+                        loadUrl(readyUrl)
+                        webViewInstance = this
+                    }
+                },
+                modifier = Modifier.weight(1f).fillMaxWidth()
+            )
+        }
+    }
+
+    sslDialogState?.let { (handler, host) ->
+        AlertDialog(
+            onDismissRequest = {
+                handler.cancel()
+                sslDialogState = null
+            },
+            title = { Text("Certificat auto-signé", style = MaterialTheme.typography.titleLarge) },
+            text = {
+                Text(
+                    "L'équipement $host utilise un certificat HTTPS auto-signé (habituel sur RouterOS et antennes locales). Continuer ?",
+                    style = MaterialTheme.typography.bodyMedium
+                )
+            },
+            confirmButton = {
+                Button(onClick = {
+                    handler.proceed()
+                    sslDialogState = null
+                }) {
+                    Text("Continuer")
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = {
+                    handler.cancel()
+                    sslDialogState = null
+                }) {
+                    Text("Annuler")
+                }
+            }
+        )
+    }
+
+    DisposableEffect(Unit) {
+        onDispose {
+            pendingFileCallback?.onReceiveValue(null)
+            webViewInstance?.destroy()
+        }
+    }
+}
+
+private suspend fun resolveBestWebUrl(raw: String): String = withContext(Dispatchers.IO) {
+    val trimmed = raw.trim().ifEmpty { "192.168.88.1" }
+    if (trimmed.startsWith("http://") || trimmed.startsWith("https://")) {
+        return@withContext trimmed
+    }
+    val host = trimmed.substringBefore("/")
+    val candidates = listOf(
+        80 to "http://$trimmed",
+        443 to "https://$trimmed",
+        8080 to "http://$host:8080",
+        8443 to "https://$host:8443"
+    )
+    for ((port, url) in candidates) {
+        try {
+            Socket().use { s ->
+                s.connect(InetSocketAddress(host, port), 450)
+                return@withContext url
+            }
+        } catch (_: Exception) { }
+    }
+    "http://$trimmed"
+}

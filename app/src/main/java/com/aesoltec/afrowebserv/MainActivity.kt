@@ -1,0 +1,551 @@
+package com.aesoltec.afrowebserv
+
+import android.content.ActivityNotFoundException
+import android.content.Context
+import android.content.Intent
+import android.net.Uri
+import android.os.Bundle
+import android.os.PowerManager
+import android.provider.Settings
+import android.widget.Toast
+import androidx.activity.ComponentActivity
+import androidx.activity.compose.setContent
+import androidx.activity.enableEdgeToEdge
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.navigationBars
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Build
+import androidx.compose.material.icons.filled.Home
+import androidx.compose.material.icons.filled.MoreHoriz
+import androidx.compose.material3.Icon
+import androidx.compose.material3.NavigationBar
+import androidx.compose.material3.NavigationBarItem
+import androidx.compose.material3.NavigationBarItemDefaults
+import androidx.compose.material3.NavigationRail
+import androidx.compose.material3.NavigationRailItem
+import androidx.compose.material3.NavigationRailItemDefaults
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.viewmodel.compose.viewModel
+import androidx.navigation.NavDestination.Companion.hasRoute
+import androidx.navigation.NavGraph.Companion.findStartDestination
+import androidx.navigation.compose.NavHost
+import androidx.navigation.compose.composable
+import androidx.navigation.compose.currentBackStackEntryAsState
+import androidx.navigation.compose.rememberNavController
+import androidx.navigation.toRoute
+import com.aesoltec.afrowebserv.data.mikhmon.MikhmonSite
+import com.aesoltec.afrowebserv.data.vault.VaultCrypto
+import com.aesoltec.afrowebserv.ui.afrobox.AfroBoxScreen
+import com.aesoltec.afrowebserv.ui.antennes.AntennesScreen
+import com.aesoltec.afrowebserv.ui.browser.WebFigScreen
+import com.aesoltec.afrowebserv.ui.home.DashboardViewModel
+import com.aesoltec.afrowebserv.ui.home.HomeScreen
+import com.aesoltec.afrowebserv.ui.more.AProposScreen
+import com.aesoltec.afrowebserv.ui.more.CharteScreen
+import com.aesoltec.afrowebserv.ui.more.ContactScreen
+import com.aesoltec.afrowebserv.ui.more.FaqScreen
+import com.aesoltec.afrowebserv.ui.more.LibresScreen
+import com.aesoltec.afrowebserv.ui.more.LicenceScreen
+import com.aesoltec.afrowebserv.ui.more.PlusHubScreen
+import com.aesoltec.afrowebserv.ui.more.ServicesScreen
+import com.aesoltec.afrowebserv.ui.outils.OutilsScreen
+import com.aesoltec.afrowebserv.ui.scanner.ScannerScreen
+import com.aesoltec.afrowebserv.ui.theme.AfroGreenContainer
+import com.aesoltec.afrowebserv.ui.theme.AfroGreenPrimary
+import com.aesoltec.afrowebserv.ui.theme.AfroWebServTheme
+import com.aesoltec.afrowebserv.ui.wizard.WizardScreen
+import kotlinx.serialization.Serializable
+
+@Serializable object HomeRoute
+@Serializable object OutilsRoute
+@Serializable object PlusRoute
+@Serializable object WizardRoute
+@Serializable object ScannerRoute
+@Serializable object AntennesRoute
+@Serializable data class WebFigRoute(val url: String)
+@Serializable data class AfroBoxRoute(val siteId: String)
+@Serializable data class MoreDetailRoute(val page: String)
+
+class MainActivity : ComponentActivity() {
+
+    private var activeDashboardVm: DashboardViewModel? = null
+    private var pendingExportData: String? = null
+    private var pendingExportZip: ByteArray? = null
+    private var pendingVaultPassword = ""
+
+    private val createExportDocLauncher = registerForActivityResult(
+        ActivityResultContracts.CreateDocument("text/plain")
+    ) { uri: Uri? ->
+        uri?.let { dest ->
+            pendingExportData?.let { data ->
+                try {
+                    contentResolver.openOutputStream(dest)?.use { out ->
+                        out.write(data.toByteArray(Charsets.UTF_8))
+                    }
+                    Toast.makeText(this, "Fichier exporté avec succès", Toast.LENGTH_SHORT).show()
+                } catch (e: Exception) {
+                    Toast.makeText(this, "Erreur d'export : ${e.message}", Toast.LENGTH_LONG).show()
+                }
+            }
+        }
+        pendingExportData = null
+    }
+
+    private val createZipDocLauncher = registerForActivityResult(
+        ActivityResultContracts.CreateDocument("application/zip")
+    ) { uri: Uri? ->
+        uri?.let { dest ->
+            pendingExportZip?.let { zipBytes ->
+                try {
+                    contentResolver.openOutputStream(dest)?.use { out ->
+                        out.write(zipBytes)
+                    }
+                    Toast.makeText(this, "Archive enregistrée avec succès", Toast.LENGTH_SHORT).show()
+                } catch (e: Exception) {
+                    Toast.makeText(this, "Erreur d'export : ${e.message}", Toast.LENGTH_LONG).show()
+                }
+            }
+        }
+        pendingExportZip = null
+    }
+
+    private val createVaultDocLauncher = registerForActivityResult(
+        ActivityResultContracts.CreateDocument("application/octet-stream")
+    ) { uri: Uri? ->
+        uri?.let { dest ->
+            try {
+                val json = activeDashboardVm?.exportSitesJson() ?: "[]"
+                val sealed = VaultCrypto.seal(json.toByteArray(Charsets.UTF_8), pendingVaultPassword)
+                contentResolver.openOutputStream(dest)?.use { out ->
+                    out.write(sealed)
+                }
+                Toast.makeText(this, "Sauvegarde chiffrée enregistrée (.aws)", Toast.LENGTH_LONG).show()
+            } catch (e: Exception) {
+                Toast.makeText(this, "Échec de sauvegarde : ${e.message}", Toast.LENGTH_LONG).show()
+            }
+        }
+        pendingVaultPassword = ""
+    }
+
+    private val openVaultDocLauncher = registerForActivityResult(
+        ActivityResultContracts.OpenDocument()
+    ) { uri: Uri? ->
+        uri?.let { source ->
+            try {
+                val bytes = contentResolver.openInputStream(source)?.use { it.readBytes() }
+                if (bytes != null) {
+                    val plain = if (VaultCrypto.isEncrypted(bytes)) {
+                        VaultCrypto.open(bytes, pendingVaultPassword)
+                    } else {
+                        bytes
+                    }
+                    val jsonStr = String(plain, Charsets.UTF_8)
+                    val count = activeDashboardVm?.importFromJson(jsonStr) ?: 0
+                    Toast.makeText(this, "$count routeur(s) restauré(s) avec succès", Toast.LENGTH_LONG).show()
+                }
+            } catch (_: Exception) {
+                Toast.makeText(this, "Mot de passe incorrect ou fichier invalide", Toast.LENGTH_LONG).show()
+            }
+        }
+        pendingVaultPassword = ""
+    }
+
+    private val openZipDocLauncher = registerForActivityResult(
+        ActivityResultContracts.OpenDocument()
+    ) { uri: Uri? ->
+        uri?.let { source ->
+            try {
+                val count = contentResolver.openInputStream(source)?.use { stream ->
+                    activeDashboardVm?.importFromZip(stream) ?: 0
+                } ?: 0
+                val msg = if (count > 0) {
+                    "$count profil(s) Mikhmon importé(s) depuis l'archive."
+                } else {
+                    "Aucune configuration Mikhmon (config.php) détectée dans cette archive."
+                }
+                Toast.makeText(this, msg, Toast.LENGTH_LONG).show()
+            } catch (e: Exception) {
+                Toast.makeText(this, "Erreur de lecture ZIP : ${e.message}", Toast.LENGTH_LONG).show()
+            }
+        }
+    }
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        enableEdgeToEdge()
+        setContent {
+            AfroWebServTheme {
+                AppShell()
+            }
+        }
+    }
+
+    private fun requestBatteryOptimizationExemption() {
+        val pm = getSystemService(Context.POWER_SERVICE) as PowerManager
+        try {
+            if (pm.isIgnoringBatteryOptimizations(packageName)) {
+                Toast.makeText(
+                    this,
+                    "Déjà autorisé. Sur Xiaomi, Tecno ou Infinix, activez aussi le démarrage automatique.",
+                    Toast.LENGTH_LONG
+                ).show()
+                startActivity(
+                    Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS).apply {
+                        data = Uri.parse("package:$packageName")
+                    }
+                )
+            } else {
+                startActivity(
+                    Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS).apply {
+                        data = Uri.parse("package:$packageName")
+                    }
+                )
+            }
+        } catch (_: ActivityNotFoundException) {
+            Toast.makeText(this, "Paramètres d'alimentation indisponibles sur cet appareil.", Toast.LENGTH_SHORT).show()
+        }
+    }
+
+    @Composable
+    fun AppShell() {
+        val navController = rememberNavController()
+        val dashboardViewModel: DashboardViewModel = viewModel()
+        activeDashboardVm = dashboardViewModel
+
+        val dashboardState by dashboardViewModel.uiState.collectAsStateWithLifecycle()
+        val navBackStackEntry by navController.currentBackStackEntryAsState()
+        val currentDestination = navBackStackEntry?.destination
+
+        val isTopLevelTab = currentDestination == null ||
+            currentDestination.hasRoute<HomeRoute>() ||
+            currentDestination.hasRoute<OutilsRoute>() ||
+            currentDestination.hasRoute<PlusRoute>()
+
+        fun navigateToTopTab(route: Any) {
+            navController.navigate(route) {
+                popUpTo(navController.graph.findStartDestination().id) {
+                    saveState = true
+                }
+                launchSingleTop = true
+                restoreState = true
+            }
+        }
+
+        BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
+            val useNavRail = maxWidth >= 600.dp
+
+            Scaffold(
+                contentWindowInsets = WindowInsets(0),
+                bottomBar = {
+                    if (isTopLevelTab && !useNavRail) {
+                        NavigationBar(
+                            containerColor = Color.White,
+                            contentColor = AfroGreenPrimary,
+                            modifier = Modifier.windowInsetsPadding(WindowInsets.navigationBars)
+                        ) {
+                            NavigationBarItem(
+                                selected = currentDestination?.hasRoute<HomeRoute>() ?: true,
+                                onClick = { navigateToTopTab(HomeRoute) },
+                                icon = { Icon(Icons.Default.Home, contentDescription = "Accueil") },
+                                label = {
+                                    val selected = currentDestination?.hasRoute<HomeRoute>() ?: true
+                                    Text("Accueil", fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal)
+                                },
+                                colors = NavigationBarItemDefaults.colors(
+                                    selectedIconColor = AfroGreenPrimary,
+                                    selectedTextColor = AfroGreenPrimary,
+                                    indicatorColor = AfroGreenContainer
+                                )
+                            )
+                            NavigationBarItem(
+                                selected = currentDestination?.hasRoute<OutilsRoute>() == true,
+                                onClick = { navigateToTopTab(OutilsRoute) },
+                                icon = { Icon(Icons.Default.Build, contentDescription = "Outils") },
+                                label = {
+                                    val selected = currentDestination?.hasRoute<OutilsRoute>() == true
+                                    Text("Outils", fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal)
+                                },
+                                colors = NavigationBarItemDefaults.colors(
+                                    selectedIconColor = AfroGreenPrimary,
+                                    selectedTextColor = AfroGreenPrimary,
+                                    indicatorColor = AfroGreenContainer
+                                )
+                            )
+                            NavigationBarItem(
+                                selected = currentDestination?.hasRoute<PlusRoute>() == true,
+                                onClick = { navigateToTopTab(PlusRoute) },
+                                icon = { Icon(Icons.Default.MoreHoriz, contentDescription = "Plus") },
+                                label = {
+                                    val selected = currentDestination?.hasRoute<PlusRoute>() == true
+                                    Text("Plus", fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal)
+                                },
+                                colors = NavigationBarItemDefaults.colors(
+                                    selectedIconColor = AfroGreenPrimary,
+                                    selectedTextColor = AfroGreenPrimary,
+                                    indicatorColor = AfroGreenContainer
+                                )
+                            )
+                        }
+                    }
+                }
+            ) { innerPadding ->
+                Row(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .padding(innerPadding)
+                ) {
+                    if (isTopLevelTab && useNavRail) {
+                        NavigationRail(
+                            containerColor = Color.White,
+                            modifier = Modifier
+                                .fillMaxHeight()
+                                .statusBarsPadding()
+                                .windowInsetsPadding(WindowInsets.navigationBars)
+                        ) {
+                            Spacer(modifier = Modifier.weight(1f))
+                            NavigationRailItem(
+                                selected = currentDestination?.hasRoute<HomeRoute>() ?: true,
+                                onClick = { navigateToTopTab(HomeRoute) },
+                                icon = { Icon(Icons.Default.Home, contentDescription = "Accueil") },
+                                label = { Text("Accueil") },
+                                colors = NavigationRailItemDefaults.colors(
+                                    selectedIconColor = AfroGreenPrimary,
+                                    selectedTextColor = AfroGreenPrimary,
+                                    indicatorColor = AfroGreenContainer
+                                )
+                            )
+                            NavigationRailItem(
+                                selected = currentDestination?.hasRoute<OutilsRoute>() == true,
+                                onClick = { navigateToTopTab(OutilsRoute) },
+                                icon = { Icon(Icons.Default.Build, contentDescription = "Outils") },
+                                label = { Text("Outils") },
+                                colors = NavigationRailItemDefaults.colors(
+                                    selectedIconColor = AfroGreenPrimary,
+                                    selectedTextColor = AfroGreenPrimary,
+                                    indicatorColor = AfroGreenContainer
+                                )
+                            )
+                            NavigationRailItem(
+                                selected = currentDestination?.hasRoute<PlusRoute>() == true,
+                                onClick = { navigateToTopTab(PlusRoute) },
+                                icon = { Icon(Icons.Default.MoreHoriz, contentDescription = "Plus") },
+                                label = { Text("Plus") },
+                                colors = NavigationRailItemDefaults.colors(
+                                    selectedIconColor = AfroGreenPrimary,
+                                    selectedTextColor = AfroGreenPrimary,
+                                    indicatorColor = AfroGreenContainer
+                                )
+                            )
+                            Spacer(modifier = Modifier.weight(1f))
+                        }
+                    }
+
+                    Box(
+                        modifier = Modifier
+                            .weight(1f)
+                            .fillMaxHeight(),
+                        contentAlignment = Alignment.TopCenter
+                    ) {
+                        NavHost(
+                            navController = navController,
+                            startDestination = HomeRoute,
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .widthIn(max = 960.dp)
+                        ) {
+                            composable<HomeRoute> {
+                                HomeScreen(
+                                    uiState = dashboardState,
+                                    onSelectSite = { dashboardViewModel.selectSite(it) },
+                                    onRefreshTelemetry = { dashboardViewModel.refreshTelemetry() },
+                                    onDiscoverMndp = { dashboardViewModel.discoverMikroTikMndp() },
+                                    onDismissMndpDialog = { dashboardViewModel.dismissMndpDialog() },
+                                    onOpenAfroBox = { site ->
+                                        navController.navigate(AfroBoxRoute(site.id))
+                                    },
+                                    onOpenWebFig = { ip ->
+                                        navController.navigate(WebFigRoute(ip))
+                                    },
+                                    onOpenScanner = {
+                                        navController.navigate(ScannerRoute)
+                                    },
+                                    onOpenWizard = {
+                                        navController.navigate(WizardRoute)
+                                    },
+                                    onAddZip = {
+                                        openZipDocLauncher.launch(arrayOf("application/zip", "application/octet-stream", "*/*"))
+                                    },
+                                    onBackupVault = { pwd ->
+                                        pendingVaultPassword = pwd
+                                        createVaultDocLauncher.launch("afrowebserv-routeurs.aws")
+                                    },
+                                    onRestoreVault = { pwd ->
+                                        pendingVaultPassword = pwd
+                                        openVaultDocLauncher.launch(arrayOf("*/*"))
+                                    },
+                                    onKeepAlive = {
+                                        requestBatteryOptimizationExemption()
+                                    },
+                                    onSaveSite = { updatedSite ->
+                                        dashboardViewModel.addOrUpdateSite(updatedSite)
+                                    },
+                                    onRenameSite = { id, newName ->
+                                        dashboardViewModel.renameSite(id, newName)
+                                    },
+                                    onDeleteSite = { id ->
+                                        dashboardViewModel.deleteSite(id)
+                                    },
+                                    onLoadExistingTickets = {
+                                        dashboardViewModel.loadExistingRouterTickets()
+                                    },
+                                    onGenerateAndPrintBatch = { prefix, count, uptime, profile, price, template, push ->
+                                        dashboardViewModel.generateAndPrintBatch(
+                                            prefix = prefix,
+                                            count = count,
+                                            uptimeLimit = uptime,
+                                            profile = profile,
+                                            priceLabel = price,
+                                            template = template,
+                                            pushToRouter = push
+                                        )
+                                    },
+                                    onPrintExistingTickets = { price, template ->
+                                        dashboardViewModel.printExistingRouterTickets(price, template)
+                                    },
+                                    onClearBanner = {
+                                        dashboardViewModel.clearBanner()
+                                    }
+                                )
+                            }
+
+                            composable<OutilsRoute> {
+                                OutilsScreen(
+                                    onOpenWizard = { navController.navigate(WizardRoute) },
+                                    onOpenWebFig = {
+                                        val target = dashboardState.selectedSite?.ip ?: "192.168.88.1"
+                                        navController.navigate(WebFigRoute(target))
+                                    },
+                                    onOpenAfroBox = {
+                                        val site = dashboardState.selectedSite
+                                            ?: dashboardState.sites.firstOrNull()
+                                            ?: MikhmonSite("default", "MikroTik", "192.168.88.1")
+                                        navController.navigate(AfroBoxRoute(site.id))
+                                    },
+                                    onOpenScanner = { navController.navigate(ScannerRoute) },
+                                    onOpenAntennes = { navController.navigate(AntennesRoute) }
+                                )
+                            }
+
+                            composable<PlusRoute> {
+                                PlusHubScreen(
+                                    onOpenApropos = { navController.navigate(MoreDetailRoute("apropos")) },
+                                    onOpenServices = { navController.navigate(MoreDetailRoute("services")) },
+                                    onOpenContact = { navController.navigate(MoreDetailRoute("contact")) },
+                                    onOpenFaq = { navController.navigate(MoreDetailRoute("faq")) },
+                                    onOpenLicence = { navController.navigate(MoreDetailRoute("licence")) },
+                                    onOpenCharte = { navController.navigate(MoreDetailRoute("charte")) },
+                                    onOpenLibres = { navController.navigate(MoreDetailRoute("libres")) }
+                                )
+                            }
+
+                            composable<WizardRoute> {
+                                WizardScreen(
+                                    onNavigateBack = { navController.popBackStack() },
+                                    onExportPortalZip = { zipBytes ->
+                                        pendingExportZip = zipBytes
+                                        createZipDocLauncher.launch("pages-hotspot.zip")
+                                    }
+                                )
+                            }
+
+                            composable<ScannerRoute> {
+                                ScannerScreen(
+                                    onNavigateBack = { navController.popBackStack() },
+                                    onOpenWeb = { url -> navController.navigate(WebFigRoute(url)) },
+                                    onExportFile = { data, filename ->
+                                        pendingExportData = data
+                                        createExportDocLauncher.launch(filename)
+                                    },
+                                    onAddRouterFromScanner = { ip, suggestedName ->
+                                        val site = MikhmonSite(
+                                            id = "scan_${ip.replace(".", "_")}",
+                                            name = suggestedName,
+                                            ip = ip
+                                        )
+                                        dashboardViewModel.addOrUpdateSite(site, selectAfter = true)
+                                        Toast.makeText(
+                                            this@MainActivity,
+                                            "$suggestedName ($ip) ajouté au tableau de bord",
+                                            Toast.LENGTH_SHORT
+                                        ).show()
+                                    }
+                                )
+                            }
+
+                            composable<AntennesRoute> {
+                                AntennesScreen(
+                                    onNavigateBack = { navController.popBackStack() },
+                                    onOpenWeb = { url -> navController.navigate(WebFigRoute(url)) }
+                                )
+                            }
+
+                            composable<WebFigRoute> { backStackEntry ->
+                                val route = backStackEntry.toRoute<WebFigRoute>()
+                                WebFigScreen(
+                                    initialUrl = route.url,
+                                    onClose = { navController.popBackStack() }
+                                )
+                            }
+
+                            composable<AfroBoxRoute> { backStackEntry ->
+                                val route = backStackEntry.toRoute<AfroBoxRoute>()
+                                val site = dashboardState.sites.firstOrNull { it.id == route.siteId }
+                                    ?: dashboardState.selectedSite
+                                    ?: MikhmonSite("default", "MikroTik", "192.168.88.1")
+                                AfroBoxScreen(
+                                    site = site,
+                                    onNavigateBack = { navController.popBackStack() }
+                                )
+                            }
+
+                            composable<MoreDetailRoute> { backStackEntry ->
+                                val route = backStackEntry.toRoute<MoreDetailRoute>()
+                                val back: () -> Unit = { navController.popBackStack() }
+                                when (route.page) {
+                                    "apropos" -> AProposScreen(onNavigateBack = back)
+                                    "services" -> ServicesScreen(onNavigateBack = back)
+                                    "contact" -> ContactScreen(onNavigateBack = back)
+                                    "faq" -> FaqScreen(onNavigateBack = back)
+                                    "licence" -> LicenceScreen(onNavigateBack = back)
+                                    "charte" -> CharteScreen(onNavigateBack = back)
+                                    "libres" -> LibresScreen(onNavigateBack = back)
+                                    else -> AProposScreen(onNavigateBack = back)
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}

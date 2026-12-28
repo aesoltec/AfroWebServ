@@ -1,1 +1,0 @@
-<script>location.replace('/afro.php?v=MIKHMON-AIO&t=abonnes&s='+encodeURIComponent(new URLSearchParams(location.search).get('session')||''))</script>
