@@ -1,0 +1,7 @@
+MIKHMON AIO (AfroWebServ 5.5) - AESOLTEC AFRIQUE
+Contenu : dossier MIKHMON-AIO et ses outils (PPP, scan, import/export, grille de tickets).
+Gardez tout a la RACINE du serveur web (les outils utilisent des adresses commencant par /).
+PHP 7.4 teste, extensions : session, json, mbstring.
+Lancer :  php -S 127.0.0.1:8080   puis ouvrir http://127.0.0.1:8080/MIKHMON-AIO/
+Connexion : mikhmon / 1234 (a changer). Aucun routeur inclus.
+Base : Mikhmon (laksa19), GNU GPL v2 ; menus PPP d'apres heruhendri.
