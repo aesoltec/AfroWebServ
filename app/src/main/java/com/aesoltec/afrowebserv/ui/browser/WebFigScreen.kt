@@ -10,6 +10,7 @@ import android.os.Handler
 import android.os.Looper
 import android.print.PrintManager
 import android.view.ViewGroup
+import android.webkit.CookieManager
 import android.webkit.JavascriptInterface
 import android.webkit.SslErrorHandler
 import android.webkit.ValueCallback
@@ -176,8 +177,8 @@ fun WebFigScreen(
                     modifier = Modifier
                         .fillMaxWidth()
                         .statusBarsPadding()
-                        .padding(horizontal = 10.dp, vertical = 8.dp),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        .padding(horizontal = 8.dp, vertical = 8.dp),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     OutlinedButton(
@@ -188,12 +189,12 @@ fun WebFigScreen(
                             contentColor = AfroGreenPrimary
                         ),
                         border = BorderStroke(1.dp, Color(0xFFE0E8E3)),
-                        contentPadding = PaddingValues(horizontal = 10.dp),
+                        contentPadding = PaddingValues(horizontal = 6.dp),
                         modifier = Modifier.weight(1f).height(48.dp).testTag("btn_webfig_close")
                     ) {
-                        Icon(Icons.Default.Home, contentDescription = null, modifier = Modifier.size(18.dp))
-                        Spacer(modifier = Modifier.width(6.dp))
-                        Text("Accueil", fontWeight = FontWeight.SemiBold, maxLines = 1)
+                        Icon(Icons.Default.Home, contentDescription = null, modifier = Modifier.size(16.dp))
+                        Spacer(modifier = Modifier.width(4.dp))
+                        Text("Accueil", fontSize = 12.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
                     }
                     OutlinedButton(
                         onClick = { webViewInstance?.reload() },
@@ -203,12 +204,12 @@ fun WebFigScreen(
                             contentColor = AfroGreenPrimary
                         ),
                         border = BorderStroke(1.dp, Color(0xFFE0E8E3)),
-                        contentPadding = PaddingValues(horizontal = 10.dp),
+                        contentPadding = PaddingValues(horizontal = 6.dp),
                         modifier = Modifier.weight(1f).height(48.dp)
                     ) {
-                        Icon(Icons.Default.Refresh, contentDescription = null, modifier = Modifier.size(18.dp))
-                        Spacer(modifier = Modifier.width(6.dp))
-                        Text("Actualiser", fontWeight = FontWeight.SemiBold, maxLines = 1)
+                        Icon(Icons.Default.Refresh, contentDescription = null, modifier = Modifier.size(16.dp))
+                        Spacer(modifier = Modifier.width(4.dp))
+                        Text("Actualiser", fontSize = 12.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
                     }
                     OutlinedButton(
                         onClick = {
@@ -224,12 +225,12 @@ fun WebFigScreen(
                             contentColor = AfroGreenPrimary
                         ),
                         border = BorderStroke(1.dp, Color(0xFFE0E8E3)),
-                        contentPadding = PaddingValues(horizontal = 10.dp),
+                        contentPadding = PaddingValues(horizontal = 6.dp),
                         modifier = Modifier.weight(1f).height(48.dp)
                     ) {
-                        Icon(Icons.Default.Print, contentDescription = null, modifier = Modifier.size(18.dp))
-                        Spacer(modifier = Modifier.width(6.dp))
-                        Text("Imprimer", fontWeight = FontWeight.SemiBold, maxLines = 1)
+                        Icon(Icons.Default.Print, contentDescription = null, modifier = Modifier.size(16.dp))
+                        Spacer(modifier = Modifier.width(4.dp))
+                        Text("Imprimer", fontSize = 12.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
                     }
                     IconButton(onClick = { showUrlBar = true }) {
                         Icon(Icons.Default.Language, contentDescription = "Afficher URL", tint = AfroGreenPrimary)
@@ -368,7 +369,16 @@ fun WebFigScreen(
                             builtInZoomControls = true
                             displayZoomControls = false
                             allowFileAccess = false
+                            cacheMode = if (isLocalMikhmon) WebSettings.LOAD_NO_CACHE else WebSettings.LOAD_DEFAULT
                             mixedContentMode = WebSettings.MIXED_CONTENT_COMPATIBILITY_MODE
+                        }
+                        val webViewRef = this
+                        CookieManager.getInstance().apply {
+                            setAcceptCookie(true)
+                            setAcceptThirdPartyCookies(webViewRef, true)
+                        }
+                        if (isLocalMikhmon) {
+                            clearCache(false)
                         }
 
                         val mainHandler = Handler(Looper.getMainLooper())
@@ -422,6 +432,14 @@ fun WebFigScreen(
                                     ctx.startActivity(Intent(Intent.ACTION_VIEW, uri))
                                 } catch (_: Exception) { }
                                 return true
+                            }
+
+                            override fun onPageFinished(view: WebView?, url: String?) {
+                                super.onPageFinished(view, url)
+                                CookieManager.getInstance().flush()
+                                if (!url.isNullOrBlank()) {
+                                    urlText = url
+                                }
                             }
 
                             override fun onReceivedSslError(view: WebView?, handler: SslErrorHandler?, error: SslError?) {

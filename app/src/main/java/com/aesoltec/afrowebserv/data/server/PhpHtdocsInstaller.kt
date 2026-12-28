@@ -20,7 +20,7 @@ import java.util.zip.ZipOutputStream
  * under filesDir/htdocs (mirroring the original AfroWebServ Installer & Brand logic).
  */
 object PhpHtdocsInstaller {
-    private const val INSTALL_VERSION = "8"
+    private const val INSTALL_VERSION = "9"
     private val ADDON_FILES = listOf(
         "afro.php",
         "afro-grid.js",
@@ -88,8 +88,8 @@ object PhpHtdocsInstaller {
                                     val isConfig = name.endsWith("include/config.php")
                                     val existingValid = outFile.isFile && (!isConfig || runCatching {
                                         val txt = outFile.readText(Charsets.UTF_8)
-                                        txt.contains("mikhmon<|<") || txt.contains("\$data['")
-                                    }.getOrDefault(true))
+                                        !txt.contains("\\x27") && (txt.contains("mikhmon<|<") || txt.contains("\$data['"))
+                                    }.getOrDefault(false))
                                     if (!existingValid) {
                                         outFile.parentFile?.mkdirs()
                                         FileOutputStream(outFile).use { out -> zip.copyTo(out) }
@@ -108,7 +108,7 @@ object PhpHtdocsInstaller {
             if (newAio && fromConfig.isFile && aioConfig.parentFile?.isDirectory == true) {
                 runCatching {
                     val text = fromConfig.readText(Charsets.UTF_8)
-                    if (text.contains("mikhmon<|<")) {
+                    if (text.contains("mikhmon<|<") && !text.contains("\\x27")) {
                         fromConfig.copyTo(aioConfig, overwrite = true)
                     }
                 }
@@ -117,10 +117,22 @@ object PhpHtdocsInstaller {
             done.writeText(INSTALL_VERSION, Charsets.UTF_8)
         }
 
-        // Ensure every Mikhmon site has a valid default mikhmon/1234 entry if config.php is empty/missing
+        // Repair any corrupted \x27 config.php and ensure every Mikhmon site has valid default mikhmon/1234 entry
         for (site in listSites(root)) {
             val cfg = File(site, "include/config.php")
-            if (!cfg.isFile || !runCatching { cfg.readText(Charsets.UTF_8).contains("mikhmon<|<") }.getOrDefault(false)) {
+            if (cfg.isFile) {
+                runCatching {
+                    val raw = cfg.readText(Charsets.UTF_8)
+                    if (raw.contains("\\x27")) {
+                        cfg.writeText(raw.replace("\\x27", "'"), Charsets.UTF_8)
+                    }
+                }
+            }
+            val validCfg = cfg.isFile && runCatching {
+                val txt = cfg.readText(Charsets.UTF_8)
+                !txt.contains("\\x27") && txt.contains("mikhmon<|<")
+            }.getOrDefault(false)
+            if (!validCfg) {
                 cfg.parentFile?.mkdirs()
                 cfg.writeText(DEFAULT_CONFIG_PHP, Charsets.UTF_8)
             }

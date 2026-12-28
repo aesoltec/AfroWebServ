@@ -124,7 +124,7 @@ object LocalMikhmonServer {
     private var appContext: Context? = null
     private val lastGeneratedBatches = ConcurrentHashMap<String, GeneratedBatchCache>()
     private val timeFormat = SimpleDateFormat("HH:mm:ss", Locale.ROOT)
-    private val phpAccessRegex = Regex("""(\d+\.\d+\.\d+\.\d+):\d+\s+\[(\d+)\]:\s+(\w+)\s+(.*)""")
+    private val phpAccessRegex = Regex("""(\[?[:\da-fA-F.]+\]?):\d+\s+\[(\d+)\]:\s+(\w+)\s+(.*)""")
 
     private val THEMES = listOf(
         MikhmonThemePalette("dark", "Dark", "#25292d", "#2e3338", "#3d444b", "#f1f3f5", "#adb5bd", "#1d2124", "#00a65a"),
@@ -216,7 +216,7 @@ object LocalMikhmonServer {
                 }
                 if (!isPortAvailable(bindHost, p)) continue
                 try {
-                    val proc = ProcessBuilder(
+                    val pb = ProcessBuilder(
                         phpBin.absolutePath,
                         "-d", "session.save_path=${sessionsDir.absolutePath}",
                         "-d", "sys_temp_dir=${tmpDir.absolutePath}",
@@ -229,7 +229,9 @@ object LocalMikhmonServer {
                         "-d", "max_execution_time=300",
                         "-S", "$bindHost:$p",
                         "-t", htdocsDir.absolutePath
-                    ).redirectErrorStream(true).start()
+                    ).directory(htdocsDir).redirectErrorStream(true)
+                    pb.environment()["TMPDIR"] = tmpDir.absolutePath
+                    val proc = pb.start()
 
                     synchronized(lock) {
                         if (userStopped) {
@@ -248,12 +250,30 @@ object LocalMikhmonServer {
                                 while (line != null) {
                                     if (logTail.length > 512) logTail.delete(0, logTail.length - 256)
                                     logTail.append(line).append('\n')
-                                    parsePhpLogLine(line)?.let { entry ->
+                                    val accessEntry = parsePhpLogLine(line)
+                                    if (accessEntry != null) {
                                         _status.update { st ->
                                             st.copy(
                                                 requestsServed = st.requestsServed + 1,
-                                                logs = (listOf(entry) + st.logs).take(120)
+                                                logs = (listOf(accessEntry) + st.logs).take(120)
                                             )
+                                        }
+                                    } else if (
+                                        line.contains("PHP Fatal error", ignoreCase = true) ||
+                                        line.contains("PHP Parse error", ignoreCase = true) ||
+                                        line.contains("PHP Warning", ignoreCase = true) ||
+                                        line.contains("Failed to listen", ignoreCase = true)
+                                    ) {
+                                        Log.e(TAG, line)
+                                        val errEntry = ServerLogEntry(
+                                            timestamp = timeFormat.format(Date()),
+                                            clientIp = "127.0.0.1",
+                                            method = "PHP",
+                                            path = line.trim().take(180),
+                                            statusCode = 500
+                                        )
+                                        _status.update { st ->
+                                            st.copy(logs = (listOf(errEntry) + st.logs).take(120))
                                         }
                                     }
                                     line = reader.readLine()
@@ -509,12 +529,21 @@ object LocalMikhmonServer {
      */
     fun mikhmonAdminUrlForInstance(instanceNameOrId: String): String {
         val base = _status.value.baseUrl
-        val folderName = when {
+        val candidate = when {
             instanceNameOrId.equals("mikhmon_v7135", ignoreCase = true) ||
                 instanceNameOrId.equals("Mikhmon v7135", ignoreCase = true) -> "mikhmon-v7135"
             else -> instanceNameOrId
         }
-        val slug = URLEncoder.encode(folderName, "UTF-8").replace("+", "%20")
+        val htdocs = appContext?.let { File(it.filesDir, "htdocs") }
+        val resolvedFolder = if (htdocs != null && htdocs.isDirectory) {
+            val sites = PhpHtdocsInstaller.listSites(htdocs)
+            sites.firstOrNull { it.name.equals(candidate, ignoreCase = true) }?.name
+                ?: sites.firstOrNull()?.name
+                ?: candidate
+        } else {
+            candidate
+        }
+        val slug = URLEncoder.encode(resolvedFolder, "UTF-8").replace("+", "%20")
         return "$base/$slug/"
     }
 
@@ -587,7 +616,9 @@ object LocalMikhmonServer {
                 }
                 headerSb.append("\r\n")
                 out.write(headerSb.toString().toByteArray(Charsets.US_ASCII))
-                out.write(response.body)
+                if (request.method != "HEAD") {
+                    out.write(response.body)
+                }
                 out.flush()
             } catch (e: Exception) {
                 Log.w(TAG, "Client error: ${e.message}")
