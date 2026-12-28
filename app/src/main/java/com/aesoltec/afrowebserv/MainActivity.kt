@@ -144,8 +144,30 @@ class MainActivity : ComponentActivity() {
     ) { uri: Uri? ->
         uri?.let { dest ->
             try {
-                val json = activeDashboardVm?.exportSitesJson() ?: "[]"
-                val sealed = VaultCrypto.seal(json.toByteArray(Charsets.UTF_8), pendingVaultPassword)
+                val htdocsRoot = java.io.File(filesDir, "htdocs")
+                val phpSites = com.aesoltec.afrowebserv.data.server.PhpHtdocsInstaller.listSites(htdocsRoot)
+                val plainBytes = if (phpSites.isNotEmpty()) {
+                    java.io.ByteArrayOutputStream().use { baos ->
+                        java.util.zip.ZipOutputStream(baos).use { zip ->
+                            for (siteDir in phpSites) {
+                                val cfg = java.io.File(siteDir, "include/config.php")
+                                if (cfg.isFile) {
+                                    zip.putNextEntry(java.util.zip.ZipEntry("${siteDir.name}/include/config.php"))
+                                    cfg.inputStream().use { it.copyTo(zip) }
+                                    zip.closeEntry()
+                                }
+                            }
+                            val json = (activeDashboardVm?.exportSitesJson() ?: "[]").toByteArray(Charsets.UTF_8)
+                            zip.putNextEntry(java.util.zip.ZipEntry("afrowebserv-sites.json"))
+                            zip.write(json)
+                            zip.closeEntry()
+                        }
+                        baos.toByteArray()
+                    }
+                } else {
+                    (activeDashboardVm?.exportSitesJson() ?: "[]").toByteArray(Charsets.UTF_8)
+                }
+                val sealed = VaultCrypto.seal(plainBytes, pendingVaultPassword)
                 contentResolver.openOutputStream(dest)?.use { out ->
                     out.write(sealed)
                 }
@@ -169,11 +191,38 @@ class MainActivity : ComponentActivity() {
                     } else {
                         bytes
                     }
-                    val jsonStr = String(plain, Charsets.UTF_8)
-                    val count = activeDashboardVm?.importFromJson(jsonStr) ?: 0
-                    Toast.makeText(this, "$count routeur(s) restauré(s) avec succès", Toast.LENGTH_LONG).show()
+                    val isZip = plain.size >= 2 && plain[0] == 'P'.code.toByte() && plain[1] == 'K'.code.toByte()
+                    val count = if (isZip) {
+                        val htdocsRoot = java.io.File(filesDir, "htdocs").apply { mkdirs() }
+                        val workDir = java.io.File(filesDir, "travail")
+                        val restoredPhp = com.aesoltec.afrowebserv.data.server.PhpHtdocsInstaller.restoreConfigs(
+                            java.io.ByteArrayInputStream(plain),
+                            htdocsRoot,
+                            workDir
+                        )
+                        // Also restore JSON metadata if present inside the ZIP
+                        runCatching {
+                            java.util.zip.ZipInputStream(java.io.ByteArrayInputStream(plain)).use { zis ->
+                                var entry = zis.nextEntry
+                                while (entry != null) {
+                                    if (entry.name == "afrowebserv-sites.json") {
+                                        val jsonStr = zis.bufferedReader(Charsets.UTF_8).readText()
+                                        activeDashboardVm?.importFromJson(jsonStr)
+                                        break
+                                    }
+                                    entry = zis.nextEntry
+                                }
+                            }
+                        }
+                        LocalMikhmonServer.refreshInstalledApps(applicationContext)
+                        restoredPhp
+                    } else {
+                        val jsonStr = String(plain, Charsets.UTF_8)
+                        activeDashboardVm?.importFromJson(jsonStr) ?: 0
+                    }
+                    Toast.makeText(this, "$count configuration(s) restaurée(s) avec succès", Toast.LENGTH_LONG).show()
                 }
-            } catch (_: Exception) {
+            } catch (e: Exception) {
                 Toast.makeText(this, "Mot de passe incorrect ou fichier invalide", Toast.LENGTH_LONG).show()
             }
         }

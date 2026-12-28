@@ -63,4 +63,18 @@ object NetsUtil {
             "192.168.1."
         }
     }
+
+    fun getNetworksJson(): String {
+        val arr = org.json.JSONArray()
+        for (n in getLocalNetworks()) {
+            arr.put(
+                org.json.JSONObject().apply {
+                    put("net", n.subnet)
+                    put("bc", n.broadcast)
+                    put("vpn", n.isVpn)
+                }
+            )
+        }
+        return arr.toString()
+    }
 }

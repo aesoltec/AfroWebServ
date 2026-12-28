@@ -80,6 +80,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
+import com.aesoltec.afrowebserv.data.network.NetsUtil
 import com.aesoltec.afrowebserv.data.server.LocalMikhmonServer
 import com.aesoltec.afrowebserv.ui.theme.AfroBackground
 import com.aesoltec.afrowebserv.ui.theme.AfroGoldSecondary
@@ -90,6 +91,7 @@ import com.aesoltec.afrowebserv.ui.theme.AfroTextInk
 import com.aesoltec.afrowebserv.ui.theme.AfroTextMuted
 import com.aesoltec.afrowebserv.ui.theme.JetBrainsMonoFontFamily
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.net.InetSocketAddress
@@ -117,6 +119,24 @@ fun WebFigScreen(
     ) { uris ->
         pendingFileCallback?.onReceiveValue(if (uris.isEmpty()) null else uris.toTypedArray())
         pendingFileCallback = null
+    }
+
+    var pendingSaveContent by remember { mutableStateOf<String?>(null) }
+    val saveDocumentLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.CreateDocument("application/octet-stream")
+    ) { uri ->
+        val content = pendingSaveContent
+        pendingSaveContent = null
+        if (uri != null && content != null) {
+            try {
+                context.contentResolver.openOutputStream(uri, "wt")?.use { out ->
+                    out.write(content.toByteArray(Charsets.UTF_8))
+                }
+                Toast.makeText(context, "Fichier exporté", Toast.LENGTH_LONG).show()
+            } catch (e: Exception) {
+                Toast.makeText(context, "Échec : ${e.message}", Toast.LENGTH_LONG).show()
+            }
+        }
     }
 
     LaunchedEffect(initialUrl) {
@@ -351,11 +371,31 @@ fun WebFigScreen(
                             mixedContentMode = WebSettings.MIXED_CONTENT_COMPATIBILITY_MODE
                         }
 
-                        // JavascriptInterface executes on JavaBridge background thread -> dispatch print to Main Looper
+                        val mainHandler = Handler(Looper.getMainLooper())
+                        var localhostRetries = 0
+
+                        // JavascriptInterface executes on JavaBridge background thread -> dispatch UI/Print to Main Looper
                         addJavascriptInterface(object {
                             @JavascriptInterface
+                            fun save(name: String, content: String) {
+                                mainHandler.post {
+                                    pendingSaveContent = content
+                                    val safeName = name.ifBlank { "export.json" }
+                                    try {
+                                        saveDocumentLauncher.launch(safeName)
+                                    } catch (_: Exception) {
+                                        pendingSaveContent = null
+                                        Toast.makeText(ctx, "Aucune application disponible pour enregistrer ce fichier.", Toast.LENGTH_LONG).show()
+                                    }
+                                }
+                            }
+
+                            @JavascriptInterface
+                            fun networks(): String = NetsUtil.getNetworksJson()
+
+                            @JavascriptInterface
                             fun print() {
-                                Handler(Looper.getMainLooper()).post {
+                                mainHandler.post {
                                     val pm = ctx.getSystemService(Context.PRINT_SERVICE) as? PrintManager
                                     val adapter = createPrintDocumentAdapter("Tickets")
                                     pm?.print("Tickets", adapter, null)
@@ -393,11 +433,22 @@ fun WebFigScreen(
 
                             override fun onReceivedError(view: WebView?, request: WebResourceRequest?, error: WebResourceError?) {
                                 if (request?.isForMainFrame == true) {
+                                    val reqUrl = request.url?.toString() ?: ""
+                                    val host = request.url?.host
+                                    if ((host == "127.0.0.1" || host == "localhost") && localhostRetries++ < 6) {
+                                        if (!LocalMikhmonServer.status.value.isRunning) {
+                                            LocalMikhmonServer.start(ctx.applicationContext)
+                                        }
+                                        mainHandler.postDelayed({
+                                            view?.loadUrl(reqUrl)
+                                        }, 700)
+                                        return
+                                    }
                                     view?.loadDataWithBaseURL(
                                         null,
                                         "<html><body style='font-family:sans-serif;padding:24px;background:#f3f7f5;color:#143025'>" +
-                                            "<h2>Page inaccessible</h2><p>Impossible de joindre l'équipement sur <code>${request.url}</code>.</p>" +
-                                            "<p>Vérifiez votre connexion Wi-Fi au routeur MikroTik et l'activation du service WebFig (port 80/443).</p></body></html>",
+                                            "<h2>Page inaccessible</h2><p>Impossible de joindre l'équipement sur <code>$reqUrl</code>.</p>" +
+                                            "<p>Vérifiez votre connexion Wi-Fi au routeur MikroTik ou le statut du serveur local.</p></body></html>",
                                         "text/html",
                                         "UTF-8",
                                         null
@@ -492,12 +543,16 @@ private suspend fun resolveBestWebUrl(context: Context, raw: String): String = w
     if (isLocalHost) {
         if (!LocalMikhmonServer.status.value.isRunning) {
             LocalMikhmonServer.start(context.applicationContext)
+            for (i in 0 until 60) {
+                if (LocalMikhmonServer.status.value.isRunning) break
+                delay(100)
+            }
         }
         val activeBase = LocalMikhmonServer.status.value.baseUrl
         if (explicitPort == null || explicitPort == 80) {
             return@withContext "$activeBase$pathSuffix"
         }
-        return@withContext "http://127.0.0.1:$explicitPort$pathSuffix"
+        return@withContext "$activeBase$pathSuffix"
     }
 
     if (trimmed.startsWith("http://") || trimmed.startsWith("https://")) {

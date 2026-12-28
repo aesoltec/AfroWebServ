@@ -48,8 +48,8 @@ class MikhmonRepository(context: Context) {
                 isDefaultPassword = true
             ),
             MikhmonSite(
-                id = "mikhmon_v7135",
-                name = "Mikhmon v7135",
+                id = "mikhmon-v7135",
+                name = "mikhmon-v7135",
                 ip = "192.168.88.1",
                 pass = "1234",
                 isDefaultPassword = true
@@ -179,49 +179,47 @@ class MikhmonRepository(context: Context) {
     }
 
     /**
-     * Parses Mikhmon ZIP backups or Mikhmon folder archives containing include/config.php,
-     * extracts configured routers into AfroWebServ, and deploys web files into filesDir/htdocs.
+     * Unpacks Mikhmon ZIP archives into filesDir/htdocs (preserving include/config.php for PHP),
+     * deploys AfroWebServ addons, and parses configured routers into MikhmonRepository.
      */
     fun importFromMikhmonZip(inputStream: InputStream): Int {
-        val imported = mutableListOf<MikhmonSite>()
-        var foundFolders = 0
         val htdocsRoot = java.io.File(appContext.filesDir, "htdocs").apply { mkdirs() }
-        val htdocsCanonical = htdocsRoot.canonicalPath
+        val workDir = java.io.File(appContext.filesDir, "travail")
+        val foundFolders = com.aesoltec.afrowebserv.data.server.PhpHtdocsInstaller.importSitesZip(
+            context = appContext,
+            source = inputStream,
+            root = htdocsRoot,
+            workDir = workDir
+        )
 
-        ZipInputStream(inputStream).use { zip ->
-            var entry = zip.nextEntry
-            while (entry != null) {
-                val entryName = entry.name.replace("\\", "/")
-                if (!entry.isDirectory) {
-                    if (entryName.endsWith("include/config.php")) {
-                        foundFolders++
-                        val folderName = entryName.substringBefore("/include/config.php")
-                            .substringAfterLast("/")
-                            .ifEmpty { "Mikhmon-Import" }
-                        val content = zip.bufferedReader(Charsets.UTF_8).readText()
-                        val parsed = parseMikhmonConfigPhp(content, folderName)
-                        imported.addAll(parsed)
-                    } else {
-                        val dest = java.io.File(htdocsRoot, entryName)
-                        if (dest.canonicalPath.startsWith(htdocsCanonical + java.io.File.separator)) {
-                            dest.parentFile?.mkdirs()
-                            dest.outputStream().use { out -> zip.copyTo(out) }
-                        }
-                    }
-                }
-                entry = zip.nextEntry
+        val imported = mutableListOf<MikhmonSite>()
+        val siteDirs = com.aesoltec.afrowebserv.data.server.PhpHtdocsInstaller.listSites(htdocsRoot)
+        for (siteDir in siteDirs) {
+            val cfg = java.io.File(siteDir, "include/config.php")
+            if (cfg.isFile) {
+                imported.addAll(parseMikhmonConfigPhp(cfg.readText(Charsets.UTF_8), siteDir.name))
             }
         }
 
-        if (imported.isNotEmpty()) {
-            val current = getSites().toMutableList()
-            for (item in imported) {
-                val idx = current.indexOfFirst { it.name.equals(item.name, ignoreCase = true) && it.ip == item.ip }
-                if (idx >= 0) current[idx] = item else current.add(item)
+        val current = getSites().toMutableList()
+        for (siteDir in siteDirs) {
+            if (current.none { it.name.equals(siteDir.name, ignoreCase = true) || it.id.equals(siteDir.name, ignoreCase = true) }) {
+                current.add(
+                    MikhmonSite(
+                        id = siteDir.name,
+                        name = siteDir.name,
+                        ip = "192.168.88.1",
+                        pass = "1234",
+                        isDefaultPassword = true
+                    )
+                )
             }
-            saveSites(current)
-            return imported.size
         }
+        for (item in imported) {
+            val idx = current.indexOfFirst { it.name.equals(item.name, ignoreCase = true) && it.ip == item.ip }
+            if (idx >= 0) current[idx] = item else current.add(item)
+        }
+        saveSites(current)
         return foundFolders
     }
 

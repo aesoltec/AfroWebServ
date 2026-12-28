@@ -734,19 +734,27 @@ private fun DashboardHeroHeader(
                             modifier = Modifier
                                 .size(9.dp)
                                 .clip(CircleShape)
-                                .background(if (localServerStatus.isRunning) Color(0xFF8CFFBE) else Color(0xFFFF8A65))
+                                .background(
+                                    when {
+                                        localServerStatus.isRunning -> Color(0xFF8CFFBE)
+                                        localServerStatus.isStarting -> Color(0xFFFFE082)
+                                        else -> Color(0xFFFF8A65)
+                                    }
+                                )
                         )
                         Spacer(modifier = Modifier.width(7.dp))
                         Text(
-                            text = if (localServerStatus.isRunning) {
-                                val engine = if (localServerStatus.engineMode == com.aesoltec.afrowebserv.data.server.ServerEngineMode.NATIVE_PHP) {
-                                    "PHP 7.4"
-                                } else {
-                                    "Mikhmon intégré"
+                            text = when {
+                                localServerStatus.isRunning -> {
+                                    val engine = if (localServerStatus.engineMode == com.aesoltec.afrowebserv.data.server.ServerEngineMode.NATIVE_PHP) {
+                                        "PHP 7.4"
+                                    } else {
+                                        "Mikhmon intégré"
+                                    }
+                                    "Serveur actif · $engine"
                                 }
-                                "Serveur actif · $engine"
-                            } else {
-                                localServerStatus.lastError ?: "Serveur arrêté"
+                                localServerStatus.isStarting -> "Démarrage du serveur PHP…"
+                                else -> localServerStatus.lastError ?: "Serveur arrêté"
                             },
                             color = Color.White,
                             style = MaterialTheme.typography.labelLarge,
@@ -793,6 +801,7 @@ private fun DashboardHeroHeader(
 
             Button(
                 onClick = { onToggleServer(!localServerStatus.isRunning) },
+                enabled = !localServerStatus.isStarting,
                 colors = ButtonDefaults.buttonColors(
                     containerColor = Color.White,
                     contentColor = if (localServerStatus.isRunning) AfroGreenDark else AfroGreenPrimary
@@ -804,7 +813,11 @@ private fun DashboardHeroHeader(
                     .testTag("btn_toggle_local_server")
             ) {
                 Text(
-                    text = if (localServerStatus.isRunning) "Arrêter le serveur" else "Démarrer le serveur",
+                    text = when {
+                        localServerStatus.isStarting -> "Démarrage en cours…"
+                        localServerStatus.isRunning -> "Arrêter le serveur"
+                        else -> "Démarrer le serveur"
+                    },
                     fontWeight = FontWeight.Bold,
                     fontSize = 15.sp
                 )

@@ -24,6 +24,7 @@ import java.io.ByteArrayOutputStream
 import java.io.File
 import java.io.InputStream
 import java.net.InetAddress
+import java.net.InetSocketAddress
 import java.net.ServerSocket
 import java.net.Socket
 import java.net.URLDecoder
@@ -49,12 +50,14 @@ data class ServerLogEntry(
 
 data class LocalServerStatus(
     val isRunning: Boolean = false,
+    val isStarting: Boolean = false,
     val host: String = "127.0.0.1",
     val port: Int = 8080,
     val exposeOnLan: Boolean = false,
     val lanIp: String? = null,
     val requestsServed: Long = 0L,
     val installedApps: List<String> = emptyList(),
+    val hasWeakMikhmonPassword: Boolean = false,
     val engineMode: ServerEngineMode = ServerEngineMode.EMBEDDED_KOTLIN,
     val hasNativePhpBinary: Boolean = false,
     val logs: List<ServerLogEntry> = emptyList(),
@@ -111,10 +114,17 @@ object LocalMikhmonServer {
     private val lock = Any()
     private var serverSocket: ServerSocket? = null
     private var acceptJob: Job? = null
+    private var startJob: Job? = null
+    @Volatile
     private var nativePhpProcess: Process? = null
+    @Volatile
+    private var userStopped = false
+    private var firstCrashTimeMs = 0L
+    private var crashCount = 0
     private var appContext: Context? = null
     private val lastGeneratedBatches = ConcurrentHashMap<String, GeneratedBatchCache>()
     private val timeFormat = SimpleDateFormat("HH:mm:ss", Locale.ROOT)
+    private val phpAccessRegex = Regex("""(\d+\.\d+\.\d+\.\d+):\d+\s+\[(\d+)\]:\s+(\w+)\s+(.*)""")
 
     private val THEMES = listOf(
         MikhmonThemePalette("dark", "Dark", "#25292d", "#2e3338", "#3d444b", "#f1f3f5", "#adb5bd", "#1d2124", "#00a65a"),
@@ -138,6 +148,7 @@ object LocalMikhmonServer {
         if (exposeOnLan != null) prefs.edit().putBoolean("expose_on_lan", exposeOnLan).apply()
 
         synchronized(lock) {
+            userStopped = false
             val phpActive = nativePhpProcess?.isAlive == true
             val kotlinActive = serverSocket != null && serverSocket?.isClosed == false && acceptJob?.isActive == true
             val current = _status.value
@@ -145,105 +156,206 @@ object LocalMikhmonServer {
                 refreshInstalledApps(ctx)
                 return
             }
-            if (phpActive || kotlinActive) {
-                stopLocked()
-            }
-
-            extractBundledHtdocsZipIfPresent(ctx)
-            val phpBin = File(ctx.applicationInfo.nativeLibraryDir, "libphp.so")
-            val hasNativeBinary = phpBin.exists() && phpBin.canExecute()
-            val bindHost = if (lanEnabled) "0.0.0.0" else "127.0.0.1"
-            val detectedLanIp = NetsUtil.getLocalNetworks().firstOrNull { !it.isVpn }?.ip
-
-            if (hasNativeBinary) {
-                val htdocsDir = File(ctx.filesDir, "htdocs").apply { mkdirs() }
-                val candidatePorts = (listOf(desiredPort) + (8080..8090)).distinct()
-                for (p in candidatePorts) {
-                    if (!isPortAvailable(bindHost, p)) continue
-                    try {
-                        val proc = ProcessBuilder(
-                            phpBin.absolutePath,
-                            "-S",
-                            "$bindHost:$p",
-                            "-t",
-                            htdocsDir.absolutePath
-                        ).redirectErrorStream(true).start()
-                        Thread.sleep(200)
-                        if (proc.isAlive) {
-                            nativePhpProcess = proc
-                            _status.update {
-                                it.copy(
-                                    isRunning = true,
-                                    host = bindHost,
-                                    port = p,
-                                    exposeOnLan = lanEnabled,
-                                    lanIp = detectedLanIp,
-                                    installedApps = scanInstalledApps(ctx),
-                                    engineMode = ServerEngineMode.NATIVE_PHP,
-                                    hasNativePhpBinary = true,
-                                    lastError = null
-                                )
-                            }
-                            return
-                        }
-                    } catch (e: Exception) {
-                        Log.w(TAG, "Native PHP start error on $bindHost:$p: ${e.message}")
-                    }
-                }
-            }
-
-            var boundSocket: ServerSocket? = null
-            var boundPort = desiredPort
-            var lastBindErr: Exception? = null
-            val candidatePorts = (listOf(desiredPort) + (8080..8090)).distinct()
-
-            for (p in candidatePorts) {
-                try {
-                    val ss = ServerSocket(p, 50, InetAddress.getByName(bindHost)).apply {
-                        reuseAddress = true
-                    }
-                    boundSocket = ss
-                    boundPort = p
-                    break
-                } catch (e: Exception) {
-                    lastBindErr = e
-                }
-            }
-
-            if (boundSocket == null) {
-                val errMsg = lastBindErr?.message ?: "Impossible de lier $bindHost:$desiredPort"
-                Log.e(TAG, "Start failed: $errMsg")
-                _status.update {
-                    it.copy(
-                        isRunning = false,
-                        host = bindHost,
-                        exposeOnLan = lanEnabled,
-                        lanIp = detectedLanIp,
-                        installedApps = scanInstalledApps(ctx),
-                        engineMode = ServerEngineMode.EMBEDDED_KOTLIN,
-                        hasNativePhpBinary = hasNativeBinary,
-                        lastError = errMsg
-                    )
-                }
+            if (startJob?.isActive == true && current.exposeOnLan == lanEnabled && (preferredPort == null || current.port == preferredPort)) {
                 return
             }
-
-            serverSocket = boundSocket
-            val installed = scanInstalledApps(ctx)
+            stopLocked(markUserStopped = false)
             _status.update {
                 it.copy(
-                    isRunning = true,
-                    host = bindHost,
-                    port = boundPort,
+                    isStarting = true,
                     exposeOnLan = lanEnabled,
-                    lanIp = detectedLanIp,
-                    installedApps = installed,
-                    engineMode = ServerEngineMode.EMBEDDED_KOTLIN,
-                    hasNativePhpBinary = hasNativeBinary,
                     lastError = null
                 )
             }
+            startJob = scope.launch {
+                startInternal(ctx, desiredPort, lanEnabled)
+            }
+        }
+    }
 
+    private fun startInternal(ctx: Context, desiredPort: Int, lanEnabled: Boolean) {
+        try {
+            val htdocsDir = File(ctx.filesDir, "htdocs").apply { mkdirs() }
+            PhpHtdocsInstaller.installAndPatch(ctx, htdocsDir)
+        } catch (e: Exception) {
+            Log.e(TAG, "Htdocs install failed: ${e.message}", e)
+            _status.update {
+                it.copy(
+                    isRunning = false,
+                    isStarting = false,
+                    lastError = "Installation impossible : ${e.message}"
+                )
+            }
+            return
+        }
+
+        if (userStopped) {
+            _status.update { it.copy(isStarting = false) }
+            return
+        }
+
+        val phpBin = File(ctx.applicationInfo.nativeLibraryDir, "libphp.so")
+        val hasNativeBinary = phpBin.exists() && (phpBin.canExecute() || phpBin.setExecutable(true))
+        val bindHost = if (lanEnabled) "0.0.0.0" else "127.0.0.1"
+        val detectedLanIp = NetsUtil.getLocalNetworks().firstOrNull { !it.isVpn }?.ip
+        val installed = scanInstalledApps(ctx)
+        val hasWeak = PhpHtdocsInstaller.listSites(File(ctx.filesDir, "htdocs")).any {
+            PhpHtdocsInstaller.hasWeakDefaultPassword(it)
+        }
+
+        if (hasNativeBinary) {
+            val htdocsDir = File(ctx.filesDir, "htdocs").apply { mkdirs() }
+            val tmpDir = File(ctx.cacheDir, "tmp").apply { mkdirs() }
+            val sessionsDir = File(ctx.filesDir, "sessions").apply { mkdirs() }
+            val candidatePorts = (listOf(desiredPort) + (8080..8099)).distinct()
+
+            for (p in candidatePorts) {
+                if (userStopped) {
+                    _status.update { it.copy(isStarting = false) }
+                    return
+                }
+                if (!isPortAvailable(bindHost, p)) continue
+                try {
+                    val proc = ProcessBuilder(
+                        phpBin.absolutePath,
+                        "-d", "session.save_path=${sessionsDir.absolutePath}",
+                        "-d", "sys_temp_dir=${tmpDir.absolutePath}",
+                        "-d", "upload_tmp_dir=${tmpDir.absolutePath}",
+                        "-d", "display_errors=0",
+                        "-d", "log_errors=1",
+                        "-d", "session.cookie_httponly=1",
+                        "-d", "session.cookie_samesite=Strict",
+                        "-d", "memory_limit=256M",
+                        "-d", "max_execution_time=300",
+                        "-S", "$bindHost:$p",
+                        "-t", htdocsDir.absolutePath
+                    ).redirectErrorStream(true).start()
+
+                    synchronized(lock) {
+                        if (userStopped) {
+                            proc.destroy()
+                            _status.update { it.copy(isStarting = false) }
+                            return
+                        }
+                        nativePhpProcess = proc
+                    }
+
+                    val logTail = StringBuilder()
+                    scope.launch {
+                        try {
+                            proc.inputStream.bufferedReader().use { reader ->
+                                var line = reader.readLine()
+                                while (line != null) {
+                                    if (logTail.length > 512) logTail.delete(0, logTail.length - 256)
+                                    logTail.append(line).append('\n')
+                                    parsePhpLogLine(line)?.let { entry ->
+                                        _status.update { st ->
+                                            st.copy(
+                                                requestsServed = st.requestsServed + 1,
+                                                logs = (listOf(entry) + st.logs).take(120)
+                                            )
+                                        }
+                                    }
+                                    line = reader.readLine()
+                                }
+                            }
+                        } catch (_: Exception) { }
+                    }
+
+                    var ready = false
+                    for (attempt in 0 until 60) {
+                        if (userStopped || nativePhpProcess !== proc || !proc.isAlive) break
+                        try {
+                            Socket().use { sock ->
+                                sock.connect(InetSocketAddress("127.0.0.1", p), 300)
+                            }
+                            ready = true
+                            break
+                        } catch (_: Exception) {
+                            Thread.sleep(100)
+                        }
+                    }
+
+                    if (ready && nativePhpProcess === proc && !userStopped) {
+                        _status.update {
+                            it.copy(
+                                isRunning = true,
+                                isStarting = false,
+                                host = bindHost,
+                                port = p,
+                                exposeOnLan = lanEnabled,
+                                lanIp = detectedLanIp,
+                                installedApps = installed,
+                                hasWeakMikhmonPassword = hasWeak,
+                                engineMode = ServerEngineMode.NATIVE_PHP,
+                                hasNativePhpBinary = true,
+                                lastError = null
+                            )
+                        }
+
+                        scope.launch {
+                            val exitCode = runCatching { proc.waitFor() }.getOrDefault(-1)
+                            handleNativePhpExit(ctx, proc, exitCode, logTail.toString().trim(), desiredPort, lanEnabled)
+                        }
+                        return
+                    } else {
+                        proc.destroy()
+                        synchronized(lock) {
+                            if (nativePhpProcess === proc) nativePhpProcess = null
+                        }
+                    }
+                } catch (e: Exception) {
+                    Log.w(TAG, "Native PHP start error on $bindHost:$p: ${e.message}")
+                }
+            }
+        }
+
+        // Fallback to embedded Kotlin server only when native libphp.so is unavailable (e.g., x86_64 emulator)
+        var boundSocket: ServerSocket? = null
+        var boundPort = desiredPort
+        var lastBindErr: Exception? = null
+        val candidatePorts = (listOf(desiredPort) + (8080..8099)).distinct()
+
+        for (p in candidatePorts) {
+            try {
+                val ss = ServerSocket(p, 50, InetAddress.getByName(bindHost)).apply {
+                    reuseAddress = true
+                }
+                boundSocket = ss
+                boundPort = p
+                break
+            } catch (e: Exception) {
+                lastBindErr = e
+            }
+        }
+
+        if (boundSocket == null) {
+            val errMsg = lastBindErr?.message ?: "Impossible de lier $bindHost:$desiredPort"
+            Log.e(TAG, "Start failed: $errMsg")
+            _status.update {
+                it.copy(
+                    isRunning = false,
+                    isStarting = false,
+                    host = bindHost,
+                    exposeOnLan = lanEnabled,
+                    lanIp = detectedLanIp,
+                    installedApps = installed,
+                    hasWeakMikhmonPassword = hasWeak,
+                    engineMode = ServerEngineMode.EMBEDDED_KOTLIN,
+                    hasNativePhpBinary = hasNativeBinary,
+                    lastError = errMsg
+                )
+            }
+            return
+        }
+
+        synchronized(lock) {
+            if (userStopped) {
+                runCatching { boundSocket.close() }
+                _status.update { it.copy(isStarting = false) }
+                return
+            }
+            serverSocket = boundSocket
             acceptJob = scope.launch {
                 val ss = boundSocket
                 while (isActive && !ss.isClosed) {
@@ -260,15 +372,98 @@ object LocalMikhmonServer {
                 }
             }
         }
+
+        _status.update {
+            it.copy(
+                isRunning = true,
+                isStarting = false,
+                host = bindHost,
+                port = boundPort,
+                exposeOnLan = lanEnabled,
+                lanIp = detectedLanIp,
+                installedApps = installed,
+                hasWeakMikhmonPassword = hasWeak,
+                engineMode = ServerEngineMode.EMBEDDED_KOTLIN,
+                hasNativePhpBinary = hasNativeBinary,
+                lastError = null
+            )
+        }
+    }
+
+    private fun handleNativePhpExit(
+        ctx: Context,
+        deadProc: Process,
+        exitCode: Int,
+        lastOutput: String,
+        desiredPort: Int,
+        lanEnabled: Boolean
+    ) {
+        synchronized(lock) {
+            if (nativePhpProcess !== deadProc) return
+            nativePhpProcess = null
+            if (userStopped) {
+                _status.update { it.copy(isRunning = false, isStarting = false) }
+                return
+            }
+            val now = android.os.SystemClock.elapsedRealtime()
+            if (now - firstCrashTimeMs > 60_000L) {
+                firstCrashTimeMs = now
+                crashCount = 0
+            }
+            crashCount++
+            if (crashCount > 3) {
+                val tail = lastOutput.lines().lastOrNull { it.isNotBlank() }.orEmpty()
+                _status.update {
+                    it.copy(
+                        isRunning = false,
+                        isStarting = false,
+                        lastError = "PHP s'est arrêté (code $exitCode) $tail".trim()
+                    )
+                }
+                return
+            }
+            _status.update {
+                it.copy(
+                    isRunning = false,
+                    isStarting = true,
+                    lastError = "Serveur interrompu, redémarrage…"
+                )
+            }
+            startJob = scope.launch {
+                Thread.sleep(1000)
+                if (!userStopped && nativePhpProcess == null) {
+                    startInternal(ctx, desiredPort, lanEnabled)
+                }
+            }
+        }
+    }
+
+    private fun parsePhpLogLine(line: String): ServerLogEntry? {
+        val m = phpAccessRegex.find(line)
+        if (m != null) {
+            return ServerLogEntry(
+                timestamp = timeFormat.format(Date()),
+                clientIp = m.groupValues[1],
+                method = m.groupValues[3],
+                path = m.groupValues[4].trim(),
+                statusCode = m.groupValues[2].toIntOrNull() ?: 200
+            )
+        }
+        return null
     }
 
     fun stop() {
         synchronized(lock) {
-            stopLocked()
+            stopLocked(markUserStopped = true)
         }
     }
 
-    private fun stopLocked() {
+    private fun stopLocked(markUserStopped: Boolean) {
+        if (markUserStopped) {
+            userStopped = true
+        }
+        startJob?.cancel()
+        startJob = null
         try {
             nativePhpProcess?.destroy()
         } catch (_: Exception) { }
@@ -279,7 +474,7 @@ object LocalMikhmonServer {
         serverSocket = null
         acceptJob?.cancel()
         acceptJob = null
-        _status.update { it.copy(isRunning = false) }
+        _status.update { it.copy(isRunning = false, isStarting = false) }
     }
 
     fun restart(context: Context, preferredPort: Int? = null, exposeOnLan: Boolean? = null) {
@@ -295,17 +490,32 @@ object LocalMikhmonServer {
         val ctx = context.applicationContext
         appContext = ctx
         val lanIp = NetsUtil.getLocalNetworks().firstOrNull { !it.isVpn }?.ip
-        _status.update { it.copy(installedApps = scanInstalledApps(ctx), lanIp = lanIp) }
+        val htdocs = File(ctx.filesDir, "htdocs")
+        val hasWeak = PhpHtdocsInstaller.listSites(htdocs).any {
+            PhpHtdocsInstaller.hasWeakDefaultPassword(it)
+        }
+        _status.update {
+            it.copy(
+                installedApps = scanInstalledApps(ctx),
+                hasWeakMikhmonPassword = hasWeak,
+                lanIp = lanIp
+            )
+        }
     }
 
     /**
-     * Opens the Mikhmon instance on 127.0.0.1 starting at Mikhmon's Admin / Router Sessions list
-     * (matching the classic AfroWebServ -> Mikhmon workflow).
+     * Opens the Mikhmon instance on 127.0.0.1 at its folder root (e.g. /MIKHMON-AIO/),
+     * matching the original AfroWebServ -> Mikhmon PHP login & session workflow.
      */
     fun mikhmonAdminUrlForInstance(instanceNameOrId: String): String {
         val base = _status.value.baseUrl
-        val slug = URLEncoder.encode(instanceNameOrId, "UTF-8")
-        return "$base/$slug/admin.php?id=sessions"
+        val folderName = when {
+            instanceNameOrId.equals("mikhmon_v7135", ignoreCase = true) ||
+                instanceNameOrId.equals("Mikhmon v7135", ignoreCase = true) -> "mikhmon-v7135"
+            else -> instanceNameOrId
+        }
+        val slug = URLEncoder.encode(folderName, "UTF-8").replace("+", "%20")
+        return "$base/$slug/"
     }
 
     fun mikhmonUrlForSite(site: MikhmonSite, tab: String = "dashboard"): String {
@@ -316,27 +526,20 @@ object LocalMikhmonServer {
 
     private fun isPortAvailable(host: String, port: Int): Boolean {
         return try {
-            ServerSocket(port, 1, InetAddress.getByName(host)).use { true }
+            ServerSocket().use { ss ->
+                ss.reuseAddress = true
+                ss.bind(InetSocketAddress(host, port))
+                true
+            }
         } catch (_: Exception) {
             false
         }
     }
 
-    private fun extractBundledHtdocsZipIfPresent(context: Context) {
-        val htdocs = File(context.filesDir, "htdocs")
-        val marker = File(htdocs, ".bundled_extracted")
-        if (marker.exists()) return
-        try {
-            context.assets.open("htdocs.zip").use { stream ->
-                MikhmonRepository(context).importFromMikhmonZip(stream)
-            }
-            htdocs.mkdirs()
-            marker.writeText("1")
-        } catch (_: Exception) { }
-    }
-
     private fun scanInstalledApps(context: Context): List<String> {
         val root = File(context.filesDir, "htdocs")
+        val phpSites = PhpHtdocsInstaller.listSites(root).map { it.name }
+        if (phpSites.isNotEmpty()) return phpSites
         val folders = if (root.exists() && root.isDirectory) {
             root.listFiles()
                 ?.filter { it.isDirectory && !it.name.startsWith(".") }
