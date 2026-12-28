@@ -1,13 +1,17 @@
 package com.aesoltec.afrowebserv
 
+import android.Manifest
 import android.content.ActivityNotFoundException
 import android.content.Context
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.net.Uri
+import android.os.Build
 import android.os.Bundle
 import android.os.PowerManager
 import android.provider.Settings
 import android.widget.Toast
+import androidx.core.content.ContextCompat
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
@@ -55,6 +59,7 @@ import androidx.navigation.compose.rememberNavController
 import androidx.navigation.toRoute
 import com.aesoltec.afrowebserv.data.mikhmon.MikhmonSite
 import com.aesoltec.afrowebserv.data.server.LocalMikhmonServer
+import com.aesoltec.afrowebserv.data.server.LocalServerService
 import com.aesoltec.afrowebserv.data.vault.VaultCrypto
 import com.aesoltec.afrowebserv.ui.afrobox.AfroBoxScreen
 import com.aesoltec.afrowebserv.ui.antennes.AntennesScreen
@@ -72,6 +77,7 @@ import com.aesoltec.afrowebserv.ui.more.PlusHubScreen
 import com.aesoltec.afrowebserv.ui.more.ServicesScreen
 import com.aesoltec.afrowebserv.ui.outils.OutilsScreen
 import com.aesoltec.afrowebserv.ui.scanner.ScannerScreen
+import com.aesoltec.afrowebserv.ui.server.ServerManagerScreen
 import com.aesoltec.afrowebserv.ui.theme.AfroGreenContainer
 import com.aesoltec.afrowebserv.ui.theme.AfroGreenPrimary
 import com.aesoltec.afrowebserv.ui.theme.AfroWebServTheme
@@ -84,6 +90,7 @@ import kotlinx.serialization.Serializable
 @Serializable object WizardRoute
 @Serializable object ScannerRoute
 @Serializable object AntennesRoute
+@Serializable object ServerManagerRoute
 @Serializable data class WebFigRoute(val url: String)
 @Serializable data class AfroBoxRoute(val siteId: String)
 @Serializable data class RouterHealthRoute(val siteId: String)
@@ -193,9 +200,21 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    private val notifPermissionLauncher = registerForActivityResult(
+        ActivityResultContracts.RequestPermission()
+    ) { }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         LocalMikhmonServer.start(applicationContext)
+        try {
+            LocalServerService.startService(applicationContext)
+        } catch (_: Exception) { }
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+            ContextCompat.checkSelfPermission(this, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
+        ) {
+            notifPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+        }
         enableEdgeToEdge()
         setContent {
             AfroWebServTheme {
@@ -388,7 +407,10 @@ class MainActivity : ComponentActivity() {
                                         if (!localServerStatus.isRunning) {
                                             LocalMikhmonServer.start(applicationContext)
                                         }
-                                        navController.navigate(WebFigRoute(LocalMikhmonServer.mikhmonUrlForSite(site)))
+                                        navController.navigate(WebFigRoute(LocalMikhmonServer.mikhmonAdminUrlForInstance(site.name)))
+                                    },
+                                    onOpenServerManager = {
+                                        navController.navigate(ServerManagerRoute)
                                     },
                                     onSelectSite = { dashboardViewModel.selectSite(it) },
                                     onRefreshTelemetry = { dashboardViewModel.refreshTelemetry() },
@@ -457,6 +479,7 @@ class MainActivity : ComponentActivity() {
 
                             composable<OutilsRoute> {
                                 OutilsScreen(
+                                    onOpenServerManager = { navController.navigate(ServerManagerRoute) },
                                     onOpenWizard = { navController.navigate(WizardRoute) },
                                     onOpenWebFig = {
                                         val target = dashboardState.selectedSite?.ip ?: "192.168.88.1"
@@ -529,6 +552,16 @@ class MainActivity : ComponentActivity() {
                                 AntennesScreen(
                                     onNavigateBack = { navController.popBackStack() },
                                     onOpenWeb = { url -> navController.navigate(WebFigRoute(url)) }
+                                )
+                            }
+
+                            composable<ServerManagerRoute> {
+                                ServerManagerScreen(
+                                    onNavigateBack = { navController.popBackStack() },
+                                    onOpenUrl = { url -> navController.navigate(WebFigRoute(url)) },
+                                    onImportZip = {
+                                        openZipDocLauncher.launch(arrayOf("application/zip", "application/octet-stream", "*/*"))
+                                    }
                                 )
                             }
 

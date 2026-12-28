@@ -123,6 +123,7 @@ fun HomeScreen(
     onToggleLocalServer: (Boolean) -> Unit,
     onOpenLocalWeb: (String) -> Unit,
     onOpenLocalMikhmon: (MikhmonSite) -> Unit,
+    onOpenServerManager: () -> Unit,
     onSelectSite: (MikhmonSite) -> Unit,
     onRefreshTelemetry: () -> Unit,
     onDiscoverMndp: () -> Unit,
@@ -162,18 +163,22 @@ fun HomeScreen(
         contentPadding = PaddingValues(bottom = 24.dp),
         verticalArrangement = Arrangement.spacedBy(14.dp)
     ) {
-        // 1. Edge-to-Edge Hero Header + Live Router Selector
+        // 1. Edge-to-Edge Hero Header + Embedded Server Control + Live Router Selector
         item {
             DashboardHeroHeader(
                 sites = uiState.sites,
                 selectedSite = selectedSite,
                 telemetry = telemetry,
+                localServerStatus = localServerStatus,
                 isRefreshing = uiState.isRefreshing,
                 isDiscoveringMndp = uiState.isDiscoveringMndp,
                 lastSyncedAt = uiState.lastSyncedAt,
                 onSelectSite = onSelectSite,
                 onRefresh = onRefreshTelemetry,
-                onDiscoverMndp = onDiscoverMndp
+                onDiscoverMndp = onDiscoverMndp,
+                onToggleServer = onToggleLocalServer,
+                onOpenLocalWeb = { onOpenLocalWeb(localServerStatus.baseUrl) },
+                onOpenServerManager = onOpenServerManager
             )
         }
 
@@ -229,19 +234,6 @@ fun HomeScreen(
         item {
             Box(modifier = Modifier.padding(horizontal = 16.dp)) {
                 ConnectedDeviceMetricsGrid(telemetry = telemetry)
-            }
-        }
-
-        // 3b. Embedded Local Web Server (127.0.0.1) Card
-        item {
-            Box(modifier = Modifier.padding(horizontal = 16.dp)) {
-                LocalWebServerCard(
-                    serverStatus = localServerStatus,
-                    selectedSite = selectedSite,
-                    onToggle = onToggleLocalServer,
-                    onOpenLocalHub = { onOpenLocalWeb(localServerStatus.baseUrl) },
-                    onOpenMikhmon = { selectedSite?.let(onOpenLocalMikhmon) }
-                )
             }
         }
 
@@ -648,13 +640,20 @@ private fun DashboardHeroHeader(
     sites: List<MikhmonSite>,
     selectedSite: MikhmonSite?,
     telemetry: RouterTelemetry?,
+    localServerStatus: LocalServerStatus,
     isRefreshing: Boolean,
     isDiscoveringMndp: Boolean,
     lastSyncedAt: String,
     onSelectSite: (MikhmonSite) -> Unit,
     onRefresh: () -> Unit,
-    onDiscoverMndp: () -> Unit
+    onDiscoverMndp: () -> Unit,
+    onToggleServer: (Boolean) -> Unit,
+    onOpenLocalWeb: () -> Unit,
+    onOpenServerManager: () -> Unit
 ) {
+    val context = LocalContext.current
+    val clipboard = LocalClipboardManager.current
+
     Box(
         modifier = Modifier
             .fillMaxWidth()
@@ -695,7 +694,7 @@ private fun DashboardHeroHeader(
                         color = Color.White
                     )
                     Text(
-                        text = "Tableau de bord MikroTik · AESOLTEC",
+                        text = "Gestion MikroTik · par AESOLTEC",
                         style = MaterialTheme.typography.labelMedium,
                         color = Color.White.copy(alpha = 0.85f)
                     )
@@ -720,6 +719,95 @@ private fun DashboardHeroHeader(
                         Icon(Icons.Default.Refresh, contentDescription = "Actualiser", tint = Color.White)
                     }
                 }
+            }
+
+            Spacer(modifier = Modifier.height(12.dp))
+
+            // Local Server Status & 127.0.0.1:8080 Bar (matching AfroWebServ classic Hero)
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Box(
+                            modifier = Modifier
+                                .size(9.dp)
+                                .clip(CircleShape)
+                                .background(if (localServerStatus.isRunning) Color(0xFF8CFFBE) else Color(0xFFFF8A65))
+                        )
+                        Spacer(modifier = Modifier.width(7.dp))
+                        Text(
+                            text = if (localServerStatus.isRunning) {
+                                val engine = if (localServerStatus.engineMode == com.aesoltec.afrowebserv.data.server.ServerEngineMode.NATIVE_PHP) {
+                                    "PHP 7.4"
+                                } else {
+                                    "Mikhmon intégré"
+                                }
+                                "Serveur actif · $engine"
+                            } else {
+                                localServerStatus.lastError ?: "Serveur arrêté"
+                            },
+                            color = Color.White,
+                            style = MaterialTheme.typography.labelLarge,
+                            fontWeight = FontWeight.SemiBold
+                        )
+                    }
+                    Text(
+                        text = "${localServerStatus.baseUrl}/",
+                        fontFamily = JetBrainsMonoFontFamily,
+                        fontSize = 14.sp,
+                        color = Color.White.copy(alpha = 0.94f),
+                        modifier = Modifier
+                            .clickable(enabled = localServerStatus.isRunning, onClick = onOpenLocalWeb)
+                            .padding(top = 2.dp)
+                    )
+                }
+
+                IconButton(
+                    onClick = {
+                        val url = "${localServerStatus.baseUrl}/"
+                        clipboard.setText(AnnotatedString(url))
+                        Toast.makeText(context, "URL copiée : $url", Toast.LENGTH_SHORT).show()
+                    },
+                    modifier = Modifier.testTag("btn_copy_local_url")
+                ) {
+                    Icon(Icons.Default.ContentCopy, contentDescription = "Copier URL 127.0.0.1", tint = Color.White)
+                }
+                IconButton(
+                    onClick = onOpenServerManager,
+                    modifier = Modifier.testTag("btn_open_server_manager")
+                ) {
+                    Icon(Icons.Default.Dns, contentDescription = "Gestionnaire Serveur (htdocs)", tint = Color.White)
+                }
+                IconButton(
+                    onClick = onOpenLocalWeb,
+                    enabled = localServerStatus.isRunning,
+                    modifier = Modifier.testTag("btn_open_local_127")
+                ) {
+                    Icon(Icons.Default.OpenInBrowser, contentDescription = "Ouvrir 127.0.0.1", tint = Color.White)
+                }
+            }
+
+            Spacer(modifier = Modifier.height(8.dp))
+
+            Button(
+                onClick = { onToggleServer(!localServerStatus.isRunning) },
+                colors = ButtonDefaults.buttonColors(
+                    containerColor = Color.White,
+                    contentColor = if (localServerStatus.isRunning) AfroGreenDark else AfroGreenPrimary
+                ),
+                shape = RoundedCornerShape(16.dp),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(48.dp)
+                    .testTag("btn_toggle_local_server")
+            ) {
+                Text(
+                    text = if (localServerStatus.isRunning) "Arrêter le serveur" else "Démarrer le serveur",
+                    fontWeight = FontWeight.Bold,
+                    fontSize = 15.sp
+                )
             }
 
             if (sites.isNotEmpty()) {
@@ -756,7 +844,7 @@ private fun DashboardHeroHeader(
 
             Spacer(modifier = Modifier.height(8.dp))
 
-            // Connection Status Pill
+            // MikroTik Router API Connection Status Pill
             Row(
                 verticalAlignment = Alignment.CenterVertically,
                 modifier = Modifier
@@ -780,8 +868,8 @@ private fun DashboardHeroHeader(
                 Spacer(modifier = Modifier.width(8.dp))
                 val statusLabel = when {
                     isRefreshing -> "Connexion à ${selectedSite?.ip ?: "..."}…"
-                    isOnline -> "En ligne · ${selectedSite?.ip} (${telemetry?.latencyMs ?: 0} ms)"
-                    else -> "Hors ligne · ${selectedSite?.ip ?: "Aucun routeur"}"
+                    isOnline -> "Routeur en ligne · ${selectedSite?.ip} (${telemetry?.latencyMs ?: 0} ms)"
+                    else -> "Routeur hors ligne · ${selectedSite?.ip ?: "Aucun"}"
                 }
                 Text(
                     text = statusLabel,
@@ -1174,130 +1262,6 @@ private fun CompactToolChip(
 }
 
 @Composable
-private fun LocalWebServerCard(
-    serverStatus: LocalServerStatus,
-    selectedSite: MikhmonSite?,
-    onToggle: (Boolean) -> Unit,
-    onOpenLocalHub: () -> Unit,
-    onOpenMikhmon: () -> Unit
-) {
-    val context = LocalContext.current
-    val clipboard = LocalClipboardManager.current
-
-    Card(
-        shape = RoundedCornerShape(20.dp),
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-        border = BorderStroke(
-            width = 1.dp,
-            color = if (serverStatus.isRunning) AfroGreenPrimary.copy(alpha = 0.35f) else MaterialTheme.colorScheme.outline
-        ),
-        elevation = CardDefaults.cardElevation(defaultElevation = 2.dp),
-        modifier = Modifier
-            .fillMaxWidth()
-            .testTag("local_web_server_card")
-    ) {
-        Column(modifier = Modifier.padding(16.dp)) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Box(
-                    modifier = Modifier
-                        .size(40.dp)
-                        .clip(RoundedCornerShape(12.dp))
-                        .background(if (serverStatus.isRunning) AfroSuccessContainer else AfroErrorContainer),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Icon(
-                        imageVector = Icons.Default.Dns,
-                        contentDescription = null,
-                        tint = if (serverStatus.isRunning) AfroSuccess else AfroError,
-                        modifier = Modifier.size(22.dp)
-                    )
-                }
-                Spacer(modifier = Modifier.width(12.dp))
-                Column(modifier = Modifier.weight(1f)) {
-                    Text(
-                        text = "Serveur Local Mikhmon",
-                        style = MaterialTheme.typography.titleMedium,
-                        color = MaterialTheme.colorScheme.onSurface
-                    )
-                    Text(
-                        text = if (serverStatus.isRunning) {
-                            "${serverStatus.baseUrl} · ${serverStatus.requestsServed} req."
-                        } else {
-                            serverStatus.lastError ?: "Serveur local arrêté (127.0.0.1)"
-                        },
-                        fontFamily = JetBrainsMonoFontFamily,
-                        fontSize = 12.sp,
-                        color = if (serverStatus.isRunning) AfroGreenPrimary else AfroError,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                }
-                IconButton(
-                    onClick = {
-                        clipboard.setText(AnnotatedString(serverStatus.baseUrl))
-                        Toast.makeText(context, "URL copiée : ${serverStatus.baseUrl}", Toast.LENGTH_SHORT).show()
-                    },
-                    modifier = Modifier.testTag("btn_copy_local_url")
-                ) {
-                    Icon(
-                        imageVector = Icons.Default.ContentCopy,
-                        contentDescription = "Copier l'URL locale",
-                        tint = AfroTextMuted
-                    )
-                }
-                Switch(
-                    checked = serverStatus.isRunning,
-                    onCheckedChange = onToggle,
-                    colors = SwitchDefaults.colors(
-                        checkedThumbColor = Color.White,
-                        checkedTrackColor = AfroGreenPrimary
-                    ),
-                    modifier = Modifier.testTag("switch_local_server")
-                )
-            }
-
-            Spacer(modifier = Modifier.height(10.dp))
-
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                OutlinedButton(
-                    onClick = onOpenLocalHub,
-                    enabled = serverStatus.isRunning,
-                    shape = RoundedCornerShape(12.dp),
-                    modifier = Modifier
-                        .weight(1f)
-                        .height(48.dp)
-                        .testTag("btn_open_local_127")
-                ) {
-                    Icon(Icons.Default.OpenInBrowser, contentDescription = null, modifier = Modifier.size(18.dp))
-                    Spacer(modifier = Modifier.width(6.dp))
-                    Text("127.0.0.1", maxLines = 1)
-                }
-                Button(
-                    onClick = onOpenMikhmon,
-                    enabled = serverStatus.isRunning && selectedSite != null,
-                    shape = RoundedCornerShape(12.dp),
-                    colors = ButtonDefaults.buttonColors(containerColor = AfroGreenPrimary),
-                    modifier = Modifier
-                        .weight(1.3f)
-                        .height(48.dp)
-                        .testTag("btn_open_local_mikhmon")
-                ) {
-                    Icon(Icons.Default.Language, contentDescription = null, modifier = Modifier.size(18.dp))
-                    Spacer(modifier = Modifier.width(6.dp))
-                    Text("Ouvrir Mikhmon", maxLines = 1, overflow = TextOverflow.Ellipsis)
-                }
-            }
-        }
-    }
-}
-
-@Composable
 fun MikhmonCard(
     site: MikhmonSite,
     isSelected: Boolean,
@@ -1325,7 +1289,10 @@ fun MikhmonCard(
         ),
         modifier = Modifier
             .fillMaxWidth()
-            .clickable(onClick = onSelect)
+            .clickable(onClick = {
+                onSelect()
+                onOpenLocalMikhmon()
+            })
             .testTag("site_card_${site.id}")
     ) {
         Row(
@@ -1367,23 +1334,12 @@ fun MikhmonCard(
                     }
                 }
                 Text(
-                    text = "${site.ip}:${site.port} · ${site.hotspotName}",
+                    text = "Toucher pour ouvrir · ${site.ip}:${site.port}",
                     fontFamily = JetBrainsMonoFontFamily,
                     fontSize = 11.sp,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
-                )
-            }
-
-            IconButton(
-                onClick = onOpenLocalMikhmon,
-                modifier = Modifier.testTag("btn_open_mikhmon_${site.id}")
-            ) {
-                Icon(
-                    imageVector = Icons.Default.OpenInBrowser,
-                    contentDescription = "Ouvrir Mikhmon (127.0.0.1)",
-                    tint = AfroGreenPrimary
                 )
             }
 
@@ -1408,6 +1364,13 @@ fun MikhmonCard(
                         onClick = {
                             menuExpanded = false
                             onOpenLocalMikhmon()
+                        }
+                    )
+                    DropdownMenuItem(
+                        text = { Text("Sélectionner pour le tableau de bord") },
+                        onClick = {
+                            menuExpanded = false
+                            onSelect()
                         }
                     )
                     DropdownMenuItem(

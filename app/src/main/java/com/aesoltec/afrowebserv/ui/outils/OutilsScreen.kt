@@ -19,6 +19,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.ChevronRight
+import androidx.compose.material.icons.filled.Dns
 import androidx.compose.material.icons.filled.Language
 import androidx.compose.material.icons.filled.Radar
 import androidx.compose.material.icons.filled.Settings
@@ -51,6 +52,7 @@ import com.aesoltec.afrowebserv.ui.theme.AfroTextMuted
 
 @Composable
 fun OutilsScreen(
+    onOpenServerManager: () -> Unit,
     onOpenWizard: () -> Unit,
     onOpenWebFig: () -> Unit,
     onOpenAfroBox: () -> Unit,
@@ -81,6 +83,17 @@ fun OutilsScreen(
                     color = AfroTextMuted
                 )
             }
+        }
+
+        item {
+            ToolCard(
+                title = "Serveur Web Local (AWebServer)",
+                subtitle = "127.0.0.1 / Wi-Fi LAN · Explorateur htdocs · Éditeur · Journaux HTTP",
+                color = AfroGreenPrimary,
+                icon = Icons.Default.Dns,
+                testTag = "tool_server_manager",
+                onClick = onOpenServerManager
+            )
         }
 
         item {

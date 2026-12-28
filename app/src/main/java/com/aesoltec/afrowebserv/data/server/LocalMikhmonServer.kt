@@ -4,6 +4,7 @@ import android.content.Context
 import android.util.Log
 import com.aesoltec.afrowebserv.data.mikhmon.MikhmonRepository
 import com.aesoltec.afrowebserv.data.mikhmon.MikhmonSite
+import com.aesoltec.afrowebserv.data.network.NetsUtil
 import com.aesoltec.afrowebserv.data.routeros.HotspotUser
 import com.aesoltec.afrowebserv.data.routeros.RouterOsApiClient
 import kotlinx.coroutines.CoroutineScope
@@ -28,18 +29,39 @@ import java.net.Socket
 import java.net.URLDecoder
 import java.net.URLEncoder
 import java.security.SecureRandom
+import java.text.SimpleDateFormat
+import java.util.Date
 import java.util.Locale
 import java.util.concurrent.ConcurrentHashMap
+
+enum class ServerEngineMode {
+    NATIVE_PHP,
+    EMBEDDED_KOTLIN
+}
+
+data class ServerLogEntry(
+    val timestamp: String,
+    val clientIp: String,
+    val method: String,
+    val path: String,
+    val statusCode: Int
+)
 
 data class LocalServerStatus(
     val isRunning: Boolean = false,
     val host: String = "127.0.0.1",
     val port: Int = 8080,
+    val exposeOnLan: Boolean = false,
+    val lanIp: String? = null,
     val requestsServed: Long = 0L,
     val installedApps: List<String> = emptyList(),
+    val engineMode: ServerEngineMode = ServerEngineMode.EMBEDDED_KOTLIN,
+    val hasNativePhpBinary: Boolean = false,
+    val logs: List<ServerLogEntry> = emptyList(),
     val lastError: String? = null
 ) {
-    val baseUrl: String get() = "http://$host:$port"
+    val baseUrl: String get() = "http://127.0.0.1:$port"
+    val lanUrl: String? get() = if (exposeOnLan && !lanIp.isNullOrBlank()) "http://$lanIp:$port" else null
 }
 
 private data class HttpRequest(
@@ -48,7 +70,8 @@ private data class HttpRequest(
     val path: String,
     val queryParams: Map<String, String>,
     val headers: Map<String, String>,
-    val bodyParams: Map<String, String>
+    val bodyParams: Map<String, String>,
+    val clientIp: String
 )
 
 private data class HttpResponse(
@@ -64,9 +87,22 @@ private data class GeneratedBatchCache(
     val vouchers: List<HotspotUser>
 )
 
+private data class MikhmonThemePalette(
+    val id: String,
+    val label: String,
+    val bg: String,
+    val surface: String,
+    val cardBorder: String,
+    val text: String,
+    val muted: String,
+    val navBg: String,
+    val accent: String
+)
+
 object LocalMikhmonServer {
     private const val TAG = "LocalMikhmonServer"
     private const val MAX_BODY_BYTES = 2 * 1024 * 1024
+    private const val PREFS_NAME = "afro_local_server_prefs"
 
     private val _status = MutableStateFlow(LocalServerStatus())
     val status: StateFlow<LocalServerStatus> = _status.asStateFlow()
@@ -75,26 +111,95 @@ object LocalMikhmonServer {
     private val lock = Any()
     private var serverSocket: ServerSocket? = null
     private var acceptJob: Job? = null
+    private var nativePhpProcess: Process? = null
     private var appContext: Context? = null
     private val lastGeneratedBatches = ConcurrentHashMap<String, GeneratedBatchCache>()
+    private val timeFormat = SimpleDateFormat("HH:mm:ss", Locale.ROOT)
 
-    fun start(context: Context, preferredPort: Int = 8080) {
+    private val THEMES = listOf(
+        MikhmonThemePalette("dark", "Dark", "#25292d", "#2e3338", "#3d444b", "#f1f3f5", "#adb5bd", "#1d2124", "#00a65a"),
+        MikhmonThemePalette("blue", "Blue", "#ecf0f5", "#ffffff", "#d2d6de", "#222d32", "#6c757d", "#3c8dbc", "#367fa9"),
+        MikhmonThemePalette("green", "Green", "#f1f6f3", "#ffffff", "#d6e4dc", "#143025", "#5c756b", "#0B6E4F", "#17a673"),
+        MikhmonThemePalette("light", "Light", "#f4f6f9", "#ffffff", "#dee2e6", "#212529", "#6c757d", "#343a40", "#007bff"),
+        MikhmonThemePalette("pink", "Pink", "#fdf4f7", "#ffffff", "#f1d3de", "#381825", "#8a6070", "#d81b60", "#ad1457")
+    )
+
+    fun start(
+        context: Context,
+        preferredPort: Int? = null,
+        exposeOnLan: Boolean? = null
+    ) {
         val ctx = context.applicationContext
         appContext = ctx
+        val prefs = ctx.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        val desiredPort = preferredPort ?: prefs.getInt("preferred_port", 8080)
+        val lanEnabled = exposeOnLan ?: prefs.getBoolean("expose_on_lan", false)
+        if (preferredPort != null) prefs.edit().putInt("preferred_port", preferredPort).apply()
+        if (exposeOnLan != null) prefs.edit().putBoolean("expose_on_lan", exposeOnLan).apply()
+
         synchronized(lock) {
-            if (serverSocket != null && serverSocket?.isClosed == false && acceptJob?.isActive == true) {
+            val phpActive = nativePhpProcess?.isAlive == true
+            val kotlinActive = serverSocket != null && serverSocket?.isClosed == false && acceptJob?.isActive == true
+            val current = _status.value
+            if ((phpActive || kotlinActive) && current.exposeOnLan == lanEnabled && (preferredPort == null || current.port == preferredPort)) {
                 refreshInstalledApps(ctx)
                 return
             }
+            if (phpActive || kotlinActive) {
+                stopLocked()
+            }
+
+            extractBundledHtdocsZipIfPresent(ctx)
+            val phpBin = File(ctx.applicationInfo.nativeLibraryDir, "libphp.so")
+            val hasNativeBinary = phpBin.exists() && phpBin.canExecute()
+            val bindHost = if (lanEnabled) "0.0.0.0" else "127.0.0.1"
+            val detectedLanIp = NetsUtil.getLocalNetworks().firstOrNull { !it.isVpn }?.ip
+
+            if (hasNativeBinary) {
+                val htdocsDir = File(ctx.filesDir, "htdocs").apply { mkdirs() }
+                val candidatePorts = (listOf(desiredPort) + (8080..8090)).distinct()
+                for (p in candidatePorts) {
+                    if (!isPortAvailable(bindHost, p)) continue
+                    try {
+                        val proc = ProcessBuilder(
+                            phpBin.absolutePath,
+                            "-S",
+                            "$bindHost:$p",
+                            "-t",
+                            htdocsDir.absolutePath
+                        ).redirectErrorStream(true).start()
+                        Thread.sleep(200)
+                        if (proc.isAlive) {
+                            nativePhpProcess = proc
+                            _status.update {
+                                it.copy(
+                                    isRunning = true,
+                                    host = bindHost,
+                                    port = p,
+                                    exposeOnLan = lanEnabled,
+                                    lanIp = detectedLanIp,
+                                    installedApps = scanInstalledApps(ctx),
+                                    engineMode = ServerEngineMode.NATIVE_PHP,
+                                    hasNativePhpBinary = true,
+                                    lastError = null
+                                )
+                            }
+                            return
+                        }
+                    } catch (e: Exception) {
+                        Log.w(TAG, "Native PHP start error on $bindHost:$p: ${e.message}")
+                    }
+                }
+            }
 
             var boundSocket: ServerSocket? = null
-            var boundPort = preferredPort
+            var boundPort = desiredPort
             var lastBindErr: Exception? = null
-            val candidatePorts = listOf(preferredPort) + (8080..8090).filter { it != preferredPort }
+            val candidatePorts = (listOf(desiredPort) + (8080..8090)).distinct()
 
             for (p in candidatePorts) {
                 try {
-                    val ss = ServerSocket(p, 50, InetAddress.getByName("127.0.0.1")).apply {
+                    val ss = ServerSocket(p, 50, InetAddress.getByName(bindHost)).apply {
                         reuseAddress = true
                     }
                     boundSocket = ss
@@ -106,12 +211,17 @@ object LocalMikhmonServer {
             }
 
             if (boundSocket == null) {
-                val errMsg = lastBindErr?.message ?: "Impossible de lier 127.0.0.1"
+                val errMsg = lastBindErr?.message ?: "Impossible de lier $bindHost:$desiredPort"
                 Log.e(TAG, "Start failed: $errMsg")
                 _status.update {
                     it.copy(
                         isRunning = false,
+                        host = bindHost,
+                        exposeOnLan = lanEnabled,
+                        lanIp = detectedLanIp,
                         installedApps = scanInstalledApps(ctx),
+                        engineMode = ServerEngineMode.EMBEDDED_KOTLIN,
+                        hasNativePhpBinary = hasNativeBinary,
                         lastError = errMsg
                     )
                 }
@@ -123,9 +233,13 @@ object LocalMikhmonServer {
             _status.update {
                 it.copy(
                     isRunning = true,
-                    host = "127.0.0.1",
+                    host = bindHost,
                     port = boundPort,
+                    exposeOnLan = lanEnabled,
+                    lanIp = detectedLanIp,
                     installedApps = installed,
+                    engineMode = ServerEngineMode.EMBEDDED_KOTLIN,
+                    hasNativePhpBinary = hasNativeBinary,
                     lastError = null
                 )
             }
@@ -150,31 +264,75 @@ object LocalMikhmonServer {
 
     fun stop() {
         synchronized(lock) {
-            try {
-                serverSocket?.close()
-            } catch (_: Exception) { }
-            serverSocket = null
-            acceptJob?.cancel()
-            acceptJob = null
-            _status.update { it.copy(isRunning = false) }
+            stopLocked()
         }
     }
 
-    fun restart(context: Context) {
+    private fun stopLocked() {
+        try {
+            nativePhpProcess?.destroy()
+        } catch (_: Exception) { }
+        nativePhpProcess = null
+        try {
+            serverSocket?.close()
+        } catch (_: Exception) { }
+        serverSocket = null
+        acceptJob?.cancel()
+        acceptJob = null
+        _status.update { it.copy(isRunning = false) }
+    }
+
+    fun restart(context: Context, preferredPort: Int? = null, exposeOnLan: Boolean? = null) {
         stop()
-        start(context)
+        start(context, preferredPort = preferredPort, exposeOnLan = exposeOnLan)
+    }
+
+    fun clearLogs() {
+        _status.update { it.copy(logs = emptyList()) }
     }
 
     fun refreshInstalledApps(context: Context) {
         val ctx = context.applicationContext
         appContext = ctx
-        _status.update { it.copy(installedApps = scanInstalledApps(ctx)) }
+        val lanIp = NetsUtil.getLocalNetworks().firstOrNull { !it.isVpn }?.ip
+        _status.update { it.copy(installedApps = scanInstalledApps(ctx), lanIp = lanIp) }
+    }
+
+    /**
+     * Opens the Mikhmon instance on 127.0.0.1 starting at Mikhmon's Admin / Router Sessions list
+     * (matching the classic AfroWebServ -> Mikhmon workflow).
+     */
+    fun mikhmonAdminUrlForInstance(instanceNameOrId: String): String {
+        val base = _status.value.baseUrl
+        val slug = URLEncoder.encode(instanceNameOrId, "UTF-8")
+        return "$base/$slug/admin.php?id=sessions"
     }
 
     fun mikhmonUrlForSite(site: MikhmonSite, tab: String = "dashboard"): String {
         val base = _status.value.baseUrl
         val encodedId = URLEncoder.encode(site.id, "UTF-8")
-        return "$base/mikhmon?session=$encodedId&tab=$tab"
+        return "$base/mikhmon?session=$encodedId&view=app&tab=$tab"
+    }
+
+    private fun isPortAvailable(host: String, port: Int): Boolean {
+        return try {
+            ServerSocket(port, 1, InetAddress.getByName(host)).use { true }
+        } catch (_: Exception) {
+            false
+        }
+    }
+
+    private fun extractBundledHtdocsZipIfPresent(context: Context) {
+        val htdocs = File(context.filesDir, "htdocs")
+        val marker = File(htdocs, ".bundled_extracted")
+        if (marker.exists()) return
+        try {
+            context.assets.open("htdocs.zip").use { stream ->
+                MikhmonRepository(context).importFromMikhmonZip(stream)
+            }
+            htdocs.mkdirs()
+            marker.writeText("1")
+        } catch (_: Exception) { }
     }
 
     private fun scanInstalledApps(context: Context): List<String> {
@@ -188,22 +346,36 @@ object LocalMikhmonServer {
         } else {
             emptyList()
         }
-        return (listOf("Mikhmon Runtime (Intégré)") + folders).distinct()
+        return (listOf("MIKHMON-AIO", "mikhmon-v3", "mikhmon-v7112", "mikhmon-v7135") + folders).distinct()
     }
 
     private suspend fun handleClient(socket: Socket, context: Context) {
         socket.use { sock ->
             try {
                 sock.soTimeout = 12_000
+                val clientIp = sock.inetAddress?.hostAddress ?: "127.0.0.1"
                 val input = BufferedInputStream(sock.getInputStream())
-                val request = parseHttpRequest(input) ?: return
-                _status.update { it.copy(requestsServed = it.requestsServed + 1) }
+                val request = parseHttpRequest(input, clientIp) ?: return
 
                 val response = routeRequest(request, context)
+                val logItem = ServerLogEntry(
+                    timestamp = timeFormat.format(Date()),
+                    clientIp = clientIp,
+                    method = request.method,
+                    path = request.rawPath,
+                    statusCode = response.statusCode
+                )
+                _status.update {
+                    it.copy(
+                        requestsServed = it.requestsServed + 1,
+                        logs = (listOf(logItem) + it.logs).take(120)
+                    )
+                }
+
                 val out = sock.getOutputStream()
                 val headerSb = StringBuilder()
                 headerSb.append("HTTP/1.1 ${response.statusCode} ${response.statusText}\r\n")
-                headerSb.append("Server: AfroWebServ-Embedded/10.6 (Android)\r\n")
+                headerSb.append("Server: AfroWebServ/10.6 (Android; Mikhmon-Runtime)\r\n")
                 headerSb.append("Content-Type: ${response.contentType}\r\n")
                 headerSb.append("Content-Length: ${response.body.size}\r\n")
                 headerSb.append("Connection: close\r\n")
@@ -220,7 +392,7 @@ object LocalMikhmonServer {
         }
     }
 
-    private fun parseHttpRequest(input: BufferedInputStream): HttpRequest? {
+    private fun parseHttpRequest(input: BufferedInputStream, clientIp: String): HttpRequest? {
         val requestLine = readAsciiLine(input) ?: return null
         if (requestLine.isBlank()) return null
         val parts = requestLine.split(" ")
@@ -276,7 +448,8 @@ object LocalMikhmonServer {
             path = decodedPath.ifBlank { "/" },
             queryParams = queryParams,
             headers = headers,
-            bodyParams = bodyParams
+            bodyParams = bodyParams,
+            clientIp = clientIp
         )
     }
 
@@ -317,15 +490,16 @@ object LocalMikhmonServer {
         val cleanPath = req.path.trim()
         val lowerPath = cleanPath.lowercase(Locale.ROOT)
         val repo = MikhmonRepository(context)
+        val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
         val sites = repo.getSites()
 
-        // 1. Static assets inside filesDir/htdocs (excluding .php dynamic files)
+        // 1. Static assets inside filesDir/htdocs or APK assets
         if (!lowerPath.endsWith(".php") && cleanPath != "/") {
             serveHtdocsStatic(context, cleanPath)?.let { return it }
             serveBundledAsset(context, cleanPath)?.let { return it }
         }
 
-        // 2. JSON routers endpoint (compatible with afrobox/routers.php)
+        // 2. JSON routers endpoint (/routers.php)
         if (lowerPath == "/routers.php" || lowerPath == "/api/routers") {
             val arr = JSONArray()
             for (s in sites) {
@@ -342,47 +516,361 @@ object LocalMikhmonServer {
             return jsonResponse(arr.toString())
         }
 
-        // 3. Hub index page
-        if (lowerPath == "/" || lowerPath == "/index.php" || lowerPath == "/admin.php") {
+        // Theme & Language persistence via query params
+        req.queryParams["theme"]?.let { chosen ->
+            if (THEMES.any { it.id == chosen }) {
+                prefs.edit().putString("mikhmon_theme", chosen).apply()
+            }
+        }
+        req.queryParams["lang"]?.let { chosen ->
+            if (chosen == "fr" || chosen == "en") {
+                prefs.edit().putString("mikhmon_lang", chosen).apply()
+            }
+        }
+        val activeTheme = THEMES.firstOrNull { it.id == prefs.getString("mikhmon_theme", "dark") } ?: THEMES.first()
+        val activeLang = prefs.getString("mikhmon_lang", "fr") ?: "fr"
+
+        // 3. Root server index (/ or /index.php or /admin.php) -> AWebServer Document Root + Mikhmon Hub
+        if (lowerPath == "/") {
             val htdocsFolders = scanHtdocsFolders(context)
-            return htmlResponse(renderHubHtml(sites, htdocsFolders))
+            return htmlResponse(renderHubHtml(sites, htdocsFolders, activeTheme))
         }
 
-        // 4. Dedicated PPP route (/afro.php)
-        if (lowerPath == "/afro.php") {
+        // 4. Mikhmon Admin / Sessions list (Image 1!)
+        val isMikhmonInstanceRoot = lowerPath == "/admin.php" ||
+            lowerPath == "/index.php" ||
+            lowerPath.endsWith("/admin.php") ||
+            lowerPath.endsWith("/index.php") ||
+            isKnownInstanceFolderPath(cleanPath, sites, context)
+
+        if (isMikhmonInstanceRoot && req.queryParams["view"] != "app" && req.queryParams["session"].isNullOrBlank()) {
+            val instanceLabel = extractInstanceLabel(cleanPath)
+            return handleMikhmonAdminSessions(req, context, repo, instanceLabel, activeTheme, activeLang)
+        }
+
+        // 5. Dedicated PPP route (/afro.php)
+        if (lowerPath == "/afro.php" || lowerPath.endsWith("/ppp/pppsecrets.php") || lowerPath.endsWith("/ppp/pppactive.php")) {
             val site = resolveSite(req, sites, repo.getSelectedSiteId())
-            return handleMikhmonRoute(req.copy(queryParams = req.queryParams + ("tab" to (req.queryParams["tab"] ?: "ppp"))), site, sites)
+            return handleMikhmonAppRoute(
+                req.copy(queryParams = req.queryParams + ("tab" to (req.queryParams["tab"] ?: "ppp"))),
+                site,
+                sites,
+                activeTheme,
+                activeLang
+            )
         }
 
-        // 5. Built-in Mikhmon runtime (/mikhmon, /afrobox.php, /hotspot.php, or /<folder>/...)
-        if (
-            lowerPath.startsWith("/mikhmon") ||
-            lowerPath == "/afrobox.php" ||
-            lowerPath == "/hotspot.php" ||
-            lowerPath.endsWith(".php")
-        ) {
+        // 6. Classic Mikhmon sub-routes
+        val mappedTab = when {
+            lowerPath.endsWith("/hotspot/users.php") || lowerPath.endsWith("/hotspot/userbyprofile.php") -> "users"
+            lowerPath.endsWith("/hotspot/generateuser.php") || lowerPath.endsWith("/hotspot/quickuser.php") -> "generate"
+            lowerPath.endsWith("/hotspot/hotspotactive.php") -> "active"
+            lowerPath.endsWith("/dhcp/dhcpleases.php") -> "dhcp"
+            lowerPath.endsWith("/hotspot/quickprint.php") || lowerPath.endsWith("/hotspot/listquickprint.php") -> "print"
+            lowerPath.endsWith("/dashboard/home.php") -> "dashboard"
+            else -> null
+        }
+        if (mappedTab != null) {
             val site = resolveSite(req, sites, repo.getSelectedSiteId())
-            return handleMikhmonRoute(req, site, sites)
+            return handleMikhmonAppRoute(
+                req.copy(queryParams = req.queryParams + ("tab" to (req.queryParams["tab"] ?: mappedTab))),
+                site,
+                sites,
+                activeTheme,
+                activeLang
+            )
         }
 
-        // 6. Directory fallback inside htdocs (e.g., /Mikhmon-Import/ -> Mikhmon UI or index.html)
+        // 7. Mikhmon App Session Route (/mikhmon?session=...&view=app)
+        if (lowerPath.startsWith("/mikhmon") || lowerPath == "/afrobox.php" || lowerPath == "/hotspot.php") {
+            if (req.queryParams["session"].isNullOrBlank() && req.queryParams["view"] != "app") {
+                return handleMikhmonAdminSessions(req, context, repo, "MIKHMON-AIO", activeTheme, activeLang)
+            }
+            val site = resolveSite(req, sites, repo.getSelectedSiteId())
+            return handleMikhmonAppRoute(req, site, sites, activeTheme, activeLang)
+        }
+
+        // 8. Arbitrary .php inside htdocs
+        if (lowerPath.endsWith(".php")) {
+            val htdocsFile = File(File(context.filesDir, "htdocs"), cleanPath.trimStart('/'))
+            val instanceLabel = extractInstanceLabel(cleanPath)
+            if (!req.queryParams["session"].isNullOrBlank()) {
+                val site = resolveSite(req, sites, repo.getSelectedSiteId())
+                return handleMikhmonAppRoute(req, site, sites, activeTheme, activeLang)
+            }
+            if (htdocsFile.exists() && htdocsFile.isFile) {
+                return htmlResponse(renderPhpNoticeHtml(cleanPath, instanceLabel, activeTheme))
+            }
+            return handleMikhmonAdminSessions(req, context, repo, instanceLabel, activeTheme, activeLang)
+        }
+
+        // 9. Directory index.html in htdocs
         val trimmedSegment = cleanPath.trim('/')
         if (trimmedSegment.isNotEmpty()) {
-            val htdocsIndex = File(File(context.filesDir, "htdocs"), "$trimmedSegment/index.html")
-            if (htdocsIndex.exists() && htdocsIndex.isFile) {
-                serveHtdocsStatic(context, "/$trimmedSegment/index.html")?.let { return it }
-            }
-            val matchingSite = sites.firstOrNull {
-                it.id.equals(trimmedSegment, ignoreCase = true) ||
-                    slugify(it.name).equals(slugify(trimmedSegment), ignoreCase = true)
-            }
-            if (matchingSite != null || File(File(context.filesDir, "htdocs"), trimmedSegment).isDirectory) {
-                val targetSite = matchingSite ?: resolveSite(req, sites, repo.getSelectedSiteId())
-                return handleMikhmonRoute(req, targetSite, sites)
+            serveHtdocsStatic(context, "/$trimmedSegment/index.html")?.let { return it }
+            val dir = File(File(context.filesDir, "htdocs"), trimmedSegment)
+            if (dir.exists() && dir.isDirectory) {
+                return htmlResponse(renderDirectoryListingHtml(trimmedSegment, dir, activeTheme))
             }
         }
 
         return htmlResponse(renderNotFoundHtml(cleanPath), statusCode = 404, statusText = "Not Found")
+    }
+
+    private fun isKnownInstanceFolderPath(cleanPath: String, sites: List<MikhmonSite>, context: Context): Boolean {
+        val seg = cleanPath.trim('/').substringBefore('/')
+        if (seg.isBlank()) return false
+        val lower = seg.lowercase(Locale.ROOT)
+        if (lower == "mikhmon-aio" || lower == "mikhmon-v3" || lower == "mikhmon-v7112" || lower == "mikhmon-v7135" || lower == "mikhmon_v7135") {
+            return true
+        }
+        if (sites.any { it.id.equals(seg, true) || slugify(it.name) == slugify(seg) }) return true
+        val dir = File(File(context.filesDir, "htdocs"), seg)
+        return dir.exists() && dir.isDirectory && File(dir, "admin.php").exists()
+    }
+
+    private fun extractInstanceLabel(cleanPath: String): String {
+        val seg = cleanPath.trim('/').substringBefore('/')
+        return if (seg.isBlank() || seg == "admin.php" || seg == "index.php" || seg == "mikhmon") {
+            "MIKHMON-AIO"
+        } else {
+            seg
+        }
+    }
+
+    /**
+     * Renders Mikhmon Admin -> Liste des routeurs + Paramètres administrateur (Image 1).
+     * Never blocks on router connectivity; lets users inspect, add, edit, delete, or click "Ouvrir" on any router.
+     */
+    private fun handleMikhmonAdminSessions(
+        req: HttpRequest,
+        context: Context,
+        repo: MikhmonRepository,
+        instanceLabel: String,
+        theme: MikhmonThemePalette,
+        lang: String
+    ): HttpResponse {
+        val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        var msg: String? = null
+        var isErr = false
+        var editingId: String? = req.queryParams["edit"]
+        var showAddForm = req.queryParams["add"] == "1"
+
+        if (req.method == "POST") {
+            when (req.bodyParams["action"]) {
+                "save_admin" -> {
+                    val newUser = req.bodyParams["admin_user"].orEmpty().trim().ifEmpty { "mikhmon" }
+                    val newPass = req.bodyParams["admin_pass"].orEmpty().trim()
+                    prefs.edit().putString("mikhmon_admin_user", newUser).apply()
+                    if (newPass.isNotEmpty()) {
+                        prefs.edit().putString("mikhmon_admin_pass", newPass).apply()
+                    }
+                    msg = if (lang == "en") "Admin settings saved." else "Paramètres administrateur enregistrés."
+                }
+                "save_session" -> {
+                    val id = req.bodyParams["id"].orEmpty().ifBlank { "session_${System.currentTimeMillis()}" }
+                    val name = req.bodyParams["name"].orEmpty().trim().ifEmpty { "Nouveau Routeur" }
+                    val ip = req.bodyParams["ip"].orEmpty().trim().ifEmpty { "192.168.88.1" }
+                    val port = req.bodyParams["port"]?.toIntOrNull() ?: 8728
+                    val user = req.bodyParams["user"].orEmpty().trim().ifEmpty { "admin" }
+                    val existing = repo.getSites().firstOrNull { it.id == id }
+                    val passRaw = req.bodyParams["pass"].orEmpty()
+                    val finalPass = if (passRaw.isEmpty() && existing != null) existing.pass else passRaw
+                    val hotspot = req.bodyParams["hotspot"].orEmpty().trim().ifEmpty { name }
+                    val dns = req.bodyParams["dns"].orEmpty().trim().ifEmpty { "wifi.zone" }
+                    val currency = req.bodyParams["currency"].orEmpty().trim().ifEmpty { "FCFA" }
+
+                    repo.addOrUpdateSite(
+                        MikhmonSite(
+                            id = id,
+                            name = name,
+                            ip = ip,
+                            port = port,
+                            user = user,
+                            pass = finalPass,
+                            hotspotName = hotspot,
+                            dnsName = dns,
+                            currency = currency
+                        )
+                    )
+                    editingId = null
+                    showAddForm = false
+                    msg = if (lang == "en") "Router session '$name' saved." else "Session routeur « $name » enregistrée."
+                }
+                "delete_session" -> {
+                    val id = req.bodyParams["id"].orEmpty()
+                    if (id.isNotEmpty()) {
+                        repo.removeSite(id)
+                        msg = if (lang == "en") "Session deleted." else "Session supprimée."
+                    } else {
+                        isErr = true
+                        msg = "ID invalide."
+                    }
+                }
+            }
+        }
+
+        val sites = repo.getSites()
+        val adminUser = prefs.getString("mikhmon_admin_user", "mikhmon") ?: "mikhmon"
+        val encInstance = urlEnc(instanceLabel)
+        val editTarget = editingId?.let { id -> sites.firstOrNull { it.id == id } }
+
+        val cardColors = listOf("#f39c12", "#00c0ef", "#605ca8", "#6c757d", "#00a65a", "#dd4b39")
+        val routerCardsHtml = sites.mapIndexed { idx, s ->
+            val bg = cardColors[idx % cardColors.size]
+            val encSiteId = urlEnc(s.id)
+            """
+            <div class="router-box" style="background:$bg">
+              <div class="rb-icon">☰</div>
+              <div class="rb-body">
+                <div class="rb-line">${if (lang == "en") "Hotspot name" else "Nom du hotspot"} : <b>${esc(s.hotspotName)}</b></div>
+                <div class="rb-line">${if (lang == "en") "Session Name" else "Nom de la session"} : <b>${esc(s.name)}</b></div>
+                <div class="rb-sub">${esc(s.ip)}:${s.port} · ${esc(s.dnsName)}</div>
+                <div class="rb-actions">
+                  <a href="/mikhmon?session=$encSiteId&view=app&tab=dashboard&inst=$encInstance">↗ ${if (lang == "en") "Open" else "Ouvrir"}</a>
+                  <a href="/$encInstance/admin.php?id=sessions&edit=$encSiteId">✎ ${if (lang == "en") "Edit" else "Modifier"}</a>
+                  <form method="post" action="/$encInstance/admin.php?id=sessions" style="display:inline;margin:0" onsubmit="return confirm('Supprimer ${esc(s.name)} ?')">
+                    <input type="hidden" name="action" value="delete_session">
+                    <input type="hidden" name="id" value="${esc(s.id)}">
+                    <button type="submit" class="rb-del">✕ ${if (lang == "en") "Delete" else "Supprimer"}</button>
+                  </form>
+                </div>
+              </div>
+            </div>
+            """.trimIndent()
+        }.joinToString("\n")
+
+        val themeOptions = THEMES.joinToString("") { t ->
+            val sel = if (t.id == theme.id) " selected" else ""
+            "<option value='${t.id}'$sel>${t.label}</option>"
+        }
+
+        val editModalHtml = if (editTarget != null || showAddForm) {
+            val formSite = editTarget ?: MikhmonSite(
+                id = "site_${System.currentTimeMillis()}",
+                name = "",
+                ip = "192.168.88.1",
+                port = 8728,
+                user = "admin",
+                pass = "",
+                hotspotName = "AES WIFI ZONE",
+                dnsName = "wifi.zone",
+                currency = "FCFA"
+            )
+            val title = if (editTarget != null) "Modifier : ${esc(formSite.name)}" else "Ajouter un routeur MikroTik"
+            """
+            <div class="panel">
+              <div class="panel-head"><span>✎ $title</span><a href="/$encInstance/admin.php?id=sessions" style="color:${theme.muted};text-decoration:none">✕ Fermer</a></div>
+              <form method="post" action="/$encInstance/admin.php?id=sessions" class="form-grid">
+                <input type="hidden" name="action" value="save_session">
+                <input type="hidden" name="id" value="${esc(formSite.id)}">
+                <label>Nom de la session<input name="name" value="${esc(formSite.name)}" placeholder="ex: AES-Technologie" required></label>
+                <label>Nom du hotspot<input name="hotspot" value="${esc(formSite.hotspotName)}" placeholder="ex: AES WIFI ZONE" required></label>
+                <label>IP MikroTik (API)<input name="ip" value="${esc(formSite.ip)}" required></label>
+                <label>Port API<input name="port" type="number" value="${formSite.port}" required></label>
+                <label>Utilisateur API<input name="user" value="${esc(formSite.user)}" required></label>
+                <label>Mot de passe API<input name="pass" type="password" placeholder="${if (editTarget != null) "Laisser vide pour conserver" else "Mot de passe routeur"}"></label>
+                <label>DNS Portail<input name="dns" value="${esc(formSite.dnsName)}"></label>
+                <label>Devise<input name="currency" value="${esc(formSite.currency)}"></label>
+                <button type="submit" class="btn-primary">Enregistrer la session</button>
+              </form>
+            </div>
+            """.trimIndent()
+        } else ""
+
+        val alertHtml = if (!msg.isNullOrBlank()) {
+            val bg = if (isErr) "#c0392b" else "#00a65a"
+            "<div style='background:$bg;color:#fff;padding:10px 14px;border-radius:10px;margin-bottom:12px;font-weight:600'>${esc(msg)}</div>"
+        } else ""
+
+        val html = """
+        <!doctype html>
+        <html lang="$lang">
+        <head>
+          <meta charset="utf-8">
+          <meta name="viewport" content="width=device-width,initial-scale=1">
+          <title>${esc(instanceLabel)} · Paramètres administrateur</title>
+          <style>
+            *{box-sizing:border-box}
+            body{margin:0;font-family:system-ui,-apple-system,sans-serif;background:${theme.bg};color:${theme.text};font-size:14px}
+            .mikh-nav{background:${theme.navBg};color:#fff;padding:10px 14px;display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap}
+            .mikh-nav-left{display:flex;align-items:center;gap:10px;font-weight:700}
+            .mikh-nav-right{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+            .mikh-nav select,.mikh-nav a{background:transparent;color:#fff;border:1px solid rgba(255,255,255,.22);border-radius:6px;padding:5px 8px;font-size:12px;text-decoration:none}
+            .mikh-nav option{color:#111}
+            .wrap{padding:14px;max-width:900px;margin:auto}
+            .panel{background:${theme.surface};border:1px solid ${theme.cardBorder};border-radius:10px;margin-bottom:14px;overflow:hidden}
+            .panel-head{padding:12px 14px;border-bottom:1px solid ${theme.cardBorder};display:flex;justify-content:space-between;align-items:center;font-weight:700}
+            .panel-body{padding:14px}
+            .router-box{display:flex;align-items:center;gap:14px;padding:14px 16px;border-radius:8px;color:#fff;margin-bottom:12px;box-shadow:0 3px 10px rgba(0,0,0,.18)}
+            .rb-icon{font-size:32px;opacity:.92;padding:6px 10px;background:rgba(0,0,0,.14);border-radius:8px}
+            .rb-body{flex:1;min-width:0}
+            .rb-line{font-size:14px;line-height:1.4;word-break:break-word}
+            .rb-sub{font-size:11px;opacity:.88;font-family:monospace;margin-top:2px}
+            .rb-actions{display:flex;flex-wrap:wrap;gap:12px;margin-top:8px;align-items:center}
+            .rb-actions a,.rb-del{color:#fff;text-decoration:none;font-weight:700;font-size:13px;background:rgba(0,0,0,.16);padding:5px 10px;border-radius:6px;border:0;cursor:pointer}
+            .form-grid{padding:14px;display:grid;grid-template-columns:1fr;gap:10px}
+            label{display:flex;flex-direction:column;gap:4px;font-size:12px;color:${theme.muted};font-weight:600}
+            input,select{padding:10px;border-radius:8px;border:1px solid ${theme.cardBorder};background:${theme.bg};color:${theme.text};font-size:14px}
+            .btn-primary{background:${theme.accent};color:#fff;border:0;border-radius:8px;padding:11px;font-weight:700;font-size:14px;cursor:pointer}
+            details summary{cursor:pointer;list-style:none}
+          </style>
+        </head>
+        <body>
+          <div class="mikh-nav">
+            <div class="mikh-nav-left">
+              <span>☰</span>
+              <span>${esc(instanceLabel)}</span>
+            </div>
+            <div class="mikh-nav-right">
+              <form method="get" action="/$encInstance/admin.php" style="margin:0;display:inline">
+                <input type="hidden" name="id" value="sessions">
+                <select name="lang" onchange="this.form.submit()">
+                  <option value="fr"${if (lang == "fr") " selected" else ""}>Langue : FR</option>
+                  <option value="en"${if (lang == "en") " selected" else ""}>Language : EN</option>
+                </select>
+              </form>
+              <form method="get" action="/$encInstance/admin.php" style="margin:0;display:inline">
+                <input type="hidden" name="id" value="sessions">
+                <select name="theme" onchange="this.form.submit()">$themeOptions</select>
+              </form>
+              <a href="/">← 127.0.0.1</a>
+            </div>
+          </div>
+
+          <div class="wrap">
+            $alertHtml
+
+            <details class="panel">
+              <summary class="panel-head">
+                <span>⚙ ${if (lang == "en") "Admin Settings" else "Paramètres administrateur"}</span>
+                <span style="font-size:12px;color:${theme.muted}">↻</span>
+              </summary>
+              <form method="post" action="/$encInstance/admin.php?id=sessions" class="form-grid">
+                <input type="hidden" name="action" value="save_admin">
+                <label>Nom d'utilisateur Mikhmon<input name="admin_user" value="${esc(adminUser)}"></label>
+                <label>Nouveau mot de passe Mikhmon (remplace 1234)<input name="admin_pass" type="password" placeholder="••••"></label>
+                <button type="submit" class="btn-primary">Enregistrer l'accès admin</button>
+              </form>
+            </details>
+
+            $editModalHtml
+
+            <div class="panel">
+              <div class="panel-head">
+                <span>☷ ${if (lang == "en") "Router List" else "Liste des routeurs"} (${sites.size})</span>
+                <a href="/$encInstance/admin.php?id=sessions&add=1" class="btn-primary" style="text-decoration:none;padding:6px 10px;font-size:12px">+ Ajouter</a>
+              </div>
+              <div class="panel-body">
+                $routerCardsHtml
+              </div>
+            </div>
+          </div>
+        </body>
+        </html>
+        """.trimIndent()
+
+        return htmlResponse(html)
     }
 
     private fun resolveSite(req: HttpRequest, sites: List<MikhmonSite>, selectedId: String?): MikhmonSite {
@@ -397,7 +885,7 @@ object LocalMikhmonServer {
         if (firstSeg.isNotBlank() && firstSeg != "mikhmon") {
             sites.firstOrNull {
                 it.id.equals(firstSeg, ignoreCase = true) ||
-                    slugify(it.name).equals(slugify(firstSeg), ignoreCase = true)
+                    slugify(it.name) == slugify(firstSeg)
             }?.let { return it }
         }
         return sites.firstOrNull { it.id == selectedId }
@@ -405,12 +893,15 @@ object LocalMikhmonServer {
             ?: MikhmonSite("default", "MikroTik", "192.168.88.1")
     }
 
-    private suspend fun handleMikhmonRoute(
+    private suspend fun handleMikhmonAppRoute(
         req: HttpRequest,
         site: MikhmonSite,
-        allSites: List<MikhmonSite>
+        allSites: List<MikhmonSite>,
+        theme: MikhmonThemePalette,
+        lang: String
     ): HttpResponse {
         var tab = req.queryParams["tab"] ?: req.bodyParams["tab"] ?: "dashboard"
+        val instanceLabel = req.queryParams["inst"] ?: site.name
         var bannerMessage: String? = req.queryParams["msg"]
         var bannerIsError = req.queryParams["err"] == "1"
 
@@ -472,7 +963,7 @@ object LocalMikhmonServer {
                             bannerMessage = "$pushed / $count ticket(s) créés sur ${site.ip} et prêts à imprimer."
                             bannerIsError = pushed == 0
                         } else {
-                            bannerMessage = "Routeur hors ligne : ${generated.size} ticket(s) générés pour aperçu local uniquement."
+                            bannerMessage = "Routeur hors ligne : ${generated.size} ticket(s) générés pour aperçu local."
                             bannerIsError = true
                         }
                     } else {
@@ -549,34 +1040,24 @@ object LocalMikhmonServer {
                 renderMikhmonPage(
                     site = site,
                     allSites = allSites,
+                    instanceLabel = instanceLabel,
                     tab = tab,
+                    theme = theme,
+                    lang = lang,
                     isConnected = false,
                     bannerMessage = bannerMessage,
                     bannerIsError = bannerIsError,
-                    bodyHtml = buildOfflineBody(site, tab, lastGeneratedBatches[site.id])
+                    bodyHtml = buildOfflineBody(site, instanceLabel, tab, lastGeneratedBatches[site.id])
                 )
             } else {
                 val res = client.getSystemResource()
                 val profiles = client.getHotspotProfileNames().ifEmpty { listOf("default") }
                 val body = when (tab) {
-                    "users" -> {
-                        val users = client.getHotspotUsers()
-                        buildUsersBody(site, users, profiles)
-                    }
+                    "users" -> buildUsersBody(site, client.getHotspotUsers(), profiles)
                     "generate" -> buildGenerateBody(site, profiles)
-                    "active" -> {
-                        val active = client.getActiveUsers()
-                        buildActiveBody(site, active)
-                    }
-                    "dhcp" -> {
-                        val leases = client.getDhcpLeases()
-                        buildDhcpBody(leases)
-                    }
-                    "ppp" -> {
-                        val secrets = client.getPppSecrets()
-                        val pppActive = client.getPppActive()
-                        buildPppBody(site, secrets, pppActive)
-                    }
+                    "active" -> buildActiveBody(site, client.getActiveUsers())
+                    "dhcp" -> buildDhcpBody(client.getDhcpLeases())
+                    "ppp" -> buildPppBody(site, client.getPppSecrets(), client.getPppActive())
                     "print" -> {
                         val cache = lastGeneratedBatches[site.id]
                         val users = cache?.vouchers ?: client.getHotspotUsers().take(36)
@@ -595,7 +1076,10 @@ object LocalMikhmonServer {
                 renderMikhmonPage(
                     site = site,
                     allSites = allSites,
+                    instanceLabel = instanceLabel,
                     tab = tab,
+                    theme = theme,
+                    lang = lang,
                     isConnected = true,
                     bannerMessage = bannerMessage,
                     bannerIsError = bannerIsError,
@@ -611,7 +1095,11 @@ object LocalMikhmonServer {
         return htmlResponse(html)
     }
 
-    private fun renderHubHtml(sites: List<MikhmonSite>, htdocsFolders: List<String>): String {
+    private fun renderHubHtml(
+        sites: List<MikhmonSite>,
+        htdocsFolders: List<String>,
+        theme: MikhmonThemePalette
+    ): String {
         val statusVal = _status.value
         val sitesHtml = sites.joinToString("\n") { site ->
             val encId = urlEnc(site.id)
@@ -625,12 +1113,8 @@ object LocalMikhmonServer {
                 <span style="background:#e6f4ee;color:#0B6E4F;padding:4px 10px;border-radius:999px;font-size:12px;font-weight:700">${esc(site.currency)}</span>
               </div>
               <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:10px">
-                <a class="b" href="/mikhmon?session=$encId&tab=dashboard">Ouvrir Mikhmon</a>
-                <a class="b" style="background:linear-gradient(135deg,#c98900,#F2A900)" href="/mikhmon?session=$encId&tab=generate">Générer Tickets</a>
-              </div>
-              <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:4px">
-                <a class="b" style="background:#1c4d3c" href="/mikhmon?session=$encId&tab=active">Actifs Hotspot</a>
-                <a class="b" style="background:#2d5a7b" href="/afro.php?session=$encId">PPPoE (afro.php)</a>
+                <a class="b" href="/$encId/admin.php?id=sessions">Liste des routeurs</a>
+                <a class="b" style="background:linear-gradient(135deg,#c98900,#F2A900)" href="/mikhmon?session=$encId&view=app&tab=dashboard">Ouvrir Session</a>
               </div>
             </div>
             """.trimIndent()
@@ -638,9 +1122,9 @@ object LocalMikhmonServer {
 
         val foldersHtml = if (htdocsFolders.isNotEmpty()) {
             val links = htdocsFolders.joinToString("") { f ->
-                "<a class='b' style='background:#334e43' href='/${urlEnc(f)}/'>Dossier importé : ${esc(f)}</a>"
+                "<a class='b' style='background:#334e43' href='/${urlEnc(f)}/'>htdocs/${esc(f)}/</a>"
             }
-            "<div class='c'><h3>Archives Web Déployées (htdocs)</h3>$links</div>"
+            "<div class='c'><h3>Dossiers Web (htdocs)</h3>$links</div>"
         } else ""
 
         return """
@@ -649,7 +1133,7 @@ object LocalMikhmonServer {
         <head>
           <meta charset="utf-8">
           <meta name="viewport" content="width=device-width,initial-scale=1">
-          <title>AfroWebServ · Serveur Local ${statusVal.host}:${statusVal.port}</title>
+          <title>AfroWebServ · ${statusVal.baseUrl}</title>
           <link rel="stylesheet" href="/afro.css">
           <style>
             .hero{background:linear-gradient(135deg,#074d37,#0B6E4F,#17a673);color:#fff;padding:18px;border-radius:20px;margin-bottom:14px}
@@ -661,14 +1145,14 @@ object LocalMikhmonServer {
             <div style="display:flex;align-items:center;gap:12px">
               <img src="/logo.png" alt="AfroWebServ" style="width:44px;height:44px;border-radius:12px;background:#fff;padding:4px">
               <div>
-                <h2 style="margin:0;color:#fff;font-size:21px">AfroWebServ · Serveur Local</h2>
-                <div style="opacity:.9;font-size:13px">Moteur Mikhmon HTTP embarqué sur ${esc(statusVal.host)}:${statusVal.port}</div>
+                <h2 style="margin:0;color:#fff;font-size:21px">AfroWebServ · Serveur Web</h2>
+                <div style="opacity:.9;font-size:13px">${esc(statusVal.baseUrl)} · ${if (statusVal.lanUrl != null) "LAN : ${esc(statusVal.lanUrl!!)}" else "Mode Local"}</div>
               </div>
             </div>
-            <div class="pill">● Actif · ${statusVal.requestsServed} requête(s) · ${sites.size} routeur(s)</div>
+            <div class="pill">● Serveur actif · ${statusVal.requestsServed} requête(s)</div>
           </div>
 
-          <h3>Sessions Mikhmon Configurées</h3>
+          <h3>Instances Mikhmon</h3>
           $sitesHtml
           $foldersHtml
         </body>
@@ -679,7 +1163,10 @@ object LocalMikhmonServer {
     private fun renderMikhmonPage(
         site: MikhmonSite,
         allSites: List<MikhmonSite>,
+        instanceLabel: String,
         tab: String,
+        theme: MikhmonThemePalette,
+        lang: String,
         isConnected: Boolean,
         bannerMessage: String?,
         bannerIsError: Boolean,
@@ -688,12 +1175,13 @@ object LocalMikhmonServer {
         latencyMs: Long = 0L
     ): String {
         val encId = urlEnc(site.id)
+        val encInst = urlEnc(instanceLabel)
         val siteOptions = allSites.joinToString("") { s ->
             val sel = if (s.id == site.id) " selected" else ""
             "<option value='${esc(s.id)}'$sel>${esc(s.name)} (${esc(s.ip)})</option>"
         }
         val tabs = listOf(
-            "dashboard" to "Tableau",
+            "dashboard" to "Dashboard",
             "users" to "Tickets",
             "generate" to "Générer",
             "active" to "Actifs",
@@ -702,8 +1190,8 @@ object LocalMikhmonServer {
             "print" to "Imprimer"
         )
         val navHtml = tabs.joinToString("") { (key, label) ->
-            val activeCls = if (tab == key) "background:#0B6E4F;color:#fff;border-color:#0B6E4F" else "background:#fff;color:#16352a;border-color:#cfded6"
-            "<a href='/mikhmon?session=$encId&tab=$key' style='text-decoration:none;padding:8px 12px;border-radius:12px;border:1px solid;font-weight:600;font-size:13px;white-space:nowrap;$activeCls'>$label</a>"
+            val activeCls = if (tab == key) "background:${theme.accent};color:#fff;border-color:${theme.accent}" else "background:${theme.surface};color:${theme.text};border-color:${theme.cardBorder}"
+            "<a href='/mikhmon?session=$encId&view=app&tab=$key&inst=$encInst' style='text-decoration:none;padding:8px 12px;border-radius:10px;border:1px solid;font-weight:600;font-size:13px;white-space:nowrap;$activeCls'>$label</a>"
         }
 
         val bannerHtml = if (!bannerMessage.isNullOrBlank()) {
@@ -713,30 +1201,34 @@ object LocalMikhmonServer {
         } else ""
 
         val statusBadge = if (isConnected) {
-            "<span style='background:#d9f7e8;color:#085c40;padding:4px 10px;border-radius:999px;font-size:12px;font-weight:700'>● En ligne · ${latencyMs} ms</span>"
+            "<span style='background:#00a65a;color:#fff;padding:4px 10px;border-radius:999px;font-size:11px;font-weight:700'>● En ligne · ${latencyMs} ms</span>"
         } else {
-            "<span style='background:#fdecea;color:#b71c1c;padding:4px 10px;border-radius:999px;font-size:12px;font-weight:700'>● Hors ligne · ${esc(site.ip)}:${site.port}</span>"
+            "<span style='background:#dd4b39;color:#fff;padding:4px 10px;border-radius:999px;font-size:11px;font-weight:700'>● Hors ligne · ${esc(site.ip)}:${site.port}</span>"
         }
 
         return """
         <!doctype html>
-        <html lang="fr">
+        <html lang="$lang">
         <head>
           <meta charset="utf-8">
           <meta name="viewport" content="width=device-width,initial-scale=1">
           <title>Mikhmon · ${esc(site.name)}</title>
           <link rel="stylesheet" href="/afro.css">
           <style>
-            .topbar{display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:10px}
+            body{background:${theme.bg};color:${theme.text};padding:0}
+            .mikh-bar{background:${theme.navBg};color:#fff;padding:10px 14px;display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap}
+            .mikh-bar a{color:#fff;text-decoration:none;font-size:12px;font-weight:700;background:rgba(255,255,255,.14);padding:5px 9px;border-radius:6px}
+            .content-wrap{padding:12px;max-width:960px;margin:auto}
+            .c,.r,.statbox{background:${theme.surface};border-color:${theme.cardBorder};color:${theme.text}}
             .navstrip{display:flex;gap:6px;overflow-x:auto;padding-bottom:6px;margin-bottom:8px}
             table{width:100%;border-collapse:collapse;font-size:13px}
-            th,td{padding:8px 6px;border-bottom:1px solid #e6efea;text-align:left;word-break:break-word}
-            th{color:#6b8077;font-size:11px;text-transform:uppercase}
+            th,td{padding:8px 6px;border-bottom:1px solid ${theme.cardBorder};text-align:left;word-break:break-word}
+            th{color:${theme.muted};font-size:11px;text-transform:uppercase}
             .statgrid{display:grid;grid-template-columns:repeat(2,1fr);gap:8px;margin:10px 0}
-            .statbox{background:#fff;border:1px solid #dfe9e4;border-radius:14px;padding:12px}
-            .statbox b{display:block;font-size:22px;color:#0B6E4F}
+            .statbox{border:1px solid ${theme.cardBorder};border-radius:14px;padding:12px}
+            .statbox b{display:block;font-size:22px;color:${theme.accent}}
             .voucher-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(175px,1fr));gap:10px}
-            .voucher{border:1.5px dashed #0B6E4F;border-radius:12px;padding:10px;background:#fff;page-break-inside:avoid}
+            .voucher{border:1.5px dashed #0B6E4F;border-radius:12px;padding:10px;background:#fff;color:#143025;page-break-inside:avoid}
             .voucher .vh{display:flex;justify-content:space-between;font-size:11px;font-weight:700;color:#0B6E4F;border-bottom:1px solid #e6efea;padding-bottom:4px;margin-bottom:6px}
             .voucher .code{font-family:monospace;font-size:18px;font-weight:800;letter-spacing:1px;text-align:center;padding:6px;background:#f4f8f6;border-radius:8px}
             .btn-sm{padding:6px 10px;font-size:12px;border-radius:10px;width:auto;display:inline-block;margin:0}
@@ -745,24 +1237,29 @@ object LocalMikhmonServer {
         </head>
         <body>
           <div class="no-print">
-            <div class="topbar">
-              <div>
-                <a href="/" style="font-size:12px;text-decoration:none;font-weight:700">← Accueil 127.0.0.1</a>
-                <h2 style="margin:2px 0;font-size:20px">${esc(identity)} <small style="display:inline">(${esc(site.hotspotName)})</small></h2>
+            <div class="mikh-bar">
+              <div style="display:flex;align-items:center;gap:8px">
+                <a href="/$encInst/admin.php?id=sessions">← Liste des routeurs</a>
+                <strong style="font-size:15px">${esc(identity)}</strong>
               </div>
               $statusBadge
             </div>
-
-            <form method="get" action="/mikhmon" style="margin-bottom:8px">
-              <input type="hidden" name="tab" value="${esc(tab)}">
-              <select name="session" onchange="this.form.submit()">$siteOptions</select>
-            </form>
-
-            <div class="navstrip">$navHtml</div>
           </div>
 
-          $bannerHtml
-          $bodyHtml
+          <div class="content-wrap">
+            <div class="no-print">
+              <form method="get" action="/mikhmon" style="margin-bottom:8px">
+                <input type="hidden" name="view" value="app">
+                <input type="hidden" name="tab" value="${esc(tab)}">
+                <input type="hidden" name="inst" value="${esc(instanceLabel)}">
+                <select name="session" onchange="this.form.submit()">$siteOptions</select>
+              </form>
+              <div class="navstrip">$navHtml</div>
+            </div>
+
+            $bannerHtml
+            $bodyHtml
+          </div>
         </body>
         </html>
         """.trimIndent()
@@ -783,7 +1280,7 @@ object LocalMikhmonServer {
         val hsText = servers.firstOrNull()?.let { "${it.name} (${it.interfaceName})" } ?: "Aucun serveur Hotspot"
         return """
         <div class="statgrid">
-          <div class="statbox"><small>Actifs Hotspot</small><b>$activeCount</b></div>
+          <div class="statbox"><small>Hotspot Actifs</small><b>$activeCount</b></div>
           <div class="statbox"><small>Tickets / Users</small><b>$usersCount</b></div>
           <div class="statbox"><small>Baux DHCP</small><b>$leasesCount</b></div>
           <div class="statbox"><small>PPPoE Actifs</small><b>$pppActiveCount</b></div>
@@ -797,7 +1294,7 @@ object LocalMikhmonServer {
 
         <div class="c">
           <h3 style="margin-top:0">Création Rapide d'un Ticket</h3>
-          <form method="post" action="/mikhmon?session=$encId&tab=users">
+          <form method="post" action="/mikhmon?session=$encId&view=app&tab=users">
             <input type="hidden" name="action" value="add_user">
             <input name="name" placeholder="Code / Utilisateur (ex: wf4821)" required>
             <input name="password" placeholder="Mot de passe (vide = identique au code)">
@@ -822,7 +1319,7 @@ object LocalMikhmonServer {
                   <td>${esc(u.profile)}</td>
                   <td>${esc(u.uptimeLimit)}</td>
                   <td>
-                    <form method="post" action="/mikhmon?session=$encId&tab=users" style="margin:0">
+                    <form method="post" action="/mikhmon?session=$encId&view=app&tab=users" style="margin:0">
                       <input type="hidden" name="action" value="delete_user">
                       <input type="hidden" name="id" value="${esc(u.id)}">
                       <button type="submit" class="btn-sm" style="background:#c0392b">Suppr.</button>
@@ -836,7 +1333,7 @@ object LocalMikhmonServer {
         <div class="c">
           <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap">
             <h3 style="margin:0">Tickets Hotspot (${users.size})</h3>
-            <a class="b btn-sm" href="/mikhmon?session=$encId&tab=print">Imprimer la planche</a>
+            <a class="b btn-sm" href="/mikhmon?session=$encId&view=app&tab=print">Imprimer la planche</a>
           </div>
           <div style="overflow-x:auto;margin-top:8px">
             <table>
@@ -847,7 +1344,7 @@ object LocalMikhmonServer {
         </div>
         <div class="c">
           <h3 style="margin-top:0">Nouveau Ticket</h3>
-          <form method="post" action="/mikhmon?session=$encId&tab=users">
+          <form method="post" action="/mikhmon?session=$encId&view=app&tab=users">
             <input type="hidden" name="action" value="add_user">
             <input name="name" placeholder="Code / Login" required>
             <input name="password" placeholder="Mot de passe (optionnel)">
@@ -865,7 +1362,7 @@ object LocalMikhmonServer {
         return """
         <div class="c">
           <h3 style="margin-top:0">Générateur de Lot de Tickets Mikhmon</h3>
-          <form method="post" action="/mikhmon?session=$encId&tab=print">
+          <form method="post" action="/mikhmon?session=$encId&view=app&tab=print">
             <input type="hidden" name="action" value="generate_batch">
             <label>Quantité de tickets (1 - 100)</label>
             <input type="number" name="count" value="12" min="1" max="100" required>
@@ -899,7 +1396,7 @@ object LocalMikhmonServer {
                   <td>${esc(a.address)}<br><small>${esc(a.uptime)}</small></td>
                   <td>↓${esc(a.bytesIn)}<br>↑${esc(a.bytesOut)}</td>
                   <td>
-                    <form method="post" action="/mikhmon?session=$encId&tab=active" style="margin:0">
+                    <form method="post" action="/mikhmon?session=$encId&view=app&tab=active" style="margin:0">
                       <input type="hidden" name="action" value="kick_active">
                       <input type="hidden" name="id" value="${esc(a.id)}">
                       <button type="submit" class="btn-sm" style="background:#c0392b">Couper</button>
@@ -959,7 +1456,7 @@ object LocalMikhmonServer {
                   <td>${esc(a.address)}<br><small>${esc(a.callerId)}</small></td>
                   <td>${esc(a.uptime)}</td>
                   <td>
-                    <form method="post" action="/mikhmon?session=$encId&tab=ppp" style="margin:0">
+                    <form method="post" action="/mikhmon?session=$encId&view=app&tab=ppp" style="margin:0">
                       <input type="hidden" name="action" value="ppp_kick">
                       <input type="hidden" name="id" value="${esc(a.id)}">
                       <button type="submit" class="btn-sm" style="background:#c0392b">Couper</button>
@@ -971,7 +1468,7 @@ object LocalMikhmonServer {
         }
 
         val secretRows = if (secrets.isEmpty()) {
-            "<tr><td colspan='4'>Aucun compte PPP configuré.</td></tr>"
+            "<tr><td colspan='3'>Aucun compte PPP configuré.</td></tr>"
         } else {
             secrets.joinToString("") { s ->
                 val nextDisable = if (s.disabled) "0" else "1"
@@ -982,7 +1479,7 @@ object LocalMikhmonServer {
                   <td><b>${esc(s.name)}</b><br><small>${esc(s.service)} · ${esc(s.profile)}</small></td>
                   <td>${if (s.disabled) "Suspendu" else "Actif"}</td>
                   <td>
-                    <form method="post" action="/mikhmon?session=$encId&tab=ppp" style="margin:0">
+                    <form method="post" action="/mikhmon?session=$encId&view=app&tab=ppp" style="margin:0">
                       <input type="hidden" name="action" value="ppp_toggle">
                       <input type="hidden" name="id" value="${esc(s.id)}">
                       <input type="hidden" name="disable" value="$nextDisable">
@@ -1040,7 +1537,7 @@ object LocalMikhmonServer {
           <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap">
             <div><h3 style="margin:0">Planche d'Impression Tickets</h3><small>$subtitle</small></div>
             <div style="display:flex;gap:8px">
-              <a class="b btn-sm" style="background:#556b62" href="/mikhmon?session=$encId&tab=generate">Nouveau lot</a>
+              <a class="b btn-sm" style="background:#556b62" href="/mikhmon?session=$encId&view=app&tab=generate">Nouveau lot</a>
               <button type="button" class="btn-sm" onclick="window.print()">Imprimer PDF / Thermique</button>
             </div>
           </div>
@@ -1049,8 +1546,14 @@ object LocalMikhmonServer {
         """.trimIndent()
     }
 
-    private fun buildOfflineBody(site: MikhmonSite, tab: String, cache: GeneratedBatchCache?): String {
+    private fun buildOfflineBody(
+        site: MikhmonSite,
+        instanceLabel: String,
+        tab: String,
+        cache: GeneratedBatchCache?
+    ): String {
         val encId = urlEnc(site.id)
+        val encInst = urlEnc(instanceLabel)
         if (tab == "print" && cache != null) {
             return buildPrintBody(site, cache.vouchers, cache.priceLabel, fromBatch = true)
         }
@@ -1059,16 +1562,45 @@ object LocalMikhmonServer {
         }
         return """
         <div class="r">
-          <h3 style="margin-top:0">Routeur MikroTik non joignable</h3>
-          <p>Le serveur web local <b>127.0.0.1</b> est actif, mais la connexion API RouterOS vers <code>${esc(site.ip)}:${site.port}</code> (utilisateur <code>${esc(site.user)}</code>) a échoué.</p>
+          <h3 style="margin-top:0">Session « ${esc(site.name)} » · Routeur non joignable</h3>
+          <p>La connexion API RouterOS vers <code>${esc(site.ip)}:${site.port}</code> (utilisateur <code>${esc(site.user)}</code>) a échoué.</p>
           <ul style="padding-left:18px;margin:8px 0">
-            <li>Vérifiez que le téléphone est connecté au Wi-Fi du routeur MikroTik.</li>
-            <li>Dans Winbox/WebFig, activez <b>IP → Services → api (port ${site.port})</b>.</li>
-            <li>Vérifiez les identifiants du site dans l'écran d'accueil AfroWebServ.</li>
+            <li>Vérifiez la connexion Wi-Fi au routeur MikroTik.</li>
+            <li>Activez <b>IP → Services → api (port ${site.port})</b> sur RouterOS.</li>
+            <li>Ou modifiez l'adresse IP et les identifiants depuis la Liste des routeurs.</li>
           </ul>
-          <a class="b" href="/mikhmon?session=$encId&tab=${urlEnc(tab)}">Réessayer la connexion</a>
-          <a class="b" style="background:#c98900" href="/mikhmon?session=$encId&tab=generate">Générer des tickets hors ligne (aperçu)</a>
+          <a class="b" href="/mikhmon?session=$encId&view=app&tab=${urlEnc(tab)}&inst=$encInst">Réessayer la connexion</a>
+          <a class="b" style="background:#3c8dbc" href="/$encInst/admin.php?id=sessions&edit=$encId">Modifier les paramètres de cette session</a>
+          <a class="b" style="background:#c98900" href="/mikhmon?session=$encId&view=app&tab=generate&inst=$encInst">Générer des tickets hors ligne</a>
         </div>
+        """.trimIndent()
+    }
+
+    private fun renderDirectoryListingHtml(relDir: String, dir: File, theme: MikhmonThemePalette): String {
+        val items = dir.listFiles()?.sortedBy { it.name.lowercase(Locale.ROOT) }?.joinToString("") { f ->
+            val icon = if (f.isDirectory) "📁" else "📄"
+            val href = "/${urlEnc(relDir)}/${urlEnc(f.name)}${if (f.isDirectory) "/" else ""}"
+            "<li><a href='$href'>$icon ${esc(f.name)}</a> <small>(${if (f.isDirectory) "dossier" else "${f.length()} o"})</small></li>"
+        } ?: "<li>Dossier vide</li>"
+        return """
+        <!doctype html><html lang="fr"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+        <title>Index of /${esc(relDir)}</title>
+        <style>body{font-family:system-ui,sans-serif;background:${theme.bg};color:${theme.text};padding:16px}a{color:${theme.accent};text-decoration:none}li{padding:6px 0;border-bottom:1px solid ${theme.cardBorder}}</style>
+        </head><body><h2>Index de /${esc(relDir)}</h2><p><a href="/">← Retour accueil serveur</a></p><ul>$items</ul></body></html>
+        """.trimIndent()
+    }
+
+    private fun renderPhpNoticeHtml(path: String, instanceLabel: String, theme: MikhmonThemePalette): String {
+        val encInst = urlEnc(instanceLabel)
+        return """
+        <!doctype html><html lang="fr"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+        <title>Script PHP · ${esc(path)}</title>
+        <style>body{font-family:system-ui,sans-serif;background:${theme.bg};color:${theme.text};padding:16px}.card{background:${theme.surface};border:1px solid ${theme.cardBorder};border-radius:14px;padding:16px;max-width:600px;margin:auto}a.btn{display:block;text-align:center;background:#0B6E4F;color:#fff;padding:12px;border-radius:10px;text-decoration:none;font-weight:700;margin-top:10px}</style>
+        </head><body><div class="card"><h2>Script PHP personnalisé</h2>
+        <p>Le fichier <code>${esc(path)}</code> est présent dans <code>htdocs</code>, mais aucun binaire natif <code>libphp.so</code> n'est embarqué dans cet APK pour exécuter des scripts PHP arbitraires.</p>
+        <p>Les interfaces Mikhmon intégrées (sessions, hotspot, tickets, PPPoE, DHCP) fonctionnent néanmoins nativement via le serveur embarqué :</p>
+        <a class="btn" href="/$encInst/admin.php?id=sessions">Ouvrir Mikhmon (${esc(instanceLabel)})</a>
+        <a class="btn" style="background:#3c8dbc" href="/">Accueil serveur 127.0.0.1</a></div></body></html>
         """.trimIndent()
     }
 

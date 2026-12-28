@@ -27,22 +27,29 @@ class MikhmonRepository(context: Context) {
     companion object {
         val DEFAULT_SITES = listOf(
             MikhmonSite(
-                id = "mikhmon_v7135",
-                name = "Mikhmon v7135",
-                ip = "192.168.88.1",
-                pass = "1234",
-                isDefaultPassword = true
-            ),
-            MikhmonSite(
-                id = "mikhmon_aio",
+                id = "MIKHMON-AIO",
                 name = "MIKHMON-AIO",
                 ip = "192.168.88.1",
                 pass = "1234",
                 isDefaultPassword = true
             ),
             MikhmonSite(
-                id = "mikhmon_v3",
-                name = "Mikhmon v3",
+                id = "mikhmon-v3",
+                name = "mikhmon-v3",
+                ip = "192.168.88.1",
+                pass = "1234",
+                isDefaultPassword = true
+            ),
+            MikhmonSite(
+                id = "mikhmon-v7112",
+                name = "mikhmon-v7112",
+                ip = "192.168.88.1",
+                pass = "1234",
+                isDefaultPassword = true
+            ),
+            MikhmonSite(
+                id = "mikhmon_v7135",
+                name = "Mikhmon v7135",
                 ip = "192.168.88.1",
                 pass = "1234",
                 isDefaultPassword = true

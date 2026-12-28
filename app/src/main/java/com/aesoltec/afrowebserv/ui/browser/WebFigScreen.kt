@@ -23,15 +23,19 @@ import android.widget.Toast
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -40,6 +44,8 @@ import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.ArrowForward
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.DesktopWindows
+import androidx.compose.material.icons.filled.Home
+import androidx.compose.material.icons.filled.Language
 import androidx.compose.material.icons.filled.Print
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material3.AlertDialog
@@ -49,8 +55,10 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -68,10 +76,12 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
 import com.aesoltec.afrowebserv.data.server.LocalMikhmonServer
+import com.aesoltec.afrowebserv.ui.theme.AfroBackground
 import com.aesoltec.afrowebserv.ui.theme.AfroGoldSecondary
 import com.aesoltec.afrowebserv.ui.theme.AfroGreenDark
 import com.aesoltec.afrowebserv.ui.theme.AfroGreenLight
@@ -123,108 +133,192 @@ fun WebFigScreen(
         }
     }
 
+    val isLocalMikhmon = remember(initialUrl, urlText) {
+        val u = urlText.ifBlank { initialUrl }
+        u.contains("127.0.0.1") || u.contains("localhost", ignoreCase = true)
+    }
+    var showUrlBar by remember(initialUrl) { mutableStateOf(!isLocalMikhmon) }
+
     Column(
         modifier = modifier
             .fillMaxSize()
             .background(Color.White)
             .testTag("webfig_screen")
     ) {
-        // Top Toolbar with readable white URL field
-        Box(
-            modifier = Modifier
-                .fillMaxWidth()
-                .background(AfroGreenPrimary)
-                .statusBarsPadding()
-                .padding(horizontal = 8.dp, vertical = 8.dp)
-        ) {
+        if (isLocalMikhmon && !showUrlBar) {
+            // Sleek Image-1 Top Action Bar: Accueil | Actualiser | Imprimer
+            Surface(
+                color = AfroBackground,
+                shadowElevation = 2.dp,
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .statusBarsPadding()
+                        .padding(horizontal = 10.dp, vertical = 8.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    OutlinedButton(
+                        onClick = onClose,
+                        shape = RoundedCornerShape(16.dp),
+                        colors = ButtonDefaults.outlinedButtonColors(
+                            containerColor = Color.White,
+                            contentColor = AfroGreenPrimary
+                        ),
+                        border = BorderStroke(1.dp, Color(0xFFE0E8E3)),
+                        contentPadding = PaddingValues(horizontal = 10.dp),
+                        modifier = Modifier.weight(1f).height(48.dp).testTag("btn_webfig_close")
+                    ) {
+                        Icon(Icons.Default.Home, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text("Accueil", fontWeight = FontWeight.SemiBold, maxLines = 1)
+                    }
+                    OutlinedButton(
+                        onClick = { webViewInstance?.reload() },
+                        shape = RoundedCornerShape(16.dp),
+                        colors = ButtonDefaults.outlinedButtonColors(
+                            containerColor = Color.White,
+                            contentColor = AfroGreenPrimary
+                        ),
+                        border = BorderStroke(1.dp, Color(0xFFE0E8E3)),
+                        contentPadding = PaddingValues(horizontal = 10.dp),
+                        modifier = Modifier.weight(1f).height(48.dp)
+                    ) {
+                        Icon(Icons.Default.Refresh, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text("Actualiser", fontWeight = FontWeight.SemiBold, maxLines = 1)
+                    }
+                    OutlinedButton(
+                        onClick = {
+                            val printManager = context.getSystemService(Context.PRINT_SERVICE) as? PrintManager
+                            webViewInstance?.let { web ->
+                                val adapter = web.createPrintDocumentAdapter("Mikhmon_Tickets")
+                                printManager?.print("Mikhmon_Tickets", adapter, null)
+                            }
+                        },
+                        shape = RoundedCornerShape(16.dp),
+                        colors = ButtonDefaults.outlinedButtonColors(
+                            containerColor = Color.White,
+                            contentColor = AfroGreenPrimary
+                        ),
+                        border = BorderStroke(1.dp, Color(0xFFE0E8E3)),
+                        contentPadding = PaddingValues(horizontal = 10.dp),
+                        modifier = Modifier.weight(1f).height(48.dp)
+                    ) {
+                        Icon(Icons.Default.Print, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text("Imprimer", fontWeight = FontWeight.SemiBold, maxLines = 1)
+                    }
+                    IconButton(onClick = { showUrlBar = true }) {
+                        Icon(Icons.Default.Language, contentDescription = "Afficher URL", tint = AfroGreenPrimary)
+                    }
+                }
+            }
+        } else {
+            // Top Toolbar with readable white URL field
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .background(AfroGreenPrimary)
+                    .statusBarsPadding()
+                    .padding(horizontal = 8.dp, vertical = 8.dp)
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    IconButton(onClick = onClose, modifier = Modifier.testTag("btn_webfig_close")) {
+                        Icon(Icons.Default.Close, contentDescription = "Fermer", tint = Color.White)
+                    }
+
+                    OutlinedTextField(
+                        value = urlText,
+                        onValueChange = { urlText = it },
+                        singleLine = true,
+                        shape = RoundedCornerShape(24.dp),
+                        textStyle = TextStyle(
+                            fontFamily = JetBrainsMonoFontFamily,
+                            fontSize = 13.sp,
+                            color = AfroTextInk
+                        ),
+                        placeholder = { Text("http://192.168.88.1", fontSize = 13.sp, color = AfroTextMuted) },
+                        colors = OutlinedTextFieldDefaults.colors(
+                            focusedContainerColor = Color.White,
+                            unfocusedContainerColor = Color.White,
+                            focusedTextColor = AfroTextInk,
+                            unfocusedTextColor = AfroTextInk,
+                            focusedBorderColor = AfroGoldSecondary,
+                            unfocusedBorderColor = Color.Transparent,
+                            cursorColor = AfroGreenPrimary
+                        ),
+                        modifier = Modifier.weight(1f).testTag("input_webfig_url")
+                    )
+
+                    Spacer(modifier = Modifier.width(6.dp))
+
+                    Button(
+                        onClick = {
+                            scope.launch {
+                                val target = resolveBestWebUrl(context, urlText)
+                                urlText = target
+                                webViewInstance?.loadUrl(target)
+                            }
+                        },
+                        colors = ButtonDefaults.buttonColors(containerColor = AfroGreenDark),
+                        shape = RoundedCornerShape(20.dp),
+                        modifier = Modifier.height(48.dp).testTag("btn_webfig_go")
+                    ) {
+                        Text("Aller", color = Color.White)
+                    }
+                }
+            }
+
+            // Secondary navigation row
             Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .background(AfroGreenDark)
+                    .padding(horizontal = 6.dp, vertical = 2.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                IconButton(onClick = onClose, modifier = Modifier.testTag("btn_webfig_close")) {
-                    Icon(Icons.Default.Close, contentDescription = "Fermer", tint = Color.White)
+                IconButton(onClick = { if (webViewInstance?.canGoBack() == true) webViewInstance?.goBack() }) {
+                    Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Précédent", tint = Color.White)
                 }
-
-                OutlinedTextField(
-                    value = urlText,
-                    onValueChange = { urlText = it },
-                    singleLine = true,
-                    shape = RoundedCornerShape(24.dp),
-                    textStyle = TextStyle(
-                        fontFamily = JetBrainsMonoFontFamily,
-                        fontSize = 13.sp,
-                        color = AfroTextInk
-                    ),
-                    placeholder = { Text("http://192.168.88.1", fontSize = 13.sp, color = AfroTextMuted) },
-                    colors = OutlinedTextFieldDefaults.colors(
-                        focusedContainerColor = Color.White,
-                        unfocusedContainerColor = Color.White,
-                        focusedTextColor = AfroTextInk,
-                        unfocusedTextColor = AfroTextInk,
-                        focusedBorderColor = AfroGoldSecondary,
-                        unfocusedBorderColor = Color.Transparent,
-                        cursorColor = AfroGreenPrimary
-                    ),
-                    modifier = Modifier.weight(1f).testTag("input_webfig_url")
-                )
-
-                Spacer(modifier = Modifier.width(6.dp))
-
-                Button(
-                    onClick = {
-                        scope.launch {
-                            val target = resolveBestWebUrl(context, urlText)
-                            urlText = target
-                            webViewInstance?.loadUrl(target)
-                        }
-                    },
-                    colors = ButtonDefaults.buttonColors(containerColor = AfroGreenDark),
-                    shape = RoundedCornerShape(20.dp),
-                    modifier = Modifier.height(48.dp).testTag("btn_webfig_go")
-                ) {
-                    Text("Aller", color = Color.White)
+                IconButton(onClick = { if (webViewInstance?.canGoForward() == true) webViewInstance?.goForward() }) {
+                    Icon(Icons.AutoMirrored.Filled.ArrowForward, contentDescription = "Suivant", tint = Color.White)
                 }
-            }
-        }
-
-        // Secondary navigation row
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .background(AfroGreenDark)
-                .padding(horizontal = 6.dp, vertical = 2.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            IconButton(onClick = { if (webViewInstance?.canGoBack() == true) webViewInstance?.goBack() }) {
-                Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Précédent", tint = Color.White)
-            }
-            IconButton(onClick = { if (webViewInstance?.canGoForward() == true) webViewInstance?.goForward() }) {
-                Icon(Icons.AutoMirrored.Filled.ArrowForward, contentDescription = "Suivant", tint = Color.White)
-            }
-            IconButton(onClick = { webViewInstance?.reload() }) {
-                Icon(Icons.Default.Refresh, contentDescription = "Actualiser", tint = Color.White)
-            }
-            IconButton(onClick = {
-                isDesktopMode = !isDesktopMode
-                webViewInstance?.settings?.userAgentString = if (isDesktopMode) {
-                    "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126 Safari/537.36"
-                } else null
-                webViewInstance?.reload()
-            }) {
-                Icon(
-                    Icons.Default.DesktopWindows,
-                    contentDescription = "Mode Bureau",
-                    tint = if (isDesktopMode) AfroGoldSecondary else Color.White
-                )
-            }
-            Spacer(modifier = Modifier.weight(1f))
-            IconButton(onClick = {
-                val printManager = context.getSystemService(Context.PRINT_SERVICE) as? PrintManager
-                webViewInstance?.let { web ->
-                    val adapter = web.createPrintDocumentAdapter("AfroWebServ_Page")
-                    printManager?.print("AfroWebServ_Page", adapter, null)
+                IconButton(onClick = { webViewInstance?.reload() }) {
+                    Icon(Icons.Default.Refresh, contentDescription = "Actualiser", tint = Color.White)
                 }
-            }) {
-                Icon(Icons.Default.Print, contentDescription = "Imprimer", tint = Color.White)
+                IconButton(onClick = {
+                    isDesktopMode = !isDesktopMode
+                    webViewInstance?.settings?.userAgentString = if (isDesktopMode) {
+                        "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126 Safari/537.36"
+                    } else null
+                    webViewInstance?.reload()
+                }) {
+                    Icon(
+                        Icons.Default.DesktopWindows,
+                        contentDescription = "Mode Bureau",
+                        tint = if (isDesktopMode) AfroGoldSecondary else Color.White
+                    )
+                }
+                Spacer(modifier = Modifier.weight(1f))
+                if (isLocalMikhmon) {
+                    TextButton(onClick = { showUrlBar = false }) {
+                        Text("Barre simple", color = Color.White, fontSize = 12.sp)
+                    }
+                }
+                IconButton(onClick = {
+                    val printManager = context.getSystemService(Context.PRINT_SERVICE) as? PrintManager
+                    webViewInstance?.let { web ->
+                        val adapter = web.createPrintDocumentAdapter("AfroWebServ_Page")
+                        printManager?.print("AfroWebServ_Page", adapter, null)
+                    }
+                }) {
+                    Icon(Icons.Default.Print, contentDescription = "Imprimer", tint = Color.White)
+                }
             }
         }
 

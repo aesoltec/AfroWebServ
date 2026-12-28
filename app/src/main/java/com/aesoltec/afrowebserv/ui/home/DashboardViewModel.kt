@@ -15,6 +15,7 @@ import com.aesoltec.afrowebserv.data.routeros.HotspotUser
 import com.aesoltec.afrowebserv.data.routeros.RouterOsApiClient
 import com.aesoltec.afrowebserv.data.routeros.RouterTelemetry
 import com.aesoltec.afrowebserv.data.server.LocalMikhmonServer
+import com.aesoltec.afrowebserv.data.server.LocalServerService
 import com.aesoltec.afrowebserv.data.server.LocalServerStatus
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -51,19 +52,31 @@ class DashboardViewModel(application: Application) : AndroidViewModel(applicatio
 
     init {
         LocalMikhmonServer.start(application)
+        try {
+            LocalServerService.startService(application)
+        } catch (_: Exception) { }
         loadSitesAndRefresh()
     }
 
     fun toggleLocalServer(enable: Boolean) {
+        val app = getApplication<Application>()
         if (enable) {
-            LocalMikhmonServer.start(getApplication())
+            LocalMikhmonServer.start(app)
+            try {
+                LocalServerService.startService(app)
+            } catch (_: Exception) { }
         } else {
+            LocalServerService.stopService(app)
             LocalMikhmonServer.stop()
         }
     }
 
     fun restartLocalServer() {
-        LocalMikhmonServer.restart(getApplication())
+        val app = getApplication<Application>()
+        LocalMikhmonServer.restart(app)
+        try {
+            LocalServerService.startService(app)
+        } catch (_: Exception) { }
     }
 
     fun loadSitesAndRefresh() {
