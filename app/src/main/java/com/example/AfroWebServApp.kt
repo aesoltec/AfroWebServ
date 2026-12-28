@@ -6,6 +6,7 @@ import com.example.data.AppRepository
 import com.example.data.PreferencesStore
 import com.example.portal.HotspotPortalGenerator
 import com.example.server.HttpWebServer
+import com.example.server.PhpRuntimeManager
 import java.io.File
 
 class AfroWebServApp : Application() {
@@ -15,7 +16,13 @@ class AfroWebServApp : Application() {
     lateinit var webServer: HttpWebServer
         private set
 
+    lateinit var phpRuntime: PhpRuntimeManager
+        private set
+
     lateinit var webSitesRoot: File
+        private set
+
+    lateinit var legacyMikhmonRoot: File
         private set
 
     override fun onCreate() {
@@ -25,7 +32,12 @@ class AfroWebServApp : Application() {
         repository = AppRepository(db.routerDao(), db.antennaDao(), prefs)
 
         webSitesRoot = File(filesDir, "www").apply { mkdirs() }
-        webServer = HttpWebServer(webSitesRoot)
+        legacyMikhmonRoot = File(filesDir, "htdocs")
+        webServer = HttpWebServer(
+            sitesRoot = webSitesRoot,
+            extraRoots = mapOf("htdocs" to legacyMikhmonRoot),
+        )
+        phpRuntime = PhpRuntimeManager(this)
 
         // Déploie le vrai portail captif /afroClaude/assets/portail-hotspot au premier lancement
         // sans écraser les modifications existantes de l'utilisateur.

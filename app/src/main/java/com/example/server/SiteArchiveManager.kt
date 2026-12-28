@@ -20,6 +20,11 @@ data class SiteInstanceStatus(
     val fileCount: Int,
     val totalSizeBytes: Long,
     val topFiles: List<String>,
+    val rootLabel: String = "www",
+    val absolutePath: String = "",
+    val hasConfigPhp: Boolean = false,
+    val hasVoucherPrint: Boolean = false,
+    val mikhmonSessions: List<String> = emptyList(),
 )
 
 data class ZipImportResult(
@@ -28,7 +33,8 @@ data class ZipImportResult(
 )
 
 /**
- * Gestion réelle et non destructive des instances Mikhmon et sites locaux sous filesDir/www.
+ * Gestion réelle et non destructive des instances Mikhmon et sites locaux sous filesDir/www
+ * et filesDir/htdocs (emplacement historique /afroClaude).
  * - Aucune donnée fictive ni instance de démonstration inventée.
  * - Protection Zip-Slip stricte et limite de taille lors des imports ZIP.
  * - Préservation intégrale des sous-dossiers et fichiers binaires.
@@ -37,36 +43,73 @@ object SiteArchiveManager {
     private const val MAX_UNZIP_BYTES = 300_000_000L
     private const val DEFAULT_MIKHMON_MARKER = "mikhmon>|>aWNlbA=="
     private val SAFE_NAME_REGEX = Regex("^[A-Za-z0-9._-]{1,40}$")
+    private val SESSION_KEY_REGEX = Regex("\\\$data\\s*\\[\\s*['\"]([A-Za-z0-9_.-]+)['\"]\\s*\\]")
 
-    fun listInstances(sitesRoot: File): List<SiteInstanceStatus> {
+    val EXPECTED_MIKHMON_NAMES: List<String> = listOf(
+        "MIKHMON-AIO",
+        "mikhmon-v3",
+        "mikhmon-v7112",
+        "mikhmon-v7135",
+    )
+
+    fun listInstances(sitesRoot: File, rootLabel: String = "www"): List<SiteInstanceStatus> {
         if (!sitesRoot.isDirectory) return emptyList()
         val dirs = sitesRoot.listFiles()?.filter { it.isDirectory && !it.name.startsWith(".") }
             ?.sortedBy { it.name.lowercase() }.orEmpty()
-        return dirs.map { inspectInstance(it) }
+        return dirs.map { inspectInstance(it, rootLabel) }
     }
 
-    fun inspectInstance(dir: File): SiteInstanceStatus {
+    /**
+     * Inspecte toutes les racines réelles (ex. htdocs et www) sans jamais déplacer,
+     * copier ni créer de dossier fictif.
+     */
+    fun listInstancesAcrossRoots(roots: Map<String, File>): List<SiteInstanceStatus> {
+        val out = mutableListOf<SiteInstanceStatus>()
+        for ((label, root) in roots) {
+            out.addAll(listInstances(root, label))
+        }
+        return out.sortedWith(compareBy({ !it.isMikhmon }, { it.folderName.lowercase() }, { it.rootLabel }))
+    }
+
+    fun missingExpectedMikhmon(instances: List<SiteInstanceStatus>): List<String> {
+        val presentNames = instances.filter { it.isMikhmon }.map { it.folderName.lowercase() }.toSet()
+        return EXPECTED_MIKHMON_NAMES.filter { it.lowercase() !in presentNames }
+    }
+
+    fun inspectInstance(dir: File, rootLabel: String = "www"): SiteInstanceStatus {
         val allFiles = dir.walkTopDown().filter { it.isFile }.toList()
         val topFiles = dir.listFiles()
             ?.sortedWith(compareBy({ !it.isDirectory }, { it.name.lowercase() }))
             ?.map { if (it.isDirectory) "${it.name}/" else it.name }
             .orEmpty()
         val hasAdminPhp = File(dir, "admin.php").isFile
+        val hasConfigPhp = File(dir, "include/config.php").isFile
+        val hasVoucherPrint = File(dir, "voucher/print.php").isFile
         val hasIndexHtml = File(dir, "index.html").isFile
         val hasLoginHtml = File(dir, "login.html").isFile
         val hasIndexPhp = File(dir, "index.php").isFile
         val defaultPwd = hasAdminPhp && hasDefaultMikhmonPassword(dir)
+        val sessions = if (hasAdminPhp && hasConfigPhp) parseMikhmonSessionNames(dir) else emptyList()
 
         val (isValid, diag) = when {
             allFiles.isEmpty() -> false to "Dossier vide — importez une archive ZIP valide."
+            hasAdminPhp && !hasConfigPhp ->
+                false to "Instance Mikhmon incomplète : include/config.php absent."
             hasAdminPhp && defaultPwd ->
-                true to "Instance Mikhmon (PHP) • Mot de passe par défaut 1234 détecté !"
+                true to "Instance Mikhmon • Mot de passe par défaut 1234 détecté !"
             hasAdminPhp ->
-                true to "Instance Mikhmon (PHP) détectée — moteur PHP requis pour exécution."
+                true to buildString {
+                    append("Instance Mikhmon valide")
+                    if (sessions.isNotEmpty()) {
+                        append(" • ${sessions.size} session(s) détectée(s)")
+                    } else {
+                        append(" • 0 serveur enregistré (ajoutez vos routeurs localement)")
+                    }
+                }
             hasIndexHtml || hasLoginHtml ->
                 true to if (hasLoginHtml && !hasIndexHtml) "Portail captif Hotspot (login.html)" else "Site web statique prêt"
             hasIndexPhp ->
-                true to "Site PHP détecté — moteur PHP requis pour exécution."
+                true to "Site PHP détecté (exécuté via le moteur PHP local si disponible)."
             else ->
                 false to "Incomplet : index.html, login.html ou admin.php introuvable."
         }
@@ -80,7 +123,35 @@ object SiteArchiveManager {
             fileCount = allFiles.size,
             totalSizeBytes = allFiles.sumOf { it.length() },
             topFiles = topFiles,
+            rootLabel = rootLabel,
+            absolutePath = dir.absolutePath,
+            hasConfigPhp = hasConfigPhp,
+            hasVoucherPrint = hasVoucherPrint,
+            mikhmonSessions = sessions,
         )
+    }
+
+    /**
+     * Extrait UNIQUEMENT les noms de sessions routeurs déclarés dans include/config.php
+     * sans jamais lire ni retourner de mot de passe ou de clé API.
+     */
+    fun parseMikhmonSessionNames(siteDir: File): List<String> {
+        val cfg = File(siteDir, "include/config.php")
+        if (!cfg.isFile) return emptyList()
+        return runCatching {
+            val found = linkedSetOf<String>()
+            cfg.bufferedReader(Charsets.UTF_8).useLines { lines ->
+                lines.forEach { line ->
+                    SESSION_KEY_REGEX.findAll(line).forEach { m ->
+                        val name = m.groupValues[1].trim()
+                        if (name.isNotEmpty() && !name.equals("mikhmon", ignoreCase = true)) {
+                            found.add(name)
+                        }
+                    }
+                }
+            }
+            found.toList()
+        }.getOrDefault(emptyList())
     }
 
     fun hasDefaultMikhmonPassword(siteDir: File): Boolean {
@@ -238,18 +309,33 @@ object SiteArchiveManager {
      * Exporte la sauvegarde ZIP de tous les dossiers présents dans [sitesRoot].
      * Pour les instances Mikhmon, inclut l'arborescence complète ou les configs selon [configsOnly].
      */
-    fun exportBackupZip(sitesRoot: File, out: OutputStream, configsOnly: Boolean = false): Int {
-        val dirs = sitesRoot.listFiles()?.filter { it.isDirectory && !it.name.startsWith(".") }
-            ?.sortedBy { it.name.lowercase() }.orEmpty()
-        if (dirs.isEmpty()) throw IOException("Aucune instance ou site à sauvegarder.")
+    fun exportBackupZip(sitesRoot: File, out: OutputStream, configsOnly: Boolean = false): Int =
+        exportBackupZipAcrossRoots(mapOf("" to sitesRoot), out, configsOnly)
+
+    /**
+     * Exporte la sauvegarde ZIP de tous les dossiers présents dans plusieurs racines réelles
+     * (ex. htdocs et www) sans mélanger leurs chemins.
+     */
+    fun exportBackupZipAcrossRoots(roots: Map<String, File>, out: OutputStream, configsOnly: Boolean = false): Int {
+        val entries = mutableListOf<Triple<String, File, File>>() // (zipPrefix, rootDir, siteDir)
+        for ((label, root) in roots) {
+            if (!root.isDirectory) continue
+            root.listFiles()?.filter { it.isDirectory && !it.name.startsWith(".") }
+                ?.sortedBy { it.name.lowercase() }
+                ?.forEach { dir ->
+                    val prefix = if (label.isBlank()) dir.name else "$label/${dir.name}"
+                    entries.add(Triple(prefix, root, dir))
+                }
+        }
+        if (entries.isEmpty()) throw IOException("Aucune instance ou site à sauvegarder.")
         var count = 0
         ZipOutputStream(out).use { zip ->
-            for (dir in dirs) {
+            for ((prefix, _, dir) in entries) {
                 val base = dir.canonicalPath + File.separator
                 if (configsOnly && File(dir, "admin.php").isFile) {
                     val cfg = File(dir, "include/config.php")
                     if (cfg.isFile) {
-                        zip.putNextEntry(ZipEntry("${dir.name}/include/config.php"))
+                        zip.putNextEntry(ZipEntry("$prefix/include/config.php"))
                         FileInputStream(cfg).use { it.copyTo(zip) }
                         zip.closeEntry()
                         count++
@@ -260,7 +346,7 @@ object SiteArchiveManager {
                         .sortedBy { it.canonicalPath }
                         .forEach { f ->
                             val rel = f.canonicalPath.removePrefix(base).replace(File.separatorChar, '/')
-                            zip.putNextEntry(ZipEntry("${dir.name}/$rel"))
+                            zip.putNextEntry(ZipEntry("$prefix/$rel"))
                             FileInputStream(f).use { it.copyTo(zip) }
                             zip.closeEntry()
                             count++

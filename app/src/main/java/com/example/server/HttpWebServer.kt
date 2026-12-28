@@ -50,7 +50,10 @@ data class ServerState(
     val logs: List<HttpLogEntry> = emptyList(),
 )
 
-class HttpWebServer(private val sitesRoot: File) {
+class HttpWebServer(
+    private val sitesRoot: File,
+    private val extraRoots: Map<String, File> = emptyMap(),
+) {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private var serverSocket: ServerSocket? = null
     private var acceptJob: Job? = null
@@ -60,8 +63,17 @@ class HttpWebServer(private val sitesRoot: File) {
     private val _state = MutableStateFlow(buildDirSnapshot(ServerState()))
     val state: StateFlow<ServerState> = _state.asStateFlow()
 
+    private fun resolveSiteRoot(folder: String): File {
+        if (File(sitesRoot, folder).isDirectory) return sitesRoot
+        for ((_, root) in extraRoots) {
+            if (File(root, folder).isDirectory) return root
+        }
+        return sitesRoot
+    }
+
     private fun buildDirSnapshot(base: ServerState): ServerState {
-        val activeDir = File(sitesRoot, base.activeSite)
+        val chosenRoot = resolveSiteRoot(base.activeSite)
+        val activeDir = File(chosenRoot, base.activeSite)
         val files = activeDir.walkTopDown().filter { it.isFile }.toList()
         return base.copy(
             rootDirPath = sitesRoot.absolutePath,
@@ -185,15 +197,24 @@ class HttpWebServer(private val sitesRoot: File) {
                 return
             }
 
-            // Determine target directory: either /site/<folder>/... or current active site
-            val baseRoot = sitesRoot.canonicalFile
-            val (siteDir, relPath) = if (decodedPath.startsWith("/sites/")) {
+            // Determine target root & directory: supports /sites/<rootLabel>/<folder>/... and /sites/<folder>/...
+            val (baseRoot, siteDir, relPath) = if (decodedPath.startsWith("/sites/")) {
                 val trimmed = decodedPath.removePrefix("/sites/")
-                val folder = trimmed.substringBefore("/")
-                val rest = if (trimmed.contains("/")) trimmed.substringAfter("/") else ""
-                File(baseRoot, folder) to rest
+                val firstSeg = trimmed.substringBefore("/")
+                val afterFirst = if (trimmed.contains("/")) trimmed.substringAfter("/") else ""
+                val extraRoot = extraRoots[firstSeg]
+                if (extraRoot != null && afterFirst.isNotEmpty()) {
+                    val folder = afterFirst.substringBefore("/")
+                    val rest = if (afterFirst.contains("/")) afterFirst.substringAfter("/") else ""
+                    val br = extraRoot.canonicalFile
+                    Triple(br, File(br, folder), rest)
+                } else {
+                    val br = sitesRoot.canonicalFile
+                    Triple(br, File(br, firstSeg), afterFirst)
+                }
             } else {
-                File(baseRoot, _state.value.activeSite) to decodedPath.trimStart('/')
+                val br = resolveSiteRoot(_state.value.activeSite).canonicalFile
+                Triple(br, File(br, _state.value.activeSite), decodedPath.trimStart('/'))
             }
 
             val canonicalSite = siteDir.canonicalFile
@@ -344,11 +365,11 @@ class HttpWebServer(private val sitesRoot: File) {
         <style>body{font-family:system-ui,sans-serif;background:#f4f7f5;color:#0f241b;padding:28px;text-align:center}
         .card{background:#fff;border-radius:16px;padding:24px;max-width:460px;margin:auto;box-shadow:0 4px 18px rgba(0,0,0,.06)}
         h1{color:#8c6200;margin:0 0 8px;font-size:20px}code{background:#eaf0ec;padding:2px 6px;border-radius:6px;word-break:break-all}</style></head>
-        <body><div class="card"><h1>Moteur PHP non embarqué</h1>
+        <body><div class="card"><h1>Exécution PHP non disponible sur ce serveur statique</h1>
         <p>La page demandée est un script PHP (ex. instance Mikhmon) :</p>
         <p><code>${escapeHtml(path)}</code></p>
-        <p style="font-size:13px;color:#4f645b">Par sécurité, ce serveur HTTP statique ne sert pas le code source PHP (qui peut contenir des identifiants routeur). Vos fichiers et dossiers Mikhmon restent intacts et sauvegardables en ZIP.</p>
-        <p style="font-size:13px;color:#0a6844">Pour gérer vos routeurs MikroTik directement dans cette application, utilisez <b>AfroBox (API)</b> ou <b>Portail &amp; Tickets</b>.</p></div></body></html>
+        <p style="font-size:13px;color:#4f645b">Par sécurité, le serveur HTTP statique ne sert jamais le code source PHP (qui peut contenir des identifiants routeur). Sur un appareil ARM/ARM64 compatible, ouvrez l’instance via le bouton <b>Ouvrir</b> de <b>Mes Mikhmon &amp; Sites</b> pour lancer le moteur PHP 7.4 local (127.0.0.1 uniquement).</p>
+        <p style="font-size:13px;color:#0a6844">Vos fichiers et dossiers Mikhmon restent intacts et sauvegardables en ZIP.</p></div></body></html>
     """.trimIndent()
 
     private fun notFoundHtml(path: String) = """

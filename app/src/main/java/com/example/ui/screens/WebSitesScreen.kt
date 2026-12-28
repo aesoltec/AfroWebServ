@@ -53,9 +53,11 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.LocalSiteInfo
 import com.example.MainViewModel
 import com.example.data.AppSettings
+import com.example.server.PhpRuntimeStatus
 import com.example.server.ServerState
 import com.example.server.ServerStatus
 import com.example.ui.components.AfroTopBar
@@ -80,14 +82,15 @@ fun WebSitesScreen(
     modifier: Modifier = Modifier,
 ) {
     val context = LocalContext.current
+    val phpState by viewModel.phpRuntimeState.collectAsStateWithLifecycle()
     var portInput by remember(settings.serverPort) { mutableStateOf(settings.serverPort.toString()) }
     var bindLan by remember(settings.bindLan) { mutableStateOf(settings.bindLan) }
     var showCreateSite by remember { mutableStateOf(false) }
-    var filePickerFolder by remember { mutableStateOf<String?>(null) }
-    var editingTarget by remember { mutableStateOf<Pair<String, String>?>(null) }
-    var renamingSite by remember { mutableStateOf<String?>(null) }
+    var filePickerTarget by remember { mutableStateOf<LocalSiteInfo?>(null) }
+    var editingTarget by remember { mutableStateOf<Triple<String, String, String>?>(null) } // (rootLabel, folder, file)
+    var renamingSite by remember { mutableStateOf<LocalSiteInfo?>(null) }
     var deletingSite by remember { mutableStateOf<LocalSiteInfo?>(null) }
-    var pendingExportFolder by remember { mutableStateOf<String?>(null) }
+    var pendingExportSite by remember { mutableStateOf<LocalSiteInfo?>(null) }
 
     val importZipLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.OpenDocument()
@@ -101,17 +104,24 @@ fun WebSitesScreen(
         ActivityResultContracts.CreateDocument("application/zip")
     ) { uri ->
         if (uri != null) {
-            val target = pendingExportFolder
+            val target = pendingExportSite
             if (target != null) {
-                viewModel.exportSiteZipToUri(context, target, uri)
+                viewModel.exportSiteZipToUri(context, target.folderName, uri, target.rootLabel)
             } else {
                 viewModel.exportAllSitesBackupToUri(context, uri, configsOnly = false)
             }
         }
-        pendingExportFolder = null
+        pendingExportSite = null
     }
 
     val hasDefaultMikhmonPwd = sites.any { it.hasDefaultMikhmonPassword }
+    val expectedMikhmonNames = remember { com.example.server.SiteArchiveManager.EXPECTED_MIKHMON_NAMES }
+    val presentMikhmonLower = remember(sites) {
+        sites.filter { it.isMikhmon }.map { it.folderName.lowercase() }.toSet()
+    }
+    val missingMikhmon = remember(presentMikhmonLower) {
+        expectedMikhmonNames.filter { it.lowercase() !in presentMikhmonLower }
+    }
 
     Column(
         modifier = modifier
@@ -210,6 +220,38 @@ fun WebSitesScreen(
                                 )
                             }
                         }
+                        val (phpLabel, phpFg, phpBg) = when (phpState.status) {
+                            PhpRuntimeStatus.RUNNING -> Triple("PHP 7.4 actif :${phpState.port}", Emerald700, Emerald100)
+                            PhpRuntimeStatus.READY -> Triple("PHP 7.4 prêt (${phpState.abi})", Emerald700, Emerald100)
+                            PhpRuntimeStatus.STARTING -> Triple("Démarrage PHP…", Gold700, Gold100)
+                            PhpRuntimeStatus.ERROR -> Triple("Erreur PHP", RoseStatus, RoseContainer)
+                            PhpRuntimeStatus.UNAVAILABLE -> Triple("PHP indisponible", Gold700, Gold100)
+                        }
+                        Surface(
+                            color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.6f),
+                            shape = RoundedCornerShape(12.dp),
+                            modifier = Modifier.fillMaxWidth().testTag("php_runtime_status_card"),
+                        ) {
+                            Column(Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically,
+                                ) {
+                                    Text(
+                                        "Moteur PHP local (Mikhmon)",
+                                        style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                                        color = MaterialTheme.colorScheme.primary,
+                                    )
+                                    StatusPill(phpLabel, phpFg, phpBg)
+                                }
+                                Text(
+                                    text = phpState.detail,
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                            }
+                        }
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
                             OutlinedTextField(
                                 value = portInput,
@@ -267,7 +309,7 @@ fun WebSitesScreen(
                     }
                     OutlinedButton(
                         onClick = {
-                            pendingExportFolder = null
+                            pendingExportSite = null
                             exportBackupLauncher.launch("afrowebserv-sites-backup.zip")
                         },
                         enabled = sites.isNotEmpty(),
@@ -302,6 +344,44 @@ fun WebSitesScreen(
             }
 
             item {
+                Surface(
+                    shape = RoundedCornerShape(14.dp),
+                    color = MaterialTheme.colorScheme.surface,
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                    modifier = Modifier.fillMaxWidth().testTag("mikhmon_expected_diagnostic_card"),
+                ) {
+                    Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Text(
+                            "Inspection des instances Mikhmon",
+                            style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
+                            color = MaterialTheme.colorScheme.primary,
+                        )
+                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.fillMaxWidth()) {
+                            expectedMikhmonNames.chunked(2).forEach { pair ->
+                                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                    pair.forEach { expected ->
+                                        val found = expected.lowercase() in presentMikhmonLower
+                                        StatusPill(
+                                            label = (if (found) "✓ " else "✕ ") + expected,
+                                            color = if (found) Emerald700 else Gold700,
+                                            containerColor = if (found) Emerald100 else Gold100,
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                        if (missingMikhmon.isNotEmpty()) {
+                            Text(
+                                "Absent(s) sur cet appareil : ${missingMikhmon.joinToString(", ")}. Aucune fausse instance créée — importez votre archive réelle avec « Ajouter (ZIP) ».",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                    }
+                }
+            }
+
+            item {
                 Text("Dossiers réels hébergés (${sites.size})", style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold))
             }
             if (sites.isEmpty()) {
@@ -321,11 +401,11 @@ fun WebSitesScreen(
                     }
                 }
             }
-            items(sites, key = { it.folderName }) { site ->
+            items(sites, key = { "${it.rootLabel}:${it.folderName}" }) { site ->
                 val isActive = settings.activeSiteFolder == site.folderName
                 val (badgeLabel, badgeFg, badgeBg) = when {
                     !site.isValid -> Triple("Incomplet", RoseStatus, RoseContainer)
-                    site.isMikhmon -> Triple("Mikhmon (PHP)", Gold700, Gold100)
+                    site.isMikhmon -> Triple("Mikhmon (${site.rootLabel})", Gold700, Gold100)
                     isActive -> Triple("Actif", Emerald700, Emerald100)
                     else -> Triple("${site.fileCount} fich.", Emerald700, Emerald100.copy(alpha = 0.7f))
                 }
@@ -350,12 +430,33 @@ fun WebSitesScreen(
                             Column(Modifier.weight(1f)) {
                                 Text(site.folderName, style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold), fontFamily = JetBrainsMono)
                                 Text(
-                                    "${site.fileCount} fichier(s) • ${formatBytes(site.totalSizeBytes)}",
+                                    "${site.rootLabel}/ • ${site.fileCount} fichier(s) • ${formatBytes(site.totalSizeBytes)}",
                                     style = MaterialTheme.typography.labelSmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 )
                             }
                             StatusPill(badgeLabel, badgeFg, badgeBg)
+                        }
+                        if (site.isMikhmon) {
+                            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                StatusPill(
+                                    label = if (site.hasConfigPhp) "config.php ✓" else "config.php ✕",
+                                    color = if (site.hasConfigPhp) Emerald700 else RoseStatus,
+                                    containerColor = if (site.hasConfigPhp) Emerald100 else RoseContainer,
+                                )
+                                StatusPill(
+                                    label = if (site.hasVoucherPrint) "voucher/print.php ✓" else "tickets ✕",
+                                    color = if (site.hasVoucherPrint) Emerald700 else Gold700,
+                                    containerColor = if (site.hasVoucherPrint) Emerald100 else Gold100,
+                                )
+                            }
+                            if (site.mikhmonSessions.isNotEmpty()) {
+                                Text(
+                                    "Sessions détectées : ${site.mikhmonSessions.joinToString(", ")}",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurface,
+                                )
+                            }
                         }
                         if (site.diagnostic.isNotBlank()) {
                             Text(
@@ -375,8 +476,7 @@ fun WebSitesScreen(
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
                             Button(
                                 onClick = {
-                                    viewModel.activateSite(site.folderName)
-                                    onOpenBrowser("http://127.0.0.1:${settings.serverPort}/sites/${site.folderName}/")
+                                    viewModel.openSite(site, onOpenBrowser)
                                 },
                                 modifier = Modifier.weight(1f).testTag("site_open_${site.folderName}"),
                             ) {
@@ -385,7 +485,7 @@ fun WebSitesScreen(
                                 Text("Ouvrir")
                             }
                             OutlinedButton(
-                                onClick = { filePickerFolder = site.folderName },
+                                onClick = { filePickerTarget = site },
                                 modifier = Modifier.weight(1f).testTag("site_edit_${site.folderName}"),
                             ) {
                                 Icon(Icons.Rounded.Edit, null, modifier = Modifier.size(18.dp))
@@ -395,7 +495,7 @@ fun WebSitesScreen(
                         }
                         Row(horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically) {
                             OutlinedButton(
-                                onClick = { renamingSite = site.folderName },
+                                onClick = { renamingSite = site },
                                 contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
                                 modifier = Modifier.weight(1f).testTag("site_rename_${site.folderName}"),
                             ) {
@@ -405,7 +505,7 @@ fun WebSitesScreen(
                             }
                             OutlinedButton(
                                 onClick = {
-                                    pendingExportFolder = site.folderName
+                                    pendingExportSite = site
                                     exportBackupLauncher.launch("${site.folderName}.zip")
                                 },
                                 contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
@@ -473,71 +573,104 @@ fun WebSitesScreen(
         )
     }
 
-    filePickerFolder?.let { folder ->
-        val editable = remember(folder) { viewModel.listEditableFiles(folder) }
+    filePickerTarget?.let { site ->
+        val editable = remember(site) { viewModel.listEditableFiles(site.folderName, site.rootLabel) }
+        var filter by remember(site) { mutableStateOf("") }
+        val shown = remember(editable, filter) {
+            if (filter.isBlank()) editable else editable.filter { it.contains(filter.trim(), ignoreCase = true) }
+        }
         AlertDialog(
-            onDismissRequest = { filePickerFolder = null },
-            title = { Text("Fichiers de $folder") },
+            onDismissRequest = { filePickerTarget = null },
+            title = { Text("Fichiers de ${site.folderName} (${site.rootLabel})") },
             text = {
-                if (editable.isEmpty()) {
-                    Text("Aucun fichier texte modifiable (<= 500 Ko) dans ce dossier.")
-                } else {
-                    LazyColumn(modifier = Modifier.height(260.dp)) {
-                        items(editable) { rel ->
-                            Surface(
-                                shape = RoundedCornerShape(10.dp),
-                                color = MaterialTheme.colorScheme.surfaceVariant,
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(vertical = 3.dp)
-                                    .clickable {
-                                        filePickerFolder = null
-                                        editingTarget = folder to rel
-                                    },
-                            ) {
-                                Text(
-                                    rel,
-                                    fontFamily = JetBrainsMono,
-                                    style = MaterialTheme.typography.bodySmall,
-                                    modifier = Modifier.padding(12.dp),
-                                )
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedTextField(
+                        value = filter,
+                        onValueChange = { filter = it },
+                        label = { Text("Filtrer (ex. config.php, print.php)") },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth().testTag("site_file_filter_input"),
+                    )
+                    if (shown.isEmpty()) {
+                        Text("Aucun fichier texte modifiable (<= 500 Ko) ne correspond.")
+                    } else {
+                        LazyColumn(modifier = Modifier.height(240.dp)) {
+                            items(shown) { rel ->
+                                Surface(
+                                    shape = RoundedCornerShape(10.dp),
+                                    color = MaterialTheme.colorScheme.surfaceVariant,
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(vertical = 3.dp)
+                                        .clickable {
+                                            filePickerTarget = null
+                                            editingTarget = Triple(site.rootLabel, site.folderName, rel)
+                                        },
+                                ) {
+                                    Text(
+                                        rel,
+                                        fontFamily = JetBrainsMono,
+                                        style = MaterialTheme.typography.bodySmall,
+                                        modifier = Modifier.padding(12.dp),
+                                    )
+                                }
                             }
                         }
                     }
                 }
             },
-            confirmButton = { TextButton(onClick = { filePickerFolder = null }) { Text("Fermer") } },
+            confirmButton = { TextButton(onClick = { filePickerTarget = null }) { Text("Fermer") } },
         )
     }
 
-    editingTarget?.let { (folder, file) ->
-        var text by remember(folder, file) { mutableStateOf(viewModel.readSiteFile(folder, file)) }
+    editingTarget?.let { (rootLabel, folder, file) ->
+        var text by remember(rootLabel, folder, file) { mutableStateOf(viewModel.readSiteFile(folder, file, rootLabel)) }
+        val isConfigPhp = file.endsWith("config.php", ignoreCase = true)
         AlertDialog(
             onDismissRequest = { editingTarget = null },
             title = { Text("$folder / $file") },
             text = {
-                OutlinedTextField(
-                    value = text,
-                    onValueChange = { text = it },
-                    modifier = Modifier.fillMaxWidth().height(260.dp),
-                    textStyle = MaterialTheme.typography.bodySmall.copy(fontFamily = JetBrainsMono),
-                )
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    if (isConfigPhp) {
+                        Surface(
+                            shape = RoundedCornerShape(10.dp),
+                            color = Gold100,
+                            modifier = Modifier.fillMaxWidth(),
+                        ) {
+                            Text(
+                                "Fichier de configuration Mikhmon : exportez d’abord une sauvegarde ZIP avant de modifier vos routeurs ou identifiants.",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = Color(0xFF5A3800),
+                                modifier = Modifier.padding(8.dp),
+                            )
+                        }
+                    }
+                    OutlinedTextField(
+                        value = text,
+                        onValueChange = { text = it },
+                        modifier = Modifier.fillMaxWidth().height(250.dp).testTag("site_file_editor_input"),
+                        textStyle = MaterialTheme.typography.bodySmall.copy(fontFamily = JetBrainsMono),
+                    )
+                }
             },
             dismissButton = { TextButton(onClick = { editingTarget = null }) { Text("Fermer") } },
             confirmButton = {
-                Button(onClick = {
-                    viewModel.saveSiteFile(folder, file, text)
-                    editingTarget = null
-                }) { Text("Enregistrer") }
+                Button(
+                    onClick = {
+                        viewModel.saveSiteFile(folder, file, text, rootLabel)
+                        editingTarget = null
+                    },
+                    modifier = Modifier.testTag("site_file_save_button"),
+                ) { Text("Enregistrer") }
             },
         )
     }
 
-    renamingSite?.let { oldName ->
-        var nextName by remember(oldName) { mutableStateOf(oldName) }
+    renamingSite?.let { site ->
+        var nextName by remember(site) { mutableStateOf(site.folderName) }
         AlertDialog(
             onDismissRequest = { renamingSite = null },
-            title = { Text("Renommer « $oldName »") },
+            title = { Text("Renommer « ${site.folderName} »") },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text("Sauvegardez d’abord le dossier si c’est une instance Mikhmon active.", style = MaterialTheme.typography.bodySmall)
@@ -546,41 +679,62 @@ fun WebSitesScreen(
                         onValueChange = { nextName = it },
                         label = { Text("Nouveau nom") },
                         singleLine = true,
+                        modifier = Modifier.fillMaxWidth().testTag("site_rename_input"),
                     )
                 }
             },
             dismissButton = { TextButton(onClick = { renamingSite = null }) { Text("Annuler") } },
             confirmButton = {
-                Button(onClick = {
-                    viewModel.renameLocalSite(oldName, nextName)
-                    renamingSite = null
-                }) { Text("Renommer") }
+                Button(
+                    onClick = {
+                        viewModel.renameLocalSite(site.folderName, nextName, site.rootLabel)
+                        renamingSite = null
+                    },
+                    modifier = Modifier.testTag("site_rename_confirm_button"),
+                ) { Text("Renommer") }
             },
         )
     }
 
     deletingSite?.let { target ->
+        var typedConfirm by remember(target) { mutableStateOf("") }
+        val canDelete = if (target.isMikhmon) typedConfirm.trim() == target.folderName else true
         AlertDialog(
             onDismissRequest = { deletingSite = null },
             title = { Text("Supprimer « ${target.folderName} » ?") },
             text = {
-                Text(
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(
+                        if (target.isMikhmon) {
+                            "Cette action supprimera définitivement l’instance Mikhmon (${target.rootLabel}/${target.folderName}, ${target.fileCount} fichiers)" +
+                                (if (target.mikhmonSessions.isNotEmpty()) ", y compris ses ${target.mikhmonSessions.size} session(s) : ${target.mikhmonSessions.joinToString(", ")}" else ", y compris ses routeurs et include/config.php") +
+                                ". Effectuez une sauvegarde ZIP avant de confirmer."
+                        } else {
+                            "Cette action supprimera définitivement le dossier « ${target.folderName} » (${target.rootLabel}/) et ses ${target.fileCount} fichier(s)."
+                        }
+                    )
                     if (target.isMikhmon) {
-                        "Cette action supprimera définitivement l’instance Mikhmon (${target.fileCount} fichiers), y compris ses routeurs et configurations (include/config.php). Effectuez une sauvegarde ZIP avant de confirmer."
-                    } else {
-                        "Cette action supprimera définitivement le dossier « ${target.folderName} » et ses ${target.fileCount} fichier(s)."
+                        OutlinedTextField(
+                            value = typedConfirm,
+                            onValueChange = { typedConfirm = it },
+                            label = { Text("Tapez « ${target.folderName} » pour confirmer") },
+                            singleLine = true,
+                            modifier = Modifier.fillMaxWidth().testTag("site_delete_confirm_input"),
+                        )
                     }
-                )
+                }
             },
             dismissButton = { TextButton(onClick = { deletingSite = null }) { Text("Annuler") } },
             confirmButton = {
                 Button(
+                    enabled = canDelete,
                     colors = ButtonDefaults.buttonColors(containerColor = RoseStatus),
                     onClick = {
-                        viewModel.deleteLocalSite(target.folderName)
+                        viewModel.deleteLocalSite(target.folderName, target.rootLabel)
                         deletingSite = null
                     },
-                ) { Text("Supprimer") }
+                    modifier = Modifier.testTag("site_delete_confirm_button"),
+                ) { Text(if (target.isMikhmon) "Supprimer définitivement" else "Supprimer") }
             },
         )
     }

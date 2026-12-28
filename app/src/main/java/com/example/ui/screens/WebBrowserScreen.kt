@@ -1,8 +1,12 @@
 package com.example.ui.screens
 
 import android.annotation.SuppressLint
+import android.app.Activity
 import android.content.Context
+import android.content.ContextWrapper
+import android.graphics.Bitmap
 import android.net.http.SslError
+import android.os.Message
 import android.print.PrintAttributes
 import android.print.PrintManager
 import android.webkit.JavascriptInterface
@@ -88,19 +92,50 @@ fun WebBrowserScreen(
             Toast.makeText(context, "Page non prête pour l’impression.", Toast.LENGTH_SHORT).show()
             return
         }
-        val pm = context.getSystemService(Context.PRINT_SERVICE) as? PrintManager
+        val activity = context.findActivity()
+        if (activity == null) {
+            Toast.makeText(context, "Impression impossible : activité Android introuvable.", Toast.LENGTH_LONG).show()
+            return
+        }
+        val pm = activity.getSystemService(Context.PRINT_SERVICE) as? PrintManager
         if (pm == null) {
             Toast.makeText(context, "Service d’impression Android indisponible.", Toast.LENGTH_LONG).show()
             return
         }
-        runCatching {
-            val safeTitle = view.title?.takeIf { it.isNotBlank() }?.take(48) ?: jobName
-            val attrs = PrintAttributes.Builder()
-                .setMediaSize(PrintAttributes.MediaSize.ISO_A4)
-                .build()
-            pm.print(safeTitle, view.createPrintDocumentAdapter(safeTitle), attrs)
-        }.onFailure { err ->
-            Toast.makeText(context, "Erreur impression : ${err.localizedMessage}", Toast.LENGTH_LONG).show()
+        // Check first if the active page is our 501 PHP diagnostic page (avoid silently printing an error page as tickets)
+        view.evaluateJavascript(
+            "(function(){var t=(document.title||'');var h=document.querySelectorAll('table.voucher').length;" +
+                "return t.indexOf('PHP non disponible')>=0?'PHP_MISSING':(h>0?'VOUCHERS:'+h:'OK');})()"
+        ) { raw ->
+            val state = raw?.trim('"').orEmpty()
+            if (state == "PHP_MISSING") {
+                Toast.makeText(
+                    context,
+                    "Page diagnostic HTTP 501 : impossible d’imprimer des tickets tant que le moteur PHP n’est pas actif.",
+                    Toast.LENGTH_LONG,
+                ).show()
+                return@evaluateJavascript
+            }
+            val startSystemPrint = {
+                runCatching {
+                    val safeTitle = view.title?.takeIf { it.isNotBlank() }?.take(48)
+                        ?: if (state.startsWith("VOUCHERS:")) "Tickets-Mikhmon" else jobName
+                    val attrs = PrintAttributes.Builder()
+                        .setMediaSize(PrintAttributes.MediaSize.ISO_A4)
+                        .build()
+                    pm.print(safeTitle, view.createPrintDocumentAdapter(safeTitle), attrs)
+                }.onFailure { err ->
+                    Toast.makeText(context, "Erreur impression : ${err.localizedMessage}", Toast.LENGTH_LONG).show()
+                }
+            }
+            if (state.startsWith("VOUCHERS:")) {
+                // Apply real Mikhmon A4 voucher grid layout from /afroClaude/assets/afro-grid.js before printing
+                view.evaluateJavascript(MIKHMON_VOUCHER_GRID_JS) {
+                    view.postDelayed({ startSystemPrint() }, 180L)
+                }
+            } else {
+                startSystemPrint()
+            }
         }
     }
 
@@ -238,6 +273,8 @@ fun WebBrowserScreen(
                         settings.displayZoomControls = false
                         settings.useWideViewPort = true
                         settings.loadWithOverviewMode = true
+                        settings.javaScriptCanOpenWindowsAutomatically = true
+                        settings.setSupportMultipleWindows(true)
                         settings.allowFileAccess = false
                         addJavascriptInterface(
                             object {
@@ -245,21 +282,65 @@ fun WebBrowserScreen(
                                 fun print() {
                                     post { triggerPrint("Tickets") }
                                 }
+
+                                @JavascriptInterface
+                                fun openPopup(url: String?) {
+                                    if (!url.isNullOrBlank()) {
+                                        post {
+                                            urlInput = url
+                                            loadUrl(url)
+                                        }
+                                    }
+                                }
                             },
                             "Afro",
                         )
                         webChromeClient = object : WebChromeClient() {
                             override fun onProgressChanged(view: WebView?, newProgress: Int) {
                                 progress = newProgress
-                                if (newProgress == 100) {
-                                    view?.evaluateJavascript(
-                                        "window.print=function(){if(window.Afro&&window.Afro.print){window.Afro.print();}};",
-                                        null,
-                                    )
+                                if (newProgress >= 30) {
+                                    view?.evaluateJavascript(PRINT_AND_POPUP_BRIDGE_JS, null)
                                 }
+                                if (newProgress == 100) {
+                                    view?.evaluateJavascript(MIKHMON_VOUCHER_GRID_JS, null)
+                                }
+                            }
+
+                            override fun onCreateWindow(
+                                view: WebView?,
+                                isDialog: Boolean,
+                                isUserGesture: Boolean,
+                                resultMsg: Message?,
+                            ): Boolean {
+                                val transport = resultMsg?.obj as? WebView.WebViewTransport ?: return false
+                                val parent = view ?: return false
+                                val temp = WebView(ctx).apply {
+                                    webViewClient = object : WebViewClient() {
+                                        override fun shouldOverrideUrlLoading(
+                                            subView: WebView?,
+                                            request: WebResourceRequest?,
+                                        ): Boolean {
+                                            val popupUrl = request?.url?.toString()
+                                            if (!popupUrl.isNullOrBlank()) {
+                                                urlInput = popupUrl
+                                                parent.loadUrl(popupUrl)
+                                            }
+                                            subView?.post { subView.destroy() }
+                                            return true
+                                        }
+                                    }
+                                }
+                                transport.webView = temp
+                                resultMsg.sendToTarget()
+                                return true
                             }
                         }
                         webViewClient = object : WebViewClient() {
+                            override fun onPageStarted(view: WebView?, url: String?, favicon: Bitmap?) {
+                                if (!url.isNullOrBlank()) urlInput = url
+                                view?.evaluateJavascript(PRINT_AND_POPUP_BRIDGE_JS, null)
+                            }
+
                             override fun shouldOverrideUrlLoading(view: WebView?, request: WebResourceRequest?): Boolean {
                                 val next = request?.url?.toString() ?: return false
                                 urlInput = next
@@ -268,10 +349,8 @@ fun WebBrowserScreen(
 
                             override fun onPageFinished(view: WebView?, url: String?) {
                                 if (!url.isNullOrBlank()) urlInput = url
-                                view?.evaluateJavascript(
-                                    "window.print=function(){if(window.Afro&&window.Afro.print){window.Afro.print();}};",
-                                    null,
-                                )
+                                view?.evaluateJavascript(PRINT_AND_POPUP_BRIDGE_JS, null)
+                                view?.evaluateJavascript(MIKHMON_VOUCHER_GRID_JS, null)
                             }
 
                             override fun onReceivedError(view: WebView?, request: WebResourceRequest?, error: WebResourceError?) {
@@ -357,3 +436,86 @@ private fun normalizeUrl(raw: String): String {
     if (t.isEmpty()) return "http://127.0.0.1:8080"
     return if (t.startsWith("http://") || t.startsWith("https://")) t else "http://$t"
 }
+
+private tailrec fun Context.findActivity(): Activity? = when (this) {
+    is Activity -> this
+    is ContextWrapper -> baseContext.findActivity()
+    else -> null
+}
+
+/**
+ * Intercepte window.print() (y compris <body onload="window.print()">) et window.open()
+ * afin que les pages de tickets/vouchers Mikhmon s'ouvrent dans la WebView Android et
+ * déclenchent réellement PrintManager.
+ */
+private const val PRINT_AND_POPUP_BRIDGE_JS = """
+(function(){
+  if(!window.__afroPrintPatched){
+    window.__afroPrintPatched=true;
+    window.print=function(){
+      if(window.Afro&&window.Afro.print){window.Afro.print();}
+    };
+  }
+  if(!window.__afroOpenPatched){
+    window.__afroOpenPatched=true;
+    var origOpen=window.open;
+    window.open=function(u){
+      if(u){
+        try{
+          var abs=new URL(u,location.href).href;
+          if(window.Afro&&window.Afro.openPopup){window.Afro.openPopup(abs);return window;}
+          location.href=abs;return window;
+        }catch(e){}
+      }
+      return origOpen?origOpen.apply(window,arguments):null;
+    };
+  }
+})();
+"""
+
+/**
+ * Mise en page A4 réelle des vouchers/tickets Mikhmon (table.voucher),
+ * reprise fidèlement de /afroClaude/assets/afro-grid.js.
+ */
+private const val MIKHMON_VOUCHER_GRID_JS = """
+(function(){
+  if(document.getElementById('afro-voucher-bar'))return;
+  var v=[].slice.call(document.querySelectorAll('table.voucher'));
+  if(!v.length)return;
+  var st=document.createElement('style');
+  st.textContent='@page{size:A4;margin:5mm}body{margin:0;background:#fff}.pg{width:194mm;height:284mm;display:grid;overflow:hidden;page-break-after:always;margin:auto}.cel{overflow:hidden}#afro-voucher-bar{padding:10px;background:#0B6E4F;color:#fff;font:15px sans-serif;display:flex;align-items:center;gap:8px;flex-wrap:wrap}#afro-voucher-bar *{font-size:15px;padding:6px}#afro-voucher-bar button{background:#fff;color:#0B6E4F;border:0;border-radius:8px;font-weight:700}@media print{#afro-voucher-bar{display:none}}';
+  document.head.appendChild(st);
+  var sizes=v.map(function(t){return[t.offsetWidth||180,t.offsetHeight||90]});
+  var bar=document.createElement('div');
+  bar.id='afro-voucher-bar';
+  bar.innerHTML='Tickets / page : <select><option value="5,10">50</option><option value="4,8">32</option><option value="5,13">65</option><option value="3,7">21</option></select> <button type="button">Imprimer A4</button> <span></span>';
+  var box=document.createElement('div');
+  document.body.innerHTML='';
+  document.body.appendChild(bar);
+  document.body.appendChild(box);
+  var s=bar.querySelector('select');
+  function draw(){
+    var a=s.value.split(','),c=+a[0],r=+a[1],n=c*r,pg;
+    box.innerHTML='';
+    v.forEach(function(t,i){
+      if(i%n==0){
+        pg=document.createElement('div');
+        pg.className='pg';
+        pg.style.gridTemplateColumns='repeat('+c+',1fr)';
+        pg.style.gridTemplateRows='repeat('+r+',1fr)';
+        box.appendChild(pg);
+      }
+      var d=document.createElement('div');
+      d.className='cel';
+      pg.appendChild(d);
+      d.appendChild(t);
+      var k=Math.min((194*3.78/c-4)/sizes[i][0],(284*3.78/r-4)/sizes[i][1]);
+      t.style.zoom=k;
+    });
+    bar.querySelector('span').textContent=v.length+' ticket(s), '+Math.ceil(v.length/n)+' page(s)';
+  }
+  s.onchange=draw;
+  bar.querySelector('button').onclick=function(){if(window.Afro&&window.Afro.print)window.Afro.print();};
+  draw();
+})();
+"""

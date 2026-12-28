@@ -9,6 +9,7 @@ import com.example.network.RouterDiagnostic
 import com.example.network.SetupConfig
 import com.example.portal.HotspotPortalGenerator
 import com.example.server.HttpWebServer
+import com.example.server.PhpRuntimeManager
 import com.example.server.SiteArchiveManager
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.runBlocking
@@ -262,6 +263,122 @@ class AfroWebServVerificationTest {
         } finally {
             server.stop()
             sitesRoot.deleteRecursively()
+        }
+    }
+
+    @Test
+    fun multiRootMikhmonInspectionExtractsSessionsWithoutPasswordsAndDetectsMissing() {
+        val htdocs = Files.createTempDirectory("afro_htdocs_").toFile()
+        val www = Files.createTempDirectory("afro_www_").toFile()
+        try {
+            val aio = File(htdocs, "MIKHMON-AIO").apply { mkdirs() }
+            File(aio, "admin.php").writeText("<?php ?>")
+            File(aio, "include").mkdirs()
+            File(aio, "include/config.php").writeText(
+                """
+                <?php
+                ${'$'}data['mikhmon'] = array('1'=>'mikhmon>|>SUPER_SECRET_HASH==');
+                ${'$'}data['SESSION-TEST-1'] = array('1'=>'SESSION-TEST-1!10.0.0.1', '2'=>'SESSION-TEST-1*user_secret');
+                ${'$'}data['SESSION-TEST-2'] = array('1'=>'SESSION-TEST-2!10.0.0.2');
+                ?>
+                """.trimIndent()
+            )
+            File(aio, "voucher").mkdirs()
+            File(aio, "voucher/print.php").writeText("<?php echo 'voucher'; ?>")
+
+            // Incomplete Mikhmon (missing include/config.php)
+            val v3 = File(htdocs, "mikhmon-v3").apply { mkdirs() }
+            File(v3, "admin.php").writeText("<?php ?>")
+
+            val staticSite = File(www, "accueil").apply { mkdirs() }
+            File(staticSite, "index.html").writeText("<html><body>OK</body></html>")
+
+            val all = SiteArchiveManager.listInstancesAcrossRoots(linkedMapOf("htdocs" to htdocs, "www" to www))
+            assertEquals(3, all.size)
+
+            val aioInfo = all.first { it.folderName == "MIKHMON-AIO" }
+            assertEquals("htdocs", aioInfo.rootLabel)
+            assertTrue(aioInfo.isMikhmon)
+            assertTrue(aioInfo.isValid)
+            assertTrue(aioInfo.hasConfigPhp)
+            assertTrue(aioInfo.hasVoucherPrint)
+            assertEquals(listOf("SESSION-TEST-1", "SESSION-TEST-2"), aioInfo.mikhmonSessions)
+            assertFalse(aioInfo.mikhmonSessions.any { it.contains("SECRET", true) })
+
+            val v3Info = all.first { it.folderName == "mikhmon-v3" }
+            assertFalse("Missing include/config.php must mark instance incomplete", v3Info.isValid)
+
+            val missing = SiteArchiveManager.missingExpectedMikhmon(all)
+            assertEquals(listOf("mikhmon-v7112", "mikhmon-v7135"), missing)
+
+            // Verify safe rename & traversal rejection & delete preserving siblings
+            val badDel = SiteArchiveManager.deleteSite(htdocs, "../outside")
+            assertTrue(badDel.isFailure)
+
+            val renamed = SiteArchiveManager.renameSite(htdocs, "mikhmon-v3", "mikhmon-v3-old")
+            assertTrue(renamed.isSuccess)
+            assertTrue(SiteArchiveManager.deleteSite(htdocs, "mikhmon-v3-old").isSuccess)
+            assertTrue("MIKHMON-AIO must remain intact", File(aio, "admin.php").exists())
+        } finally {
+            htdocs.deleteRecursively()
+            www.deleteRecursively()
+        }
+    }
+
+    @Test
+    fun httpServerRoutesExtraHtdocsRootAndBlocksConfigPhp() = runBlocking {
+        val www = Files.createTempDirectory("afro_www_http_").toFile()
+        val htdocs = Files.createTempDirectory("afro_htdocs_http_").toFile()
+        val aio = File(htdocs, "MIKHMON-AIO").apply { mkdirs() }
+        File(aio, "ok.html").writeText("<html><body>HTDOCS_STATIC</body></html>")
+        File(aio, "include").mkdirs()
+        File(aio, "include/config.php").writeText("<?php secret_token(); ?>")
+
+        val port = 18924
+        val server = HttpWebServer(sitesRoot = www, extraRoots = mapOf("htdocs" to htdocs))
+        try {
+            server.start(port = port, bindLan = false, activeSite = "accueil")
+            delay(250L)
+
+            val okConn = (URL("http://127.0.0.1:$port/sites/htdocs/MIKHMON-AIO/ok.html").openConnection() as HttpURLConnection)
+            assertEquals(200, okConn.responseCode)
+            assertTrue(okConn.inputStream.bufferedReader().readText().contains("HTDOCS_STATIC"))
+            okConn.disconnect()
+
+            val cfgConn = (URL("http://127.0.0.1:$port/sites/htdocs/MIKHMON-AIO/include/config.php").openConnection() as HttpURLConnection)
+            assertEquals("config.php in htdocs must be blocked with 501", 501, cfgConn.responseCode)
+            val errBody = cfgConn.errorStream?.bufferedReader()?.readText().orEmpty()
+            assertFalse(errBody.contains("secret_token"))
+            cfgConn.disconnect()
+        } finally {
+            server.stop()
+            www.deleteRecursively()
+            htdocs.deleteRecursively()
+        }
+    }
+
+    @Test
+    fun cleanedConfigPhpRemainsValidAndPhpProbeReportsHonestHostStatus() {
+        val htdocs = Files.createTempDirectory("afro_cleaned_").toFile()
+        try {
+            val cleaned = File(htdocs, "mikhmon-v7112").apply { mkdirs() }
+            File(cleaned, "admin.php").writeText("<?php ?>")
+            File(cleaned, "include").mkdirs()
+            File(cleaned, "include/config.php").writeText("<?php \$data = array(); ?>")
+
+            val info = SiteArchiveManager.inspectInstance(cleaned, rootLabel = "htdocs")
+            assertTrue("Cleaned include/config.php must stay valid", info.isValid)
+            assertTrue(info.hasConfigPhp)
+            assertTrue(info.mikhmonSessions.isEmpty())
+            assertTrue(info.diagnostic.contains("0 serveur enregistré"))
+
+            val ctx = ApplicationProvider.getApplicationContext<Context>()
+            val probe = PhpRuntimeManager.probe(ctx)
+            // Under host JVM/Robolectric, libphp.so is not extracted in nativeLibraryDir
+            assertFalse("Host Robolectric must not fake libphp.so availability", probe.available)
+            assertTrue(probe.reason.isNotBlank())
+        } finally {
+            htdocs.deleteRecursively()
         }
     }
 }

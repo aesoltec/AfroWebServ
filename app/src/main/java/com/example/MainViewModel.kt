@@ -1,7 +1,9 @@
 package com.example
 
+import android.app.Activity
 import android.app.Application
 import android.content.Context
+import android.content.ContextWrapper
 import android.net.Uri
 import android.print.PrintAttributes
 import android.print.PrintManager
@@ -112,6 +114,11 @@ data class LocalSiteInfo(
     val isValid: Boolean = true,
     val diagnostic: String = "",
     val totalSizeBytes: Long = 0L,
+    val rootLabel: String = "www",
+    val absolutePath: String = "",
+    val hasConfigPhp: Boolean = false,
+    val hasVoucherPrint: Boolean = false,
+    val mikhmonSessions: List<String> = emptyList(),
 )
 
 class MainViewModel(application: Application) : AndroidViewModel(application) {
@@ -119,6 +126,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     private val repo = app.repository
     private var apiClient: RouterOsApiClient? = null
     private var scanJob: Job? = null
+    private var activePrintWebView: WebView? = null
 
     val settings: StateFlow<AppSettings> = repo.settings.stateIn(
         viewModelScope,
@@ -136,6 +144,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         emptyList(),
     )
     val serverState: StateFlow<ServerState> = app.webServer.state
+    val phpRuntimeState: StateFlow<com.example.server.PhpRuntimeState> = app.phpRuntime.state
 
     private val _routerMgr = MutableStateFlow(RouterManagerState())
     val routerMgr: StateFlow<RouterManagerState> = _routerMgr.asStateFlow()
@@ -194,14 +203,45 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
-    fun activateSite(folder: String) {
+    private fun resolveSiteRoot(rootLabel: String): File =
+        if (rootLabel == "htdocs") app.legacyMikhmonRoot else app.webSitesRoot
+
+    fun activateSite(folder: String, rootLabel: String = "www") {
         viewModelScope.launch {
             repo.preferences.updateActiveSite(folder)
             app.webServer.switchActiveSite(folder)
             if (serverState.value.status != com.example.server.ServerStatus.RUNNING) {
                 WebServerService.start(app, settings.value.serverPort, settings.value.bindLan, folder)
             }
-            notify("Site actif : $folder")
+            notify("Instance active : $folder ($rootLabel)")
+        }
+    }
+
+    fun openSite(site: LocalSiteInfo, onOpenUrl: (String) -> Unit) {
+        viewModelScope.launch {
+            val rootDir = resolveSiteRoot(site.rootLabel)
+            if (site.isMikhmon) {
+                val res = app.phpRuntime.ensureRunningForRoot(
+                    rootDir = rootDir,
+                    rootLabel = site.rootLabel,
+                    preferredPort = (settings.value.serverPort + 10).coerceIn(1024, 65400),
+                )
+                res.onSuccess { phpPort ->
+                    val entry = if (File(File(rootDir, site.folderName), "admin.php").isFile) "admin.php" else ""
+                    val url = "http://127.0.0.1:$phpPort/${site.folderName}/$entry"
+                    notify("Mikhmon ouvert via PHP 7.4 (127.0.0.1:$phpPort)")
+                    onOpenUrl(url)
+                }.onFailure { err ->
+                    notify("PHP indisponible : ${err.localizedMessage ?: "erreur runtime"} — ouverture en mode diagnostic HTTP 501.")
+                    activateSite(site.folderName, site.rootLabel)
+                    val pathPrefix = if (site.rootLabel == "htdocs") "htdocs/${site.folderName}" else site.folderName
+                    onOpenUrl("http://127.0.0.1:${settings.value.serverPort}/sites/$pathPrefix/")
+                }
+            } else {
+                activateSite(site.folderName, site.rootLabel)
+                val pathPrefix = if (site.rootLabel == "htdocs") "htdocs/${site.folderName}" else site.folderName
+                onOpenUrl("http://127.0.0.1:${settings.value.serverPort}/sites/$pathPrefix/")
+            }
         }
     }
 
@@ -209,7 +249,11 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     fun refreshLocalSites() {
         viewModelScope.launch(Dispatchers.IO) {
-            val statuses: List<SiteInstanceStatus> = SiteArchiveManager.listInstances(app.webSitesRoot)
+            val roots = linkedMapOf(
+                "htdocs" to app.legacyMikhmonRoot,
+                "www" to app.webSitesRoot,
+            )
+            val statuses: List<SiteInstanceStatus> = SiteArchiveManager.listInstancesAcrossRoots(roots)
             _sites.value = statuses.map { st ->
                 LocalSiteInfo(
                     folderName = st.folderName,
@@ -220,9 +264,15 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                     isValid = st.isValid,
                     diagnostic = st.diagnostic,
                     totalSizeBytes = st.totalSizeBytes,
+                    rootLabel = st.rootLabel,
+                    absolutePath = st.absolutePath,
+                    hasConfigPhp = st.hasConfigPhp,
+                    hasVoucherPrint = st.hasVoucherPrint,
+                    mikhmonSessions = st.mikhmonSessions,
                 )
             }
             app.webServer.refreshDirectoryInfo()
+            app.phpRuntime.refreshProbe()
         }
     }
 
@@ -245,10 +295,10 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
-    fun exportSiteZipToUri(context: Context, folderName: String, uri: Uri) {
+    fun exportSiteZipToUri(context: Context, folderName: String, uri: Uri, rootLabel: String = "www") {
         viewModelScope.launch(Dispatchers.IO) {
             val result = runCatching {
-                val target = File(app.webSitesRoot, folderName)
+                val target = File(resolveSiteRoot(rootLabel), folderName)
                 context.contentResolver.openOutputStream(uri)?.use { out ->
                     SiteArchiveManager.exportFolderToZip(target, out, wrapInRootName = true)
                 } ?: throw IllegalStateException("Impossible d’écrire dans le fichier choisi.")
@@ -266,8 +316,12 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     fun exportAllSitesBackupToUri(context: Context, uri: Uri, configsOnly: Boolean = false) {
         viewModelScope.launch(Dispatchers.IO) {
             val result = runCatching {
+                val roots = linkedMapOf(
+                    "htdocs" to app.legacyMikhmonRoot,
+                    "www" to app.webSitesRoot,
+                )
                 context.contentResolver.openOutputStream(uri)?.use { out ->
-                    SiteArchiveManager.exportBackupZip(app.webSitesRoot, out, configsOnly)
+                    SiteArchiveManager.exportBackupZipAcrossRoots(roots, out, configsOnly)
                 } ?: throw IllegalStateException("Impossible d’écrire dans le fichier choisi.")
             }
             withContext(Dispatchers.Main) {
@@ -280,9 +334,10 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
-    fun renameLocalSite(oldName: String, newName: String) {
+    fun renameLocalSite(oldName: String, newName: String, rootLabel: String = "www") {
         viewModelScope.launch(Dispatchers.IO) {
-            val res = SiteArchiveManager.renameSite(app.webSitesRoot, oldName, newName)
+            val root = resolveSiteRoot(rootLabel)
+            val res = SiteArchiveManager.renameSite(root, oldName, newName)
             withContext(Dispatchers.Main) {
                 res.onSuccess { clean ->
                     if (settings.value.activeSiteFolder == oldName) {
@@ -298,13 +353,14 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
-    fun deleteLocalSite(folderName: String) {
+    fun deleteLocalSite(folderName: String, rootLabel: String = "www") {
         viewModelScope.launch(Dispatchers.IO) {
-            val res = SiteArchiveManager.deleteSite(app.webSitesRoot, folderName)
+            val root = resolveSiteRoot(rootLabel)
+            val res = SiteArchiveManager.deleteSite(root, folderName)
             withContext(Dispatchers.Main) {
                 res.onSuccess {
                     refreshLocalSites()
-                    notify("Dossier '$folderName' supprimé")
+                    notify("Dossier '$folderName' ($rootLabel) supprimé")
                 }.onFailure { err ->
                     notify(err.localizedMessage ?: "Suppression impossible")
                 }
@@ -312,8 +368,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
-    fun listEditableFiles(folder: String): List<String> =
-        SiteArchiveManager.listEditableFiles(File(app.webSitesRoot, folder))
+    fun listEditableFiles(folder: String, rootLabel: String = "www"): List<String> =
+        SiteArchiveManager.listEditableFiles(File(resolveSiteRoot(rootLabel), folder))
 
     fun createLocalSite(name: String) {
         val clean = SiteArchiveManager.sanitizeFolderName(name)
@@ -336,16 +392,21 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
-    fun readSiteFile(folder: String, filename: String): String = runCatching {
-        val base = File(app.webSitesRoot, folder).canonicalFile
+    fun readSiteFile(folder: String, filename: String, rootLabel: String = "www"): String = runCatching {
+        val base = File(resolveSiteRoot(rootLabel), folder).canonicalFile
         val target = File(base, filename).canonicalFile
         if (!target.path.startsWith(base.path + File.separator)) return ""
         target.readText(Charsets.UTF_8)
     }.getOrDefault("")
 
-    fun saveSiteFile(folder: String, filename: String, content: String) {
+    fun saveSiteFile(folder: String, filename: String, content: String, rootLabel: String = "www") {
         viewModelScope.launch(Dispatchers.IO) {
-            val base = File(app.webSitesRoot, folder).apply { mkdirs() }.canonicalFile
+            val root = resolveSiteRoot(rootLabel)
+            val base = File(root, folder).canonicalFile
+            if (!base.isDirectory) {
+                withContext(Dispatchers.Main) { notify("Dossier introuvable : $folder") }
+                return@launch
+            }
             val target = File(base, filename).canonicalFile
             if (!target.path.startsWith(base.path + File.separator)) {
                 withContext(Dispatchers.Main) { notify("Chemin de fichier refusé") }
@@ -354,7 +415,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             target.parentFile?.mkdirs()
             target.writeText(content, Charsets.UTF_8)
             refreshLocalSites()
-            notify("Fichier $filename enregistré")
+            notify("Fichier $filename enregistré dans $folder ($rootLabel)")
         }
     }
 
@@ -1243,19 +1304,53 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
+    @android.annotation.SuppressLint("SetJavaScriptEnabled")
     fun printHtml(context: Context, jobName: String, html: String) {
-        val webView = WebView(context)
+        val activity = context.findActivity()
+        if (activity == null) {
+            notify("Impression impossible : contexte d’activité Android indisponible.")
+            return
+        }
+        val pm = activity.getSystemService(Context.PRINT_SERVICE) as? PrintManager
+        if (pm == null) {
+            notify("Service d’impression Android indisponible sur cet appareil.")
+            return
+        }
+        val webView = WebView(activity).apply {
+            settings.javaScriptEnabled = true
+            settings.domStorageEnabled = true
+            settings.useWideViewPort = true
+            settings.loadWithOverviewMode = true
+            settings.allowFileAccess = false
+        }
+        activePrintWebView = webView
         webView.webViewClient = object : WebViewClient() {
             override fun onPageFinished(view: WebView, url: String) {
-                val pm = context.getSystemService(PrintManager::class.java)
-                val adapter = view.createPrintDocumentAdapter(jobName)
-                pm?.print(jobName, adapter, PrintAttributes.Builder().setMediaSize(PrintAttributes.MediaSize.ISO_A4).build())
+                runCatching {
+                    val safeTitle = jobName.take(48).ifBlank { "Tickets" }
+                    val adapter = view.createPrintDocumentAdapter(safeTitle)
+                    pm.print(
+                        safeTitle,
+                        adapter,
+                        PrintAttributes.Builder().setMediaSize(PrintAttributes.MediaSize.ISO_A4).build(),
+                    )
+                }.onFailure { err ->
+                    notify("Échec impression : ${err.localizedMessage ?: "erreur PrintManager"}")
+                }
             }
         }
         webView.loadDataWithBaseURL(null, html, "text/html", "UTF-8", null)
     }
 
+    private tailrec fun Context.findActivity(): Activity? = when (this) {
+        is Activity -> this
+        is ContextWrapper -> baseContext.findActivity()
+        else -> null
+    }
+
     override fun onCleared() {
+        activePrintWebView?.destroy()
+        activePrintWebView = null
         apiClient?.disconnect()
         super.onCleared()
     }

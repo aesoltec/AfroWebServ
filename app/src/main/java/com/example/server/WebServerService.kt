@@ -23,6 +23,7 @@ class WebServerService : Service() {
         when (intent?.action) {
             ACTION_STOP -> {
                 app.webServer.stop()
+                app.phpRuntime.stop()
                 stopForeground(STOP_FOREGROUND_REMOVE)
                 stopSelf()
                 return START_NOT_STICKY
@@ -54,7 +55,10 @@ class WebServerService : Service() {
     }
 
     override fun onDestroy() {
-        (application as? AfroWebServApp)?.webServer?.stop()
+        (application as? AfroWebServApp)?.let {
+            it.webServer.stop()
+            it.phpRuntime.stop()
+        }
         super.onDestroy()
     }
 
