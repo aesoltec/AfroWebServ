@@ -1,0 +1,10 @@
+AfroWebServ.apk
+*.apk
+*.keystore
+*.jks
+pass.txt
+assets/htdocs.zip
+classes/
+classes.dex
+u.apk
+a.apk

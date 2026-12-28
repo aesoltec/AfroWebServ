@@ -1,0 +1,9 @@
+AfroWebServ 10.5 - sources
+PHP 7.4.33 (https://github.com/php/php-src, tag php-7.4.33), compile statiquement avec zig (musl).
+Extensions : session, filter, ctype, json, mbstring (sans regex).
+Mikhmon v3 (https://github.com/laksa19/mikhmonv3), licence GPL v2.
+Construction : placer android.jar (API 30) dans le dossier parent sous le nom android30.jar, puis : bash build.sh
+assets/htdocs.zip (votre Mikhmon) n'est pas inclus : ajoutez-le avant de construire.
+Android interdit accept (et chmod, rmdir... en 32 bits) : voir patch_android.py et la fin de network-arm32.c.
+La cle de signature n'est PAS dans cette archive. Gardez AfroWebServ.keystore et pass.txt a part, sans jamais les partager.
+mactelnet-src : client MAC-Telnet GPL-3.0 (github.com/kamilakis/mactelnet), modifie pour Android (iface.go, main.go). Go 1.22, CGO_ENABLED=0.
