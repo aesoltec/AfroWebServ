@@ -28,6 +28,7 @@ import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.AddCircleOutline
 import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.Download
+import androidx.compose.material.icons.filled.Lan
 import androidx.compose.material.icons.filled.Language
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.NetworkCheck
@@ -109,6 +110,7 @@ fun ScannerScreen(
     onExportFile: (String, String) -> Unit,
     onAddRouterFromScanner: (ip: String, suggestedName: String) -> Unit = { _, _ -> },
     onOpenWizard: ((ip: String, suggestedName: String) -> Unit)? = null,
+    onOpenPortScanner: (String) -> Unit = {},
     scannerViewModel: ScannerViewModel = viewModel(),
     modifier: Modifier = Modifier
 ) {
@@ -147,6 +149,12 @@ fun ScannerScreen(
                     }
                 },
                 actions = {
+                    IconButton(
+                        onClick = { onOpenPortScanner("${uiState.startIp}-${uiState.endIp}") },
+                        modifier = Modifier.testTag("btn_scanner_open_port_scan")
+                    ) {
+                        Icon(Icons.Default.Lan, contentDescription = "Scanner Ports TCP", tint = Color.White)
+                    }
                     IconButton(
                         onClick = { scannerViewModel.refreshSubnets() },
                         modifier = Modifier.testTag("btn_scanner_refresh_nets")

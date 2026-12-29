@@ -25,6 +25,7 @@ import androidx.compose.material.icons.filled.Code
 import androidx.compose.material.icons.filled.Dns
 import androidx.compose.material.icons.filled.Fingerprint
 import androidx.compose.material.icons.filled.GraphicEq
+import androidx.compose.material.icons.filled.Lan
 import androidx.compose.material.icons.filled.Language
 import androidx.compose.material.icons.filled.Radar
 import androidx.compose.material.icons.filled.Route
@@ -66,6 +67,7 @@ fun OutilsScreen(
     onOpenAfroBox: () -> Unit,
     onOpenHealth: () -> Unit,
     onOpenScanner: () -> Unit,
+    onOpenPortScanner: () -> Unit = {},
     onOpenAntennes: () -> Unit,
     onOpenAntennaAlignment: () -> Unit = {},
     onOpenSecurityAudit: () -> Unit = {},
@@ -164,6 +166,17 @@ fun OutilsScreen(
                 icon = Icons.Default.Radar,
                 testTag = "tool_scanner",
                 onClick = onOpenScanner
+            )
+        }
+
+        item {
+            ToolCard(
+                title = "Scanner Ports TCP & Services",
+                subtitle = "Audit CIDR / hôtes MikroTik · Profils ports · Bannières HTTP/SSH/FTP · CSV/JSON",
+                color = AfroInfo,
+                icon = Icons.Default.Lan,
+                testTag = "tool_port_scanner",
+                onClick = onOpenPortScanner
             )
         }
 

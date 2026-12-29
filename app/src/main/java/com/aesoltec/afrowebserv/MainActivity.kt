@@ -81,6 +81,7 @@ import com.aesoltec.afrowebserv.ui.more.PlusHubScreen
 import com.aesoltec.afrowebserv.ui.more.ServicesScreen
 import com.aesoltec.afrowebserv.data.security.AppLockManager
 import com.aesoltec.afrowebserv.ui.network.NetworkDiagnosticsScreen
+import com.aesoltec.afrowebserv.ui.network.SubnetPortScannerScreen
 import com.aesoltec.afrowebserv.ui.network.SubnetVlanScreen
 import com.aesoltec.afrowebserv.ui.noc.BackupsTerminalScreen
 import com.aesoltec.afrowebserv.ui.noc.FleetDeployScreen
@@ -102,6 +103,7 @@ import kotlinx.serialization.Serializable
 @Serializable object PlusRoute
 @Serializable data class WizardRoute(val initialIp: String = "", val initialName: String = "")
 @Serializable object ScannerRoute
+@Serializable data class PortScannerRoute(val initialTarget: String = "")
 @Serializable object AntennesRoute
 @Serializable data class AntennaAlignmentRoute(val siteId: String = "")
 @Serializable object ServerManagerRoute
@@ -599,6 +601,7 @@ class MainActivity : ComponentActivity() {
                                         navController.navigate(RouterHealthRoute(site.id))
                                     },
                                     onOpenScanner = { navController.navigate(ScannerRoute) },
+                                    onOpenPortScanner = { navController.navigate(PortScannerRoute()) },
                                     onOpenAntennes = { navController.navigate(AntennesRoute) },
                                     onOpenAntennaAlignment = {
                                         val siteId = dashboardState.selectedSite?.id.orEmpty()
@@ -674,6 +677,9 @@ class MainActivity : ComponentActivity() {
                                     onOpenWizard = { ip, name ->
                                         navController.navigate(WizardRoute(initialIp = ip, initialName = name))
                                     },
+                                    onOpenPortScanner = { rangeSpec ->
+                                        navController.navigate(PortScannerRoute(rangeSpec))
+                                    },
                                     onAddRouterFromScanner = { ip, suggestedName ->
                                         val site = MikhmonSite(
                                             id = "scan_${ip.replace(".", "_")}",
@@ -686,6 +692,23 @@ class MainActivity : ComponentActivity() {
                                             "$suggestedName ($ip) ajouté au tableau de bord",
                                             Toast.LENGTH_SHORT
                                         ).show()
+                                    }
+                                )
+                            }
+
+                            composable<PortScannerRoute> { backStackEntry ->
+                                val route = backStackEntry.toRoute<PortScannerRoute>()
+                                SubnetPortScannerScreen(
+                                    initialTarget = route.initialTarget,
+                                    onNavigateBack = { navController.popBackStack() },
+                                    onOpenWeb = { url -> navController.navigate(WebFigRoute(url)) },
+                                    onExportCsv = { csv, filename ->
+                                        pendingExportData = csv
+                                        createCsvDocLauncher.launch(filename)
+                                    },
+                                    onExportJson = { json, filename ->
+                                        pendingExportData = json
+                                        createJsonDocLauncher.launch(filename)
                                     }
                                 )
                             }
