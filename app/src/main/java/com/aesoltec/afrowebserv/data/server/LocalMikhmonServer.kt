@@ -904,7 +904,7 @@ object LocalMikhmonServer {
                 "save_session" -> {
                     val id = req.bodyParams["id"].orEmpty().ifBlank { "session_${System.currentTimeMillis()}" }
                     val name = req.bodyParams["name"].orEmpty().trim().ifEmpty { "Nouveau Routeur" }
-                    val ip = req.bodyParams["ip"].orEmpty().trim().ifEmpty { "192.168.88.1" }
+                    val ip = req.bodyParams["ip"].orEmpty().trim()
                     val port = req.bodyParams["port"]?.toIntOrNull() ?: 8728
                     val user = req.bodyParams["user"].orEmpty().trim().ifEmpty { "admin" }
                     val existing = repo.getSites().firstOrNull { it.id == id }
@@ -983,7 +983,7 @@ object LocalMikhmonServer {
             val formSite = editTarget ?: MikhmonSite(
                 id = "site_${System.currentTimeMillis()}",
                 name = "",
-                ip = "192.168.88.1",
+                ip = "",
                 port = 8728,
                 user = "admin",
                 pass = "",
@@ -1000,7 +1000,7 @@ object LocalMikhmonServer {
                 <input type="hidden" name="id" value="${esc(formSite.id)}">
                 <label>Nom de la session<input name="name" value="${esc(formSite.name)}" placeholder="ex: AES-Technologie" required></label>
                 <label>Nom du hotspot<input name="hotspot" value="${esc(formSite.hotspotName)}" placeholder="ex: AES WIFI ZONE" required></label>
-                <label>IP MikroTik (API)<input name="ip" value="${esc(formSite.ip)}" required></label>
+                <label>IP ou hôte MikroTik (API)<input name="ip" value="${esc(formSite.ip)}" placeholder="IP dynamique ou hôte du routeur" required></label>
                 <label>Port API<input name="port" type="number" value="${formSite.port}" required></label>
                 <label>Utilisateur API<input name="user" value="${esc(formSite.user)}" required></label>
                 <label>Mot de passe API<input name="pass" type="password" placeholder="${if (editTarget != null) "Laisser vide pour conserver" else "Mot de passe routeur"}"></label>
@@ -1124,7 +1124,7 @@ object LocalMikhmonServer {
         }
         return sites.firstOrNull { it.id == selectedId }
             ?: sites.firstOrNull()
-            ?: MikhmonSite("default", "MikroTik", "192.168.88.1")
+            ?: MikhmonSite("default", "MikroTik", "")
     }
 
     private suspend fun handleMikhmonAppRoute(

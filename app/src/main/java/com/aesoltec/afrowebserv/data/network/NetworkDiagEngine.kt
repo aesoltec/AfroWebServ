@@ -16,6 +16,8 @@ import java.net.DatagramSocket
 import java.net.InetAddress
 import java.net.InetSocketAddress
 import java.net.Socket
+import java.text.SimpleDateFormat
+import java.util.Date
 import java.util.Locale
 
 data class TraceHop(
@@ -462,7 +464,11 @@ object NetworkDiagEngine {
         timeoutMs: Int = 550
     ): List<Pair<String, Long?>> = coroutineScope {
         val parts = subnetPrefixOrIp.trim().substringBefore("/").split(".")
-        val prefix = if (parts.size >= 3) "${parts[0]}.${parts[1]}.${parts[2]}" else "192.168.88"
+        val prefix = if (parts.size >= 3 && parts[0].toIntOrNull() != null) {
+            "${parts[0]}.${parts[1]}.${parts[2]}"
+        } else {
+            NetsUtil.getPrimaryPrefix()?.removeSuffix(".") ?: return@coroutineScope emptyList()
+        }
         targets.distinct().filter { it in 1..254 }.map { octet ->
             val ip = "$prefix.$octet"
             async(Dispatchers.IO) {
@@ -487,10 +493,71 @@ object NetworkDiagEngine {
 
     fun exportTraceCsv(target: String, source: String, hops: List<TraceHop>): String {
         val sb = StringBuilder()
+        fun esc(s: String) = "\"${s.replace("\"", "\"\"")}\""
+        val now = SimpleDateFormat("yyyy-MM-dd HH:mm:ss", Locale.US).format(Date())
+        sb.append("# Rapport Packet Tracer AfroWebServ,$now\n")
+        sb.append("# Source,${esc(source)},Cible,${esc(target)},Sauts,${hops.size}\n")
         sb.append("source,target,hop,ip,hostname,rtt_ms,loss_pct,status\n")
         hops.forEach { h ->
             val rtt = h.rttMs?.let { String.format(Locale.ROOT, "%.2f", it) } ?: ""
-            sb.append("\"$source\",\"$target\",${h.hop},\"${h.ip}\",\"${h.hostname}\",$rtt,${h.lossPct},${h.status}\n")
+            sb.append("${esc(source)},${esc(target)},${h.hop},${esc(h.ip)},${esc(h.hostname)},$rtt,${h.lossPct},${h.status}\n")
+        }
+        return sb.toString()
+    }
+
+    fun exportDiagnosticLogsCsv(
+        probeTarget: String,
+        portResults: List<PortProbeResult>,
+        subnetResults: List<Pair<String, Long?>>,
+        traceTarget: String,
+        traceSource: String,
+        traceHops: List<TraceHop>,
+        deviceIpInfo: DeviceIpInfo? = null
+    ): String {
+        val sb = StringBuilder()
+        fun esc(s: String) = "\"${s.replace("\"", "\"\"")}\""
+        val now = SimpleDateFormat("yyyy-MM-dd HH:mm:ss", Locale.US).format(Date())
+        sb.append("# Journal Diagnostic Reseau AfroWebServ,$now\n")
+        if (deviceIpInfo != null) {
+            sb.append("# Appareil,${esc(deviceIpInfo.ip)},Interface,${esc("${deviceIpInfo.connectionType} (${deviceIpInfo.interfaceName})")},Passerelle,${esc(deviceIpInfo.gatewayIp ?: "")}\n")
+        }
+        sb.append("Section,Cible,Element_ou_Port,Statut,Latence_ms,Details\n")
+        portResults.forEach { p ->
+            sb.append(
+                listOf(
+                    esc("MATRICE_PORTS"),
+                    esc(probeTarget),
+                    esc("TCP ${p.port} (${p.service})"),
+                    esc(if (p.open) "OUVERT" else "FERME"),
+                    p.latencyMs?.toString() ?: "",
+                    esc("")
+                ).joinToString(",")
+            ).append('\n')
+        }
+        subnetResults.forEach { (ip, ms) ->
+            sb.append(
+                listOf(
+                    esc("SONDE_SOUS_RESEAU"),
+                    esc(ip),
+                    esc("LAN /24"),
+                    esc(if (ms != null) "EN_LIGNE" else "INJOIGNABLE"),
+                    ms?.toString() ?: "",
+                    esc("")
+                ).joinToString(",")
+            ).append('\n')
+        }
+        traceHops.forEach { h ->
+            val rtt = h.rttMs?.let { String.format(Locale.ROOT, "%.2f", it) } ?: ""
+            sb.append(
+                listOf(
+                    esc("PACKET_TRACER"),
+                    esc(traceTarget),
+                    esc("Hop ${h.hop} (${h.ip})"),
+                    esc(h.status),
+                    rtt,
+                    esc("${h.hostname} | perte=${h.lossPct}% | source=$traceSource")
+                ).joinToString(",")
+            ).append('\n')
         }
         return sb.toString()
     }

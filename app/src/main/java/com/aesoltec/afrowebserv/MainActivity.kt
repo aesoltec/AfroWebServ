@@ -79,8 +79,10 @@ import com.aesoltec.afrowebserv.ui.more.LibresScreen
 import com.aesoltec.afrowebserv.ui.more.LicenceScreen
 import com.aesoltec.afrowebserv.ui.more.PlusHubScreen
 import com.aesoltec.afrowebserv.ui.more.ServicesScreen
+import com.aesoltec.afrowebserv.data.network.DiagnosticCsvExporter
 import com.aesoltec.afrowebserv.data.security.AppLockManager
 import com.aesoltec.afrowebserv.ui.network.NetworkDiagnosticsScreen
+import com.aesoltec.afrowebserv.ui.network.SpeedTestScreen
 import com.aesoltec.afrowebserv.ui.network.SubnetPortScannerScreen
 import com.aesoltec.afrowebserv.ui.network.SubnetVlanScreen
 import com.aesoltec.afrowebserv.ui.noc.BackupsTerminalScreen
@@ -104,6 +106,7 @@ import kotlinx.serialization.Serializable
 @Serializable data class WizardRoute(val initialIp: String = "", val initialName: String = "")
 @Serializable object ScannerRoute
 @Serializable data class PortScannerRoute(val initialTarget: String = "")
+@Serializable data class SpeedTestRoute(val initialHost: String = "")
 @Serializable object AntennesRoute
 @Serializable data class AntennaAlignmentRoute(val siteId: String = "")
 @Serializable object ServerManagerRoute
@@ -517,6 +520,11 @@ class MainActivity : ComponentActivity() {
                                     onToggleSnmpLive = { dashboardViewModel.toggleSnmpLive() },
                                     onSaveSnmpConfig = { config -> dashboardViewModel.saveSnmpConfig(config) },
                                     onOpenSubnetVlan = { navController.navigate(SubnetVlanRoute) },
+                                    onOpenSpeedTest = { navController.navigate(SpeedTestRoute()) },
+                                    onExportHeatmapCsv = {
+                                        pendingExportData = dashboardViewModel.exportHeatmapCsv()
+                                        createCsvDocLauncher.launch("heatmap-ping-resume.csv")
+                                    },
                                     onDiscoverMndp = { dashboardViewModel.discoverMikroTikMndp() },
                                     onDismissMndpDialog = { dashboardViewModel.dismissMndpDialog() },
                                     onOpenAfroBox = { site ->
@@ -581,25 +589,24 @@ class MainActivity : ComponentActivity() {
                             }
 
                             composable<OutilsRoute> {
+                                fun fallbackSite(): MikhmonSite =
+                                    dashboardState.selectedSite
+                                        ?: dashboardState.sites.firstOrNull { it.ip.isNotBlank() }
+                                        ?: MikhmonSite(
+                                            id = "default",
+                                            name = "MikroTik",
+                                            ip = dashboardState.deviceIpInfo?.gatewayIp.orEmpty()
+                                        )
                                 OutilsScreen(
                                     onOpenServerManager = { navController.navigate(ServerManagerRoute) },
                                     onOpenWizard = { navController.navigate(WizardRoute()) },
                                     onOpenWebFig = {
-                                        val target = dashboardState.selectedSite?.ip ?: "192.168.88.1"
+                                        val target = dashboardState.selectedSite?.ip?.takeIf { it.isNotBlank() }
+                                            ?: dashboardState.deviceIpInfo?.gatewayIp.orEmpty()
                                         navController.navigate(WebFigRoute(target))
                                     },
-                                    onOpenAfroBox = {
-                                        val site = dashboardState.selectedSite
-                                            ?: dashboardState.sites.firstOrNull()
-                                            ?: MikhmonSite("default", "MikroTik", "192.168.88.1")
-                                        navController.navigate(AfroBoxRoute(site.id))
-                                    },
-                                    onOpenHealth = {
-                                        val site = dashboardState.selectedSite
-                                            ?: dashboardState.sites.firstOrNull()
-                                            ?: MikhmonSite("default", "MikroTik", "192.168.88.1")
-                                        navController.navigate(RouterHealthRoute(site.id))
-                                    },
+                                    onOpenAfroBox = { navController.navigate(AfroBoxRoute(fallbackSite().id)) },
+                                    onOpenHealth = { navController.navigate(RouterHealthRoute(fallbackSite().id)) },
                                     onOpenScanner = { navController.navigate(ScannerRoute) },
                                     onOpenPortScanner = { navController.navigate(PortScannerRoute()) },
                                     onOpenAntennes = { navController.navigate(AntennesRoute) },
@@ -607,31 +614,20 @@ class MainActivity : ComponentActivity() {
                                         val siteId = dashboardState.selectedSite?.id.orEmpty()
                                         navController.navigate(AntennaAlignmentRoute(siteId))
                                     },
-                                    onOpenSecurityAudit = {
-                                        val site = dashboardState.selectedSite
-                                            ?: dashboardState.sites.firstOrNull()
-                                            ?: MikhmonSite("default", "MikroTik", "192.168.88.1")
-                                        navController.navigate(SecurityAuditRoute(site.id))
-                                    },
-                                    onOpenBackupsTerminal = {
-                                        val site = dashboardState.selectedSite
-                                            ?: dashboardState.sites.firstOrNull()
-                                            ?: MikhmonSite("default", "MikroTik", "192.168.88.1")
-                                        navController.navigate(BackupsTerminalRoute(site.id))
-                                    },
-                                    onOpenNetworkDiag = {
-                                        val site = dashboardState.selectedSite
-                                            ?: dashboardState.sites.firstOrNull()
-                                            ?: MikhmonSite("default", "MikroTik", "192.168.88.1")
-                                        navController.navigate(NetworkDiagRoute(site.id))
-                                    },
+                                    onOpenSecurityAudit = { navController.navigate(SecurityAuditRoute(fallbackSite().id)) },
+                                    onOpenBackupsTerminal = { navController.navigate(BackupsTerminalRoute(fallbackSite().id)) },
+                                    onOpenNetworkDiag = { navController.navigate(NetworkDiagRoute(fallbackSite().id)) },
                                     onOpenSubnetVlan = { navController.navigate(SubnetVlanRoute) },
-                                    onOpenScriptRunner = {
-                                        val site = dashboardState.selectedSite
-                                            ?: dashboardState.sites.firstOrNull()
-                                            ?: MikhmonSite("default", "MikroTik", "192.168.88.1")
-                                        navController.navigate(ScriptRunnerRoute(site.id))
+                                    onOpenSpeedTest = { navController.navigate(SpeedTestRoute()) },
+                                    onExportDiagnosticReportCsv = {
+                                        pendingExportData = DiagnosticCsvExporter.buildUnifiedReportCsv(
+                                            context = applicationContext,
+                                            heatmapNodes = dashboardState.heatmapNodes,
+                                            deviceIpInfo = dashboardState.deviceIpInfo
+                                        )
+                                        createCsvDocLauncher.launch("rapport-diagnostic-complet.csv")
                                     },
+                                    onOpenScriptRunner = { navController.navigate(ScriptRunnerRoute(fallbackSite().id)) },
                                     onOpenFleetDeploy = { navController.navigate(FleetDeployRoute) },
                                     onOpenAppLockSettings = { showAppLockSettings = true }
                                 )
@@ -713,6 +709,22 @@ class MainActivity : ComponentActivity() {
                                 )
                             }
 
+                            composable<SpeedTestRoute> { backStackEntry ->
+                                val route = backStackEntry.toRoute<SpeedTestRoute>()
+                                SpeedTestScreen(
+                                    initialHost = route.initialHost,
+                                    onNavigateBack = { navController.popBackStack() },
+                                    onExportCsv = { csv, filename ->
+                                        pendingExportData = csv
+                                        createCsvDocLauncher.launch(filename)
+                                    },
+                                    onExportJson = { json, filename ->
+                                        pendingExportData = json
+                                        createJsonDocLauncher.launch(filename)
+                                    }
+                                )
+                            }
+
                             composable<AntennesRoute> {
                                 AntennesScreen(
                                     onNavigateBack = { navController.popBackStack() },
@@ -762,7 +774,7 @@ class MainActivity : ComponentActivity() {
                                 val route = backStackEntry.toRoute<AfroBoxRoute>()
                                 val site = dashboardState.sites.firstOrNull { it.id == route.siteId }
                                     ?: dashboardState.selectedSite
-                                    ?: MikhmonSite("default", "MikroTik", "192.168.88.1")
+                                    ?: MikhmonSite("default", "MikroTik", dashboardState.deviceIpInfo?.gatewayIp.orEmpty())
                                 AfroBoxScreen(
                                     site = site,
                                     onNavigateBack = { navController.popBackStack() }
@@ -773,7 +785,7 @@ class MainActivity : ComponentActivity() {
                                 val route = backStackEntry.toRoute<RouterHealthRoute>()
                                 val site = dashboardState.sites.firstOrNull { it.id == route.siteId }
                                     ?: dashboardState.selectedSite
-                                    ?: MikhmonSite("default", "MikroTik", "192.168.88.1")
+                                    ?: MikhmonSite("default", "MikroTik", dashboardState.deviceIpInfo?.gatewayIp.orEmpty())
                                 RouterHealthScreen(
                                     site = site,
                                     onNavigateBack = { navController.popBackStack() },
@@ -792,7 +804,7 @@ class MainActivity : ComponentActivity() {
                                 val route = backStackEntry.toRoute<SecurityAuditRoute>()
                                 val site = dashboardState.sites.firstOrNull { it.id == route.siteId }
                                     ?: dashboardState.selectedSite
-                                    ?: MikhmonSite("default", "MikroTik", "192.168.88.1")
+                                    ?: MikhmonSite("default", "MikroTik", dashboardState.deviceIpInfo?.gatewayIp.orEmpty())
                                 SecurityAuditScreen(
                                     site = site,
                                     onNavigateBack = { navController.popBackStack() }
@@ -803,7 +815,7 @@ class MainActivity : ComponentActivity() {
                                 val route = backStackEntry.toRoute<BackupsTerminalRoute>()
                                 val site = dashboardState.sites.firstOrNull { it.id == route.siteId }
                                     ?: dashboardState.selectedSite
-                                    ?: MikhmonSite("default", "MikroTik", "192.168.88.1")
+                                    ?: MikhmonSite("default", "MikroTik", dashboardState.deviceIpInfo?.gatewayIp.orEmpty())
                                 BackupsTerminalScreen(
                                     site = site,
                                     onNavigateBack = { navController.popBackStack() },
@@ -822,7 +834,7 @@ class MainActivity : ComponentActivity() {
                                 val route = backStackEntry.toRoute<NetworkDiagRoute>()
                                 val site = dashboardState.sites.firstOrNull { it.id == route.siteId }
                                     ?: dashboardState.selectedSite
-                                    ?: MikhmonSite("default", "MikroTik", "192.168.88.1")
+                                    ?: MikhmonSite("default", "MikroTik", dashboardState.deviceIpInfo?.gatewayIp.orEmpty())
                                 NetworkDiagnosticsScreen(
                                     site = site,
                                     onNavigateBack = { navController.popBackStack() },
@@ -847,7 +859,7 @@ class MainActivity : ComponentActivity() {
                                 val route = backStackEntry.toRoute<ScriptRunnerRoute>()
                                 val site = dashboardState.sites.firstOrNull { it.id == route.siteId }
                                     ?: dashboardState.selectedSite
-                                    ?: MikhmonSite("default", "MikroTik", "192.168.88.1")
+                                    ?: MikhmonSite("default", "MikroTik", dashboardState.deviceIpInfo?.gatewayIp.orEmpty())
                                 ScriptRunnerScreen(
                                     site = site,
                                     allSites = dashboardState.sites.ifEmpty { listOf(site) },

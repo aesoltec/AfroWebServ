@@ -25,8 +25,8 @@ enum class ScannerFilter(val label: String) {
 }
 
 data class ScannerUiState(
-    val startIp: String = "192.168.1.1",
-    val endIp: String = "192.168.1.254",
+    val startIp: String = "",
+    val endIp: String = "",
     val subnets: List<NetworkInfo> = emptyList(),
     val selectedFilter: ScannerFilter = ScannerFilter.ALL,
     val searchQuery: String = "",
@@ -77,8 +77,8 @@ class ScannerViewModel(application: Application) : AndroidViewModel(application)
         _uiState.update {
             it.copy(
                 subnets = nets,
-                startIp = "${prefix}1",
-                endIp = "${prefix}254"
+                startIp = if (prefix != null) "${prefix}1" else "",
+                endIp = if (prefix != null) "${prefix}254" else ""
             )
         }
     }

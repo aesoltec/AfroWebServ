@@ -23,6 +23,7 @@ import androidx.compose.material.icons.filled.ChevronRight
 import androidx.compose.material.icons.filled.CloudSync
 import androidx.compose.material.icons.filled.Code
 import androidx.compose.material.icons.filled.Dns
+import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.Fingerprint
 import androidx.compose.material.icons.filled.GraphicEq
 import androidx.compose.material.icons.filled.Lan
@@ -74,6 +75,8 @@ fun OutilsScreen(
     onOpenBackupsTerminal: () -> Unit = {},
     onOpenNetworkDiag: () -> Unit = {},
     onOpenSubnetVlan: () -> Unit = {},
+    onOpenSpeedTest: () -> Unit = {},
+    onExportDiagnosticReportCsv: () -> Unit = {},
     onOpenScriptRunner: () -> Unit = {},
     onOpenFleetDeploy: () -> Unit = {},
     onOpenAppLockSettings: () -> Unit = {},
@@ -243,6 +246,28 @@ fun OutilsScreen(
                 icon = Icons.Default.AccountTree,
                 testTag = "tool_subnet_vlan",
                 onClick = onOpenSubnetVlan
+            )
+        }
+
+        item {
+            ToolCard(
+                title = "Test de Débit, Jitter & Courbes",
+                subtitle = "Download / Upload Mbps · Jitter RFC 3550 · Pertes · Journal & CSV",
+                color = AfroInfo,
+                icon = Icons.Default.Speed,
+                testTag = "tool_speed_test",
+                onClick = onOpenSpeedTest
+            )
+        }
+
+        item {
+            ToolCard(
+                title = "Exporter Rapport Diagnostic (CSV)",
+                subtitle = "Compilation CSV : Heatmap Ping · Scan Ports · Tests Débit · Antennes",
+                color = AfroSuccess,
+                icon = Icons.Default.Download,
+                testTag = "tool_export_diag_csv",
+                onClick = onExportDiagnosticReportCsv
             )
         }
 

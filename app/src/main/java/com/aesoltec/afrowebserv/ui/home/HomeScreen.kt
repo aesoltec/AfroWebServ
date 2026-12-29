@@ -45,6 +45,7 @@ import androidx.compose.material.icons.filled.Radar
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Router
 import androidx.compose.material.icons.filled.Settings
+import androidx.compose.material.icons.filled.Speed
 import androidx.compose.material.icons.filled.TableChart
 import androidx.compose.material.icons.filled.Upload
 import androidx.compose.material.icons.filled.Warning
@@ -161,6 +162,8 @@ fun HomeScreen(
     onToggleSnmpLive: () -> Unit = {},
     onSaveSnmpConfig: (SnmpConfig) -> Unit = {},
     onOpenSubnetVlan: () -> Unit = {},
+    onOpenSpeedTest: () -> Unit = {},
+    onExportHeatmapCsv: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val lifecycleOwner = LocalLifecycleOwner.current
@@ -289,7 +292,8 @@ fun HomeScreen(
                     onToggleLive = onToggleHeatmapLive,
                     onAddCustomNode = onAddCustomHeatmapNode,
                     onRemoveCustomNode = onRemoveCustomHeatmapNode,
-                    onOpenNodeWeb = onOpenWebFig
+                    onOpenNodeWeb = onOpenWebFig,
+                    onExportCsv = onExportHeatmapCsv
                 )
             }
         }
@@ -305,6 +309,7 @@ fun HomeScreen(
                     isPolling = uiState.isSnmpPolling,
                     isLive = uiState.isSnmpLive,
                     defaultHost = selectedSite?.ip.orEmpty(),
+                    suggestedGateway = uiState.deviceIpInfo?.gatewayIp.orEmpty(),
                     onPollNow = onPollSnmpNow,
                     onToggleLive = onToggleSnmpLive,
                     onSaveConfig = onSaveSnmpConfig
@@ -390,17 +395,33 @@ fun HomeScreen(
                         icon = Icons.Default.Language,
                         color = AfroInfo,
                         modifier = Modifier.weight(1f).testTag("btn_quick_webfig"),
-                        onClick = { onOpenWebFig(selectedSite?.ip ?: "192.168.88.1") }
+                        onClick = {
+                            val target = selectedSite?.ip?.takeIf { it.isNotBlank() }
+                                ?: uiState.deviceIpInfo?.gatewayIp.orEmpty()
+                            onOpenWebFig(target)
+                        }
                     )
                 }
                 Spacer(modifier = Modifier.height(10.dp))
-                CompactToolChip(
-                    title = "Calculateur VLAN & CIDR (VLSM / .rsc)",
-                    icon = Icons.Default.AccountTree,
-                    color = AfroGreenPrimary,
-                    modifier = Modifier.fillMaxWidth().testTag("btn_quick_subnet_vlan"),
-                    onClick = onOpenSubnetVlan
-                )
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    CompactToolChip(
+                        title = "VLAN & CIDR",
+                        icon = Icons.Default.AccountTree,
+                        color = AfroGreenPrimary,
+                        modifier = Modifier.weight(1f).testTag("btn_quick_subnet_vlan"),
+                        onClick = onOpenSubnetVlan
+                    )
+                    CompactToolChip(
+                        title = "Test Débit",
+                        icon = Icons.Default.Speed,
+                        color = AfroInfo,
+                        modifier = Modifier.weight(1f).testTag("btn_quick_speed_test"),
+                        onClick = onOpenSpeedTest
+                    )
+                }
             }
         }
 
@@ -456,7 +477,7 @@ fun HomeScreen(
                         editingSite = MikhmonSite(
                             id = "site_${System.currentTimeMillis()}",
                             name = "",
-                            ip = "192.168.88.1",
+                            ip = uiState.deviceIpInfo?.gatewayIp.orEmpty(),
                             port = 8728,
                             user = "admin",
                             pass = ""
@@ -572,6 +593,7 @@ fun HomeScreen(
         EditRouterDialog(
             initialSite = siteToEdit,
             isNew = isCreatingSite,
+            suggestedGateway = uiState.deviceIpInfo?.gatewayIp.orEmpty(),
             onDismiss = { editingSite = null },
             onSave = { updated ->
                 onSaveSite(updated)
@@ -1050,6 +1072,7 @@ private fun DashboardHeroHeader(
                     .padding(horizontal = 12.dp, vertical = 6.dp)
             ) {
                 val isOnline = telemetry?.reachable == true
+                val hasIp = !selectedSite?.ip.isNullOrBlank()
                 Box(
                     modifier = Modifier
                         .size(9.dp)
@@ -1058,6 +1081,7 @@ private fun DashboardHeroHeader(
                             when {
                                 isRefreshing -> Color(0xFFFFD54F)
                                 isOnline -> Color(0xFF00E676)
+                                !hasIp -> Color(0xFFFFD54F)
                                 else -> Color(0xFFFF8A65)
                             }
                         )
@@ -1066,7 +1090,8 @@ private fun DashboardHeroHeader(
                 val statusLabel = when {
                     isRefreshing -> "Connexion à ${selectedSite?.ip ?: "..."}…"
                     isOnline -> "Routeur en ligne · ${selectedSite?.ip} (${telemetry?.latencyMs ?: 0} ms)"
-                    else -> "Routeur hors ligne · ${selectedSite?.ip ?: "Aucun"}"
+                    !hasIp -> "Adresse IP routeur libre à définir"
+                    else -> "Routeur hors ligne · ${selectedSite?.ip}"
                 }
                 Text(
                     text = statusLabel,
@@ -1157,10 +1182,12 @@ private fun MikroTikStatusCard(
 
                 // Hotspot Server status badge
                 val hsServer = telemetry?.hotspotServers?.firstOrNull()
+                val hasIp = !site?.ip.isNullOrBlank()
                 Surface(
                     color = when {
                         telemetry?.reachable == true && hsServer != null && !hsServer.disabled -> AfroSuccessContainer
                         telemetry?.reachable == true -> AfroGoldContainer
+                        !hasIp -> AfroGoldContainer
                         else -> AfroErrorContainer
                     },
                     shape = RoundedCornerShape(20.dp)
@@ -1169,11 +1196,13 @@ private fun MikroTikStatusCard(
                         text = when {
                             telemetry?.reachable == true && hsServer != null && !hsServer.disabled -> "Hotspot Actif"
                             telemetry?.reachable == true -> "API Prête"
+                            !hasIp -> "IP à définir"
                             else -> "Déconnecté"
                         },
                         color = when {
                             telemetry?.reachable == true && hsServer != null && !hsServer.disabled -> AfroGreenDark
                             telemetry?.reachable == true -> AfroGoldDark
+                            !hasIp -> AfroGoldDark
                             else -> AfroError
                         },
                         style = MaterialTheme.typography.labelMedium,
@@ -1256,8 +1285,12 @@ private fun MikroTikStatusCard(
             } else {
                 Spacer(modifier = Modifier.height(12.dp))
                 Text(
-                    text = telemetry?.errorMessage
-                        ?: "Activez le service API (port 8728) sur votre MikroTik ou vérifiez la connexion Wi-Fi.",
+                    text = when {
+                        site == null || site.ip.isBlank() ->
+                            "Aucune adresse IP routeur figée : touchez « Configurer IP / API » pour saisir librement l'IP de votre MikroTik ou utilisez la découverte MNDP."
+                        telemetry?.errorMessage != null -> telemetry.errorMessage
+                        else -> "Activez le service API (port ${site.port}) sur ${site.ip} ou vérifiez la connexion Wi-Fi."
+                    },
                     style = MaterialTheme.typography.bodyMedium,
                     color = AfroTextMuted
                 )
@@ -1531,7 +1564,11 @@ fun MikhmonCard(
                     }
                 }
                 Text(
-                    text = "Toucher pour ouvrir · ${site.ip}:${site.port}",
+                    text = if (site.ip.isBlank()) {
+                        "Toucher pour ouvrir · IP libre à configurer"
+                    } else {
+                        "Toucher pour ouvrir · ${site.ip}:${site.port}"
+                    },
                     fontFamily = JetBrainsMonoFontFamily,
                     fontSize = 11.sp,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -1578,7 +1615,12 @@ fun MikhmonCard(
                         }
                     )
                     DropdownMenuItem(
-                        text = { Text("Ouvrir WebFig (${site.ip})") },
+                        text = {
+                            Text(
+                                if (site.ip.isBlank()) "Ouvrir WebFig (IP libre)"
+                                else "Ouvrir WebFig (${site.ip})"
+                            )
+                        },
                         onClick = {
                             menuExpanded = false
                             onOpenWebFig()
@@ -1684,6 +1726,7 @@ fun QuickToolButton(
 private fun EditRouterDialog(
     initialSite: MikhmonSite,
     isNew: Boolean,
+    suggestedGateway: String = "",
     onDismiss: () -> Unit,
     onSave: (MikhmonSite) -> Unit
 ) {
@@ -1703,8 +1746,22 @@ private fun EditRouterDialog(
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 OutlinedTextField(value = name, onValueChange = { name = it }, label = { Text("Nom du site") }, singleLine = true)
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    OutlinedTextField(value = ip, onValueChange = { ip = it }, label = { Text("IP Routeur") }, singleLine = true, modifier = Modifier.weight(2f))
+                    OutlinedTextField(
+                        value = ip,
+                        onValueChange = { ip = it },
+                        label = { Text("IP / Hôte libre") },
+                        placeholder = { Text("ex: 10.0.3.1 ou hôte") },
+                        singleLine = true,
+                        modifier = Modifier.weight(2f)
+                    )
                     OutlinedTextField(value = port, onValueChange = { port = it }, label = { Text("Port API") }, singleLine = true, modifier = Modifier.weight(1f))
+                }
+                if (suggestedGateway.isNotBlank() && ip.trim() != suggestedGateway) {
+                    FilterChip(
+                        selected = false,
+                        onClick = { ip = suggestedGateway },
+                        label = { Text("Utiliser passerelle détectée : $suggestedGateway", fontSize = 11.sp) }
+                    )
                 }
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     OutlinedTextField(value = user, onValueChange = { user = it }, label = { Text("Utilisateur API") }, singleLine = true, modifier = Modifier.weight(1f))

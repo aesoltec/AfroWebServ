@@ -263,7 +263,7 @@ fun WebFigScreen(
                             fontSize = 13.sp,
                             color = AfroTextInk
                         ),
-                        placeholder = { Text("http://192.168.88.1", fontSize = 13.sp, color = AfroTextMuted) },
+                        placeholder = { Text("http://ip-du-routeur", fontSize = 13.sp, color = AfroTextMuted) },
                         colors = OutlinedTextFieldDefaults.colors(
                             focusedContainerColor = Color.White,
                             unfocusedContainerColor = Color.White,
@@ -610,7 +610,10 @@ private fun isPrivateOrLocalHost(host: String): Boolean {
 }
 
 private suspend fun resolveBestWebUrl(context: Context, raw: String): String = withContext(Dispatchers.IO) {
-    val trimmed = raw.trim().ifEmpty { "192.168.88.1" }
+    val trimmed = raw.trim().ifEmpty {
+        com.aesoltec.afrowebserv.data.network.NetsUtil.getSuggestedRouterIp()
+            ?: LocalMikhmonServer.status.value.baseUrl
+    }
     val withoutScheme = trimmed.removePrefix("http://").removePrefix("https://")
     val hostPortPart = withoutScheme.substringBefore("/")
     val pathSuffix = if (withoutScheme.contains("/")) "/" + withoutScheme.substringAfter("/") else ""

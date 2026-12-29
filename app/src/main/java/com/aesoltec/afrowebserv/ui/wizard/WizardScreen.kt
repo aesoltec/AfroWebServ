@@ -116,7 +116,11 @@ fun WizardScreen(
     val savedSites = remember { MikhmonRepository(context).getSites() }
 
     var config by remember {
-        val defaultIp = initialIp.ifBlank { prefs.getString("ip", "192.168.88.1") ?: "192.168.88.1" }
+        val defaultIp = initialIp.ifBlank {
+            prefs.getString("ip", "").orEmpty().ifBlank {
+                com.aesoltec.afrowebserv.data.network.NetsUtil.getSuggestedRouterIp().orEmpty()
+            }
+        }
         val defaultName = initialName.ifBlank { prefs.getString("routerName", "AFRO-ZONE") ?: "AFRO-ZONE" }
         val defaultLan = prefs.getString("routerIpWithMask", "10.10.10.1/24") ?: "10.10.10.1/24"
         val (pStart, pEnd) = RouterOsWizardEngine.suggestPoolForCidr(defaultLan)

@@ -144,11 +144,12 @@ fun SubnetPortScannerScreen(
     val defaultTarget = remember(initialTarget, localNets, selectedSite) {
         initialTarget.trim().ifEmpty {
             localNets.firstOrNull { !it.isVpn }?.subnet
-                ?: selectedSite?.ip?.let { ip ->
+                ?: selectedSite?.ip?.takeIf { it.isNotBlank() }?.let { ip ->
                     val prefix = ip.substringBeforeLast('.', "")
-                    if (prefix.isNotEmpty()) "$prefix.0/24" else "192.168.88.0/24"
+                    if (prefix.isNotEmpty()) "$prefix.0/24" else ""
                 }
-                ?: "192.168.88.0/24"
+                ?: NetsUtil.getPrimaryPrefix()?.let { "${it}0/24" }
+                ?: ""
         }
     }
 
@@ -324,7 +325,7 @@ fun SubnetPortScannerScreen(
                     IconButton(
                         onClick = {
                             onExportCsv(
-                                SubnetPortScannerEngine.exportCsv(discoveredHosts),
+                                SubnetPortScannerEngine.exportCsv(discoveredHosts, targetInput),
                                 "scan-ports-tcp.csv"
                             )
                         },
@@ -431,7 +432,7 @@ fun SubnetPortScannerScreen(
                                 targetInput = it
                             },
                             label = { Text("Sous-réseau CIDR, plage IP ou hôte") },
-                            placeholder = { Text("192.168.88.0/24 ou 10.10.10.1-50") },
+                            placeholder = { Text("CIDR, plage IP ou hôte libre") },
                             singleLine = true,
                             textStyle = TextStyle(fontFamily = JetBrainsMonoFontFamily, fontSize = 14.sp),
                             modifier = Modifier.fillMaxWidth().testTag("input_port_scan_target")

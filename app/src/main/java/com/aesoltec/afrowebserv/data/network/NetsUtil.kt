@@ -19,7 +19,8 @@ data class DeviceIpInfo(
     val interfaceName: String,
     val connectionType: String,
     val subnet: String = "",
-    val vpnIp: String? = null
+    val vpnIp: String? = null,
+    val gatewayIp: String? = null
 )
 
 object NetsUtil {
@@ -82,7 +83,8 @@ object NetsUtil {
                 interfaceName = primaryLan.interfaceName,
                 connectionType = classifyInterface(primaryLan.interfaceName),
                 subnet = primaryLan.subnet,
-                vpnIp = vpnNet?.ip
+                vpnIp = vpnNet?.ip,
+                gatewayIp = detectDefaultGatewayIp(primaryLan.interfaceName, primaryLan.ip)
             )
         }
 
@@ -128,18 +130,65 @@ object NetsUtil {
         else -> "LAN"
     }
 
+    fun detectDefaultGatewayIp(preferredIface: String? = null, localIp: String? = null): String? {
+        try {
+            val routeFile = java.io.File("/proc/net/route")
+            if (routeFile.canRead()) {
+                val candidates = mutableListOf<Pair<String, String>>()
+                routeFile.forEachLine { line ->
+                    val cols = line.trim().split(Regex("\\s+"))
+                    if (cols.size >= 4) {
+                        val iface = cols[0]
+                        val destHex = cols[1]
+                        val gwHex = cols[2]
+                        val flags = cols[3].toIntOrNull(16) ?: 0
+                        // Default route (dest 00000000) with RTF_UP (0x1) & RTF_GATEWAY (0x2)
+                        if (destHex == "00000000" && (flags and 0x3) == 0x3 && gwHex.length == 8) {
+                            val gwRaw = gwHex.toLongOrNull(16) ?: 0L
+                            if (gwRaw != 0L) {
+                                // /proc/net/route stores IPv4 in little-endian hex on Android/Linux ARM/x86
+                                val b0 = (gwRaw and 0xFF).toInt()
+                                val b1 = ((gwRaw shr 8) and 0xFF).toInt()
+                                val b2 = ((gwRaw shr 16) and 0xFF).toInt()
+                                val b3 = ((gwRaw shr 24) and 0xFF).toInt()
+                                val gwIp = "$b0.$b1.$b2.$b3"
+                                if (gwIp != "0.0.0.0") {
+                                    candidates.add(iface to gwIp)
+                                }
+                            }
+                        }
+                    }
+                }
+                if (preferredIface != null) {
+                    candidates.firstOrNull { it.first == preferredIface }?.second?.let { return it }
+                }
+                candidates.firstOrNull()?.second?.let { return it }
+            }
+        } catch (_: Exception) { }
+
+        // If kernel route table isn't readable, infer .1 only if local LAN IP is active & non-loopback
+        if (!localIp.isNullOrBlank()) {
+            val parts = localIp.split(".")
+            if (parts.size == 4 && parts[3] != "1") {
+                return "${parts[0]}.${parts[1]}.${parts[2]}.1"
+            }
+        }
+        return null
+    }
+
+    fun getSuggestedRouterIp(): String? {
+        val info = getDeviceIpInfo() ?: return null
+        return info.gatewayIp ?: detectDefaultGatewayIp(info.interfaceName, info.ip)
+    }
+
     fun getPrimaryWifiNetwork(): NetworkInfo? {
         val nets = getLocalNetworks()
         return nets.firstOrNull { !it.isVpn && !it.ip.startsWith("127.") } ?: nets.firstOrNull()
     }
 
-    fun getPrimaryPrefix(): String {
-        val preferred = getPrimaryWifiNetwork()
-        return if (preferred != null) {
-            preferred.subnet.removeSuffix("0/24")
-        } else {
-            "192.168.1."
-        }
+    fun getPrimaryPrefix(): String? {
+        val preferred = getPrimaryWifiNetwork() ?: return null
+        return preferred.subnet.removeSuffix("0/24")
     }
 
     fun getNetworksJson(): String {

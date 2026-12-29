@@ -35,6 +35,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.DeleteOutline
+import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.GridView
 import androidx.compose.material.icons.filled.Language
 import androidx.compose.material.icons.filled.Pause
@@ -125,6 +126,7 @@ fun PingHeatmapCard(
     onAddCustomNode: (label: String, host: String) -> Unit,
     onRemoveCustomNode: (id: String) -> Unit,
     onOpenNodeWeb: (String) -> Unit,
+    onExportCsv: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     var activeFilter by remember { mutableStateOf(HeatmapFilter.ALL) }
@@ -269,6 +271,17 @@ fun PingHeatmapCard(
                             tint = AfroGreenPrimary
                         )
                     }
+                }
+                IconButton(
+                    onClick = onExportCsv,
+                    enabled = nodes.isNotEmpty(),
+                    modifier = Modifier.testTag("btn_heatmap_export_csv")
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.Download,
+                        contentDescription = "Exporter le résumé Heatmap en CSV",
+                        tint = if (nodes.isNotEmpty()) AfroGreenPrimary else AfroTextMuted
+                    )
                 }
                 IconButton(
                     onClick = { showAddDialog = true },
@@ -973,7 +986,7 @@ private fun AddHeatmapNodeDialog(
                     value = host,
                     onValueChange = { host = it },
                     label = { Text("Adresse IP / Hôte") },
-                    placeholder = { Text("ex: 192.168.1.20") },
+                    placeholder = { Text("IP libre ou nom d'hôte") },
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth().testTag("input_heatmap_host")
                 )

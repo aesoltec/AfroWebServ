@@ -549,10 +549,19 @@ object SubnetPortScannerEngine {
         }.getOrDefault("")
     }
 
-    fun exportCsv(hosts: List<SubnetHostPorts>): String {
+    fun exportCsv(hosts: List<SubnetHostPorts>, targetSpec: String = ""): String {
         val sb = StringBuilder()
-        sb.append("IP,Nom_Hote,MAC,Port,Service,Categorie,Latence_ms,Banniere\n")
         fun esc(s: String) = "\"${s.replace("\"", "\"\"")}\""
+        val now = SimpleDateFormat("yyyy-MM-dd HH:mm:ss", Locale.US).format(Date())
+        val totalPorts = hosts.sumOf { it.openPorts.size }
+        sb.append("# Rapport Scan Ports TCP AfroWebServ,$now\n")
+        if (targetSpec.isNotBlank()) {
+            sb.append("# Cible,${esc(targetSpec)},")
+        } else {
+            sb.append("# ")
+        }
+        sb.append("Hotes_Actifs,${hosts.size},Total_Ports_Ouverts,$totalPorts\n")
+        sb.append("IP,Nom_Hote,MAC,Port,Service,Categorie,Latence_ms,Banniere\n")
         hosts.forEach { h ->
             h.openPorts.forEach { p ->
                 sb.append(

@@ -202,8 +202,8 @@ object PingHeatmapEngine {
             )
         }
 
-        // 1. Configured MikroTik routers
-        sites.take(6).forEach { site ->
+        // 1. Configured MikroTik routers (only active profiles with an IP/host set)
+        sites.filter { it.ip.isNotBlank() }.take(6).forEach { site ->
             addNode(
                 id = "router_${site.ip}",
                 label = site.name.ifBlank { site.ip },
@@ -214,13 +214,15 @@ object PingHeatmapEngine {
             )
         }
 
-        // 2. Local gateway inferred from device IP subnet
+        // 2. Active OS default gateway (detected from /proc/net/route or active LAN subnet)
         if (deviceIpInfo != null &&
             deviceIpInfo.connectionType in listOf("Wi-Fi", "Ethernet", "LAN")
         ) {
-            val parts = deviceIpInfo.ip.split(".")
-            if (parts.size == 4 && parts[3] != "1") {
-                val gw = "${parts[0]}.${parts[1]}.${parts[2]}.1"
+            val gw = deviceIpInfo.gatewayIp?.takeIf { it.isNotBlank() } ?: run {
+                val parts = deviceIpInfo.ip.split(".")
+                if (parts.size == 4 && parts[3] != "1") "${parts[0]}.${parts[1]}.${parts[2]}.1" else ""
+            }
+            if (gw.isNotBlank() && gw != deviceIpInfo.ip) {
                 addNode(
                     id = "gw_$gw",
                     label = "Passerelle",
@@ -375,5 +377,56 @@ object PingHeatmapEngine {
         } catch (_: Exception) {
             null
         }
+    }
+
+    fun exportSummaryCsv(
+        nodes: List<HeatmapNodeState>,
+        deviceIpInfo: DeviceIpInfo? = null
+    ): String {
+        val sb = StringBuilder()
+        fun esc(s: String) = "\"${s.replace("\"", "\"\"")}\""
+        val now = SimpleDateFormat("yyyy-MM-dd HH:mm:ss", Locale.US).format(Date())
+        sb.append("# Rapport Heatmap Latence Ping AfroWebServ,$now\n")
+        if (deviceIpInfo != null) {
+            sb.append("# Appareil,${esc(deviceIpInfo.ip)},Interface,${esc("${deviceIpInfo.connectionType} (${deviceIpInfo.interfaceName})")},Passerelle,${esc(deviceIpInfo.gatewayIp ?: "")}\n")
+        }
+        val totalSamples = nodes.sumOf { it.totalSamples }
+        val totalLost = nodes.sumOf { it.lostSamples }
+        val globalLoss = if (totalSamples == 0) 0.0 else (totalLost.toDouble() / totalSamples) * 100.0
+        val globalAvg = nodes.flatMap { it.reachableSamples }.takeIf { it.isNotEmpty() }?.average()
+        sb.append("# Noeuds,${nodes.size},Moyenne_Globale_ms,${globalAvg?.let { String.format(Locale.ROOT, "%.2f", it) } ?: ""},Pertes_Globales_pct,${String.format(Locale.ROOT, "%.1f", globalLoss)}\n")
+        sb.append("Noeud,Hote,Role,Dernier_Statut,Dernier_RTT_ms,Moyenne_ms,Min_ms,Max_ms,Jitter_ms,Pertes_pct,Paquets_Perdus,Total_Echantillons,Source,Heure_Derniere_Sonde,Historique_ms\n")
+        nodes.forEach { n ->
+            val last = n.lastSample
+            val status = when {
+                last == null -> "N/A"
+                last.reachable -> "EN_LIGNE"
+                else -> "PERTE"
+            }
+            val fmt: (Double?) -> String = { v -> v?.let { String.format(Locale.ROOT, "%.2f", it) } ?: "" }
+            val historyStr = n.samples.joinToString(" | ") { s ->
+                if (s.reachable && s.latencyMs != null) String.format(Locale.ROOT, "%.1f", s.latencyMs) else "LOSS"
+            }
+            sb.append(
+                listOf(
+                    esc(n.label),
+                    esc(n.host),
+                    esc(n.role.label),
+                    esc(status),
+                    fmt(n.lastLatencyMs),
+                    fmt(n.avgLatencyMs),
+                    fmt(n.minLatencyMs),
+                    fmt(n.maxLatencyMs),
+                    fmt(n.jitterMs),
+                    if (n.totalSamples > 0) String.format(Locale.ROOT, "%.1f", n.lossPct) else "",
+                    n.lostSamples.toString(),
+                    n.totalSamples.toString(),
+                    esc(last?.source ?: ""),
+                    esc(last?.formattedTime() ?: ""),
+                    esc(historyStr)
+                ).joinToString(",")
+            ).append('\n')
+        }
+        return sb.toString()
     }
 }

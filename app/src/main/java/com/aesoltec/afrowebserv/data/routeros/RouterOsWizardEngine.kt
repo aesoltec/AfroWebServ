@@ -31,14 +31,14 @@ enum class QosMode(val label: String) {
 }
 
 data class WizardConfig(
-    // Connexion & Routeur cible
-    val ip: String = "192.168.88.1",
+    // Connexion & Routeur cible (adresse libre et dynamique)
+    val ip: String = "",
     val apiPort: Int = 8728,
     val user: String = "admin",
     val pass: String = "",
     val mac: String = "",
     val macPort: String = "ether2",
-    val macIp: String = "192.168.88.1/24",
+    val macIp: String = "",
     val routerName: String = "AFRO-ZONE",
     val isRosV7: Boolean = true,
 
@@ -528,8 +528,8 @@ object RouterOsWizardEngine {
 
         // 11. MULTI-WAN FAILOVER / PCC LOAD BALANCING
         if (c.multiWanMode != MultiWanMode.DISABLED && c.wan2Port.isNotBlank()) {
-            val gw1 = c.wan1Gateway.trim().ifBlank { "192.168.1.1" }
-            val gw2 = c.wan2Gateway.trim().ifBlank { "192.168.2.1" }
+            val gw1 = c.wan1Gateway.trim()
+            val gw2 = c.wan2Gateway.trim()
             val chk1 = c.wan1CheckHost.trim().ifBlank { "8.8.8.8" }
             val chk2 = c.wan2CheckHost.trim().ifBlank { "1.1.1.1" }
 
@@ -542,12 +542,16 @@ object RouterOsWizardEngine {
                 sb.append(":do { /routing table add name=to_WAN2 fib } on-error={}\n")
             }
 
-            // Recursive failover routes
+            // Recursive failover routes (only bind static gateways when provided by user)
             sb.append("# Routage récursif Failover (détection réelle de coupure Internet)\n")
-            sb.append(":do { /ip route add dst-address=$chk1/32 gateway=$gw1 scope=10 comment=\"Sonde WAN1\" } on-error={}\n")
-            sb.append(":do { /ip route add dst-address=$chk2/32 gateway=$gw2 scope=10 comment=\"Sonde WAN2\" } on-error={}\n")
-            sb.append(":do { /ip route add dst-address=0.0.0.0/0 gateway=$chk1 target-scope=11 check-gateway=ping distance=1 comment=\"Default WAN1 Principal\" } on-error={}\n")
-            sb.append(":do { /ip route add dst-address=0.0.0.0/0 gateway=$chk2 target-scope=11 check-gateway=ping distance=2 comment=\"Default WAN2 Secours\" } on-error={}\n")
+            if (gw1.isNotBlank()) {
+                sb.append(":do { /ip route add dst-address=$chk1/32 gateway=$gw1 scope=10 comment=\"Sonde WAN1\" } on-error={}\n")
+                sb.append(":do { /ip route add dst-address=0.0.0.0/0 gateway=$chk1 target-scope=11 check-gateway=ping distance=1 comment=\"Default WAN1 Principal\" } on-error={}\n")
+            }
+            if (gw2.isNotBlank()) {
+                sb.append(":do { /ip route add dst-address=$chk2/32 gateway=$gw2 scope=10 comment=\"Sonde WAN2\" } on-error={}\n")
+                sb.append(":do { /ip route add dst-address=0.0.0.0/0 gateway=$chk2 target-scope=11 check-gateway=ping distance=2 comment=\"Default WAN2 Secours\" } on-error={}\n")
+            }
 
             if (c.multiWanMode == MultiWanMode.PCC_BALANCING) {
                 sb.append("# Load Balancing PCC (répartition 50/50 WAN1 & WAN2)\n")

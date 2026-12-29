@@ -161,7 +161,10 @@ class DashboardViewModel(application: Application) : AndroidViewModel(applicatio
         val site = _uiState.value.selectedSite
         _uiState.update { it.copy(localNetworks = nets, deviceIpInfo = deviceIp) }
         syncHeatmapTargets()
-        if (site == null) return
+        if (site == null || site.ip.isBlank()) {
+            _uiState.update { it.copy(telemetry = null, isRefreshing = false) }
+            return
+        }
         _uiState.update { it.copy(isRefreshing = true) }
         viewModelScope.launch {
             val client = RouterOsApiClient(site.ip, site.port)
@@ -251,7 +254,10 @@ class DashboardViewModel(application: Application) : AndroidViewModel(applicatio
         val state = _uiState.value
         if (state.isSnmpPolling) return
         val targetHost = state.snmpConfig.host.ifBlank { state.selectedSite?.ip.orEmpty() }.trim()
-        if (targetHost.isEmpty()) return
+        if (targetHost.isEmpty()) {
+            _uiState.update { it.copy(snmpSnapshot = null, isSnmpPolling = false) }
+            return
+        }
         val effectiveConfig = state.snmpConfig.copy(host = targetHost)
         val previous = state.snmpSnapshot?.takeIf { it.host == targetHost }
         _uiState.update { it.copy(isSnmpPolling = true) }
@@ -390,6 +396,9 @@ class DashboardViewModel(application: Application) : AndroidViewModel(applicatio
         _uiState.update { it.copy(sites = sites, selectedSite = selected) }
         refreshTelemetry()
     }
+
+    fun exportHeatmapCsv(): String =
+        PingHeatmapEngine.exportSummaryCsv(_uiState.value.heatmapNodes, _uiState.value.deviceIpInfo)
 
     fun exportSitesJson(): String = repository.exportToJson()
 

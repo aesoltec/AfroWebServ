@@ -22,11 +22,13 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import android.widget.Toast
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.BookmarkAdd
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.ErrorOutline
 import androidx.compose.material.icons.filled.Lan
 import androidx.compose.material.icons.filled.PlayArrow
@@ -72,6 +74,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.aesoltec.afrowebserv.data.mikhmon.MikhmonSite
+import com.aesoltec.afrowebserv.data.network.NetsUtil
 import com.aesoltec.afrowebserv.data.network.NetworkDiagEngine
 import com.aesoltec.afrowebserv.data.network.PortProbeResult
 import com.aesoltec.afrowebserv.data.network.ScannerEngine
@@ -122,8 +125,12 @@ fun NetworkDiagnosticsScreen(
     var traceHops by remember { mutableStateOf<List<TraceHop>>(emptyList()) }
     var traceInfo by remember { mutableStateOf<String?>(null) }
 
+    val dynamicHost = remember(site.ip) {
+        site.ip.ifBlank { NetsUtil.getSuggestedRouterIp().orEmpty() }
+    }
+
     // Tab 1: Port matrix & subnet reachability state
-    var probeTarget by remember { mutableStateOf(site.ip) }
+    var probeTarget by remember(dynamicHost) { mutableStateOf(dynamicHost) }
     var isProbingPorts by remember { mutableStateOf(false) }
     var portResults by remember { mutableStateOf<List<PortProbeResult>>(emptyList()) }
     var portInsight by remember { mutableStateOf<String?>(null) }
@@ -134,7 +141,12 @@ fun NetworkDiagnosticsScreen(
     var wolName by remember { mutableStateOf("") }
     var wolMac by remember { mutableStateOf("") }
     var wolIp by remember { mutableStateOf("") }
-    var wolBroadcast by remember { mutableStateOf(NetworkDiagEngine.computeSubnetBroadcast(site.ip)) }
+    var wolBroadcast by remember(dynamicHost) {
+        mutableStateOf(
+            if (dynamicHost.isNotBlank()) NetworkDiagEngine.computeSubnetBroadcast(dynamicHost)
+            else "255.255.255.255"
+        )
+    }
     var wolPort by remember { mutableIntStateOf(9) }
     var wolRelayViaRouter by remember { mutableStateOf(false) }
     var wolInterface by remember { mutableStateOf("") }
@@ -206,7 +218,7 @@ fun NetworkDiagnosticsScreen(
                     Column {
                         Text("Packet Tracer & Wake-on-LAN", color = Color.White, style = MaterialTheme.typography.titleMedium)
                         Text(
-                            "${site.name} · ${site.ip}",
+                            "${site.name} · ${dynamicHost.ifBlank { "IP libre" }}",
                             color = Color.White.copy(alpha = 0.85f),
                             fontFamily = JetBrainsMonoFontFamily,
                             fontSize = 11.sp
@@ -216,6 +228,33 @@ fun NetworkDiagnosticsScreen(
                 navigationIcon = {
                     IconButton(onClick = onNavigateBack) {
                         Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Retour")
+                    }
+                },
+                actions = {
+                    IconButton(
+                        onClick = {
+                            if (portResults.isEmpty() && subnetResults.isEmpty() && traceHops.isEmpty()) {
+                                Toast.makeText(
+                                    context,
+                                    "Lancez d'abord un traceroute ou un test ports/sous-réseau",
+                                    Toast.LENGTH_SHORT
+                                ).show()
+                            } else {
+                                val csv = NetworkDiagEngine.exportDiagnosticLogsCsv(
+                                    probeTarget = probeTarget,
+                                    portResults = portResults,
+                                    subnetResults = subnetResults,
+                                    traceTarget = traceTarget,
+                                    traceSource = if (traceFromRouter) "MikroTik ${site.ip}" else "Appareil Mobile",
+                                    traceHops = traceHops,
+                                    deviceIpInfo = NetsUtil.getDeviceIpInfo()
+                                )
+                                onExportCsv(csv, "journal-diagnostic-reseau.csv")
+                            }
+                        },
+                        modifier = Modifier.testTag("btn_diag_export_csv")
+                    ) {
+                        Icon(Icons.Default.Download, contentDescription = "Exporter journaux diagnostic CSV", tint = Color.White)
                     }
                 },
                 colors = TopAppBarDefaults.topAppBarColors(

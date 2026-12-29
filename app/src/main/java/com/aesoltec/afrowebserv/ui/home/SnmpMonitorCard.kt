@@ -42,6 +42,7 @@ import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -107,6 +108,7 @@ fun SnmpMonitorCard(
     isPolling: Boolean,
     isLive: Boolean,
     defaultHost: String,
+    suggestedGateway: String = "",
     onPollNow: () -> Unit,
     onToggleLive: () -> Unit,
     onSaveConfig: (SnmpConfig) -> Unit,
@@ -268,12 +270,17 @@ fun SnmpMonitorCard(
                             )
                             Spacer(modifier = Modifier.height(10.dp))
                             Button(
-                                onClick = onPollNow,
+                                onClick = {
+                                    if (activeHost.isBlank()) showSettingsDialog = true else onPollNow()
+                                },
                                 colors = ButtonDefaults.buttonColors(containerColor = AfroInfo),
                                 shape = RoundedCornerShape(10.dp),
                                 modifier = Modifier.fillMaxWidth().height(48.dp)
                             ) {
-                                Text("Lancer le relevé SNMP", fontWeight = FontWeight.Bold)
+                                Text(
+                                    if (activeHost.isBlank()) "Configurer l'IP SNMP" else "Lancer le relevé SNMP",
+                                    fontWeight = FontWeight.Bold
+                                )
                             }
                         }
                     }
@@ -534,6 +541,7 @@ fun SnmpMonitorCard(
     if (showSettingsDialog) {
         SnmpSettingsDialog(
             initial = config.copy(host = activeHost),
+            suggestedGateway = suggestedGateway,
             onDismiss = { showSettingsDialog = false },
             onSave = { updated ->
                 onSaveConfig(updated)
@@ -742,6 +750,7 @@ private fun SnmpInterfaceRow(
 @Composable
 private fun SnmpSettingsDialog(
     initial: SnmpConfig,
+    suggestedGateway: String = "",
     onDismiss: () -> Unit,
     onSave: (SnmpConfig) -> Unit
 ) {
@@ -757,10 +766,18 @@ private fun SnmpSettingsDialog(
                 OutlinedTextField(
                     value = host,
                     onValueChange = { host = it },
-                    label = { Text("Adresse IP du routeur") },
+                    label = { Text("Adresse IP / Hôte du routeur") },
+                    placeholder = { Text("IP libre ou nom d'hôte") },
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth().testTag("input_snmp_host")
                 )
+                if (suggestedGateway.isNotBlank() && host.trim() != suggestedGateway) {
+                    FilterChip(
+                        selected = false,
+                        onClick = { host = suggestedGateway },
+                        label = { Text("Utiliser passerelle détectée : $suggestedGateway", fontSize = 11.sp) }
+                    )
+                }
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     OutlinedTextField(
                         value = community,

@@ -156,16 +156,20 @@ object MndpDiscovery {
         val nets = NetsUtil.getLocalNetworks().filter { !it.ip.startsWith("127.") }
         val broadcasts = nets.map { it.broadcast } + listOf("255.255.255.255")
         val primaryNet = NetsUtil.getPrimaryWifiNetwork()
+        val deviceInfo = NetsUtil.getDeviceIpInfo()
         val prefixes = buildList {
             nets.filter { !it.isVpn }.forEach { n ->
                 add(n.subnet.removeSuffix("0/24"))
             }
             if (isEmpty() && primaryNet != null) add(primaryNet.subnet.removeSuffix("0/24"))
-            if (isEmpty()) add("192.168.88.")
         }.distinct()
 
         withContext(Dispatchers.Main) {
-            val label = prefixes.joinToString(", ") { "${it}0/24" }
+            val label = if (prefixes.isNotEmpty()) {
+                prefixes.joinToString(", ") { "${it}0/24" }
+            } else {
+                "broadcast UDP"
+            }
             onStatus("Écoute MNDP (UDP 5678) + scan LAN $label…")
         }
 
@@ -176,12 +180,12 @@ object MndpDiscovery {
                 discover(broadcastAddresses = broadcasts, timeoutMs = timeoutMs, context = context)
             }
 
-            // Build candidate IPs across active /24 subnet(s) + default MikroTik 192.168.88.1
+            // Build candidate IPs dynamically from active /24 subnet(s) and detected default gateway
             val candidates = linkedSetOf<String>()
+            deviceInfo?.gatewayIp?.takeIf { it.isNotBlank() }?.let { candidates.add(it) }
             prefixes.take(2).forEach { prefix ->
                 for (i in 1..254) candidates.add("$prefix$i")
             }
-            candidates.add("192.168.88.1")
 
             val sem = Semaphore(64)
             val lanJob = async {

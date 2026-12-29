@@ -10,14 +10,14 @@ import java.util.zip.ZipInputStream
 data class MikhmonSite(
     val id: String,
     val name: String,
-    val ip: String = "192.168.88.1",
+    val ip: String = "",
     val port: Int = 8728,
     val user: String = "admin",
-    val pass: String = "1234",
+    val pass: String = "",
     val hotspotName: String = "AES WIFI ZONE",
     val dnsName: String = "wifi.zone",
     val currency: String = "FCFA",
-    val isDefaultPassword: Boolean = pass == "1234" || pass.isEmpty()
+    val isDefaultPassword: Boolean = pass == "1234"
 )
 
 class MikhmonRepository(context: Context) {
@@ -25,34 +25,24 @@ class MikhmonRepository(context: Context) {
     private val prefs = appContext.getSharedPreferences("mikhmon_sites_prefs", Context.MODE_PRIVATE)
 
     companion object {
+        private val TEMPLATE_IDS = setOf("MIKHMON-AIO", "mikhmon-v3", "mikhmon-v7112", "mikhmon-v7135")
+
         val DEFAULT_SITES = listOf(
             MikhmonSite(
                 id = "MIKHMON-AIO",
-                name = "MIKHMON-AIO",
-                ip = "192.168.88.1",
-                pass = "1234",
-                isDefaultPassword = true
+                name = "MIKHMON-AIO"
             ),
             MikhmonSite(
                 id = "mikhmon-v3",
-                name = "mikhmon-v3",
-                ip = "192.168.88.1",
-                pass = "1234",
-                isDefaultPassword = true
+                name = "mikhmon-v3"
             ),
             MikhmonSite(
                 id = "mikhmon-v7112",
-                name = "mikhmon-v7112",
-                ip = "192.168.88.1",
-                pass = "1234",
-                isDefaultPassword = true
+                name = "mikhmon-v7112"
             ),
             MikhmonSite(
                 id = "mikhmon-v7135",
-                name = "mikhmon-v7135",
-                ip = "192.168.88.1",
-                pass = "1234",
-                isDefaultPassword = true
+                name = "mikhmon-v7135"
             )
         )
     }
@@ -70,19 +60,25 @@ class MikhmonRepository(context: Context) {
             val list = mutableListOf<MikhmonSite>()
             for (i in 0 until array.length()) {
                 val obj = array.getJSONObject(i)
-                val pass = obj.optString("pass", "1234")
+                val id = obj.getString("id")
+                val rawIp = obj.optString("ip", "")
+                val rawPass = obj.optString("pass", "")
+                // Free legacy frozen factory-template defaults (192.168.88.1 / 1234) without touching custom configs
+                val isFrozenFactory = id in TEMPLATE_IDS && rawIp == "192.168.88.1" && rawPass == "1234"
+                val finalIp = if (isFrozenFactory) "" else rawIp
+                val finalPass = if (isFrozenFactory) "" else rawPass
                 list.add(
                     MikhmonSite(
-                        id = obj.getString("id"),
+                        id = id,
                         name = obj.getString("name"),
-                        ip = obj.optString("ip", "192.168.88.1"),
+                        ip = finalIp,
                         port = obj.optInt("port", 8728),
                         user = obj.optString("user", "admin"),
-                        pass = pass,
+                        pass = finalPass,
                         hotspotName = obj.optString("hotspotName", "AES WIFI ZONE"),
                         dnsName = obj.optString("dnsName", "wifi.zone"),
                         currency = obj.optString("currency", "FCFA"),
-                        isDefaultPassword = pass == "1234" || pass.isEmpty()
+                        isDefaultPassword = finalPass == "1234"
                     )
                 )
             }
@@ -111,7 +107,7 @@ class MikhmonRepository(context: Context) {
     }
 
     fun addOrUpdateSite(site: MikhmonSite) {
-        val fixed = site.copy(isDefaultPassword = site.pass == "1234" || site.pass.isEmpty())
+        val fixed = site.copy(isDefaultPassword = site.pass == "1234")
         val current = getSites().toMutableList()
         val index = current.indexOfFirst { it.id == fixed.id }
         if (index >= 0) {
@@ -158,19 +154,19 @@ class MikhmonRepository(context: Context) {
         val list = mutableListOf<MikhmonSite>()
         for (i in 0 until array.length()) {
             val obj = array.getJSONObject(i)
-            val pass = obj.optString("pass", "1234")
+            val pass = obj.optString("pass", "")
             list.add(
                 MikhmonSite(
                     id = obj.optString("id", "site_${System.currentTimeMillis()}_$i"),
                     name = obj.optString("name", "Mikhmon Importé"),
-                    ip = obj.optString("ip", "192.168.88.1"),
+                    ip = obj.optString("ip", ""),
                     port = obj.optInt("port", 8728),
                     user = obj.optString("user", "admin"),
                     pass = pass,
                     hotspotName = obj.optString("hotspotName", "AES WIFI ZONE"),
                     dnsName = obj.optString("dnsName", "wifi.zone"),
                     currency = obj.optString("currency", "FCFA"),
-                    isDefaultPassword = pass == "1234" || pass.isEmpty()
+                    isDefaultPassword = pass == "1234"
                 )
             )
         }
@@ -208,9 +204,9 @@ class MikhmonRepository(context: Context) {
                     MikhmonSite(
                         id = siteDir.name,
                         name = siteDir.name,
-                        ip = "192.168.88.1",
-                        pass = "1234",
-                        isDefaultPassword = true
+                        ip = "",
+                        pass = "",
+                        isDefaultPassword = false
                     )
                 )
             }
@@ -232,7 +228,7 @@ class MikhmonRepository(context: Context) {
             if (key == "mikhmon") continue
             val body = matcher.group(2) ?: continue
 
-            var ip = "192.168.88.1"
+            var ip = ""
             var port = 8728
             var user = "admin"
             var pass = ""
@@ -273,7 +269,7 @@ class MikhmonRepository(context: Context) {
                     hotspotName = hotspot,
                     dnsName = dns,
                     currency = currency,
-                    isDefaultPassword = pass == "1234" || pass.isEmpty()
+                    isDefaultPassword = pass == "1234"
                 )
             )
         }
