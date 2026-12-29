@@ -21,23 +21,32 @@ object NetsUtil {
             for (networkInterface in Collections.list(NetworkInterface.getNetworkInterfaces())) {
                 val name = networkInterface.name ?: ""
                 if (!networkInterface.isUp || networkInterface.isLoopback ||
-                    name.startsWith("rmnet") || name.startsWith("ccmni")
+                    name.startsWith("rmnet") || name.startsWith("ccmni") ||
+                    name.startsWith("dummy") || name.startsWith("p2p") ||
+                    name.startsWith("v4-") || name.startsWith("sit") ||
+                    name.startsWith("ip6")
                 ) continue
 
                 for (interfaceAddress in networkInterface.interfaceAddresses) {
                     val addr = interfaceAddress.address
-                    if (addr !is Inet4Address) continue
+                    if (addr !is Inet4Address || addr.isLoopbackAddress) continue
 
                     val ipBytes = addr.address
-                    val prefix = interfaceAddress.networkPrefixLength.toInt()
+                    val rawPrefix = interfaceAddress.networkPrefixLength.toInt()
+                    val prefix = if (rawPrefix in 1..30) rawPrefix else 24
                     val value = ByteBuffer.wrap(ipBytes).int
-                    val mask = if (prefix == 0) 0 else (-1 shl (32 - prefix))
-                    val broadcastAddr = interfaceAddress.broadcast?.hostAddress
-                        ?: InetAddress.getByAddress(ByteBuffer.allocate(4).putInt(value or mask.inv()).array()).hostAddress
+                    val mask = -1 shl (32 - prefix)
+                    val computedBroadcast = InetAddress.getByAddress(
+                        ByteBuffer.allocate(4).putInt(value or mask.inv()).array()
+                    ).hostAddress ?: "${ipBytes[0].toInt() and 255}.${ipBytes[1].toInt() and 255}.${ipBytes[2].toInt() and 255}.255"
+                    val broadcastAddr = interfaceAddress.broadcast?.hostAddress?.takeIf {
+                        it != "0.0.0.0" && it.isNotBlank()
+                    } ?: computedBroadcast
 
                     val ipStr = addr.hostAddress ?: ""
                     val subnetStr = "${ipBytes[0].toInt() and 255}.${ipBytes[1].toInt() and 255}.${ipBytes[2].toInt() and 255}.0/24"
-                    val isVpn = name.startsWith("tun") || name.startsWith("zt") || name.startsWith("ppp")
+                    val isVpn = name.startsWith("tun") || name.startsWith("zt") ||
+                        name.startsWith("ppp") || name.startsWith("wg")
 
                     list.add(
                         NetworkInfo(
@@ -51,12 +60,16 @@ object NetsUtil {
                 }
             }
         } catch (_: Exception) { }
-        return list
+        return list.sortedBy { if (it.interfaceName.startsWith("wlan") || it.interfaceName.startsWith("eth")) 0 else if (it.isVpn) 2 else 1 }
+    }
+
+    fun getPrimaryWifiNetwork(): NetworkInfo? {
+        val nets = getLocalNetworks()
+        return nets.firstOrNull { !it.isVpn && !it.ip.startsWith("127.") } ?: nets.firstOrNull()
     }
 
     fun getPrimaryPrefix(): String {
-        val nets = getLocalNetworks()
-        val preferred = nets.firstOrNull { !it.isVpn && !it.ip.startsWith("127.") } ?: nets.firstOrNull()
+        val preferred = getPrimaryWifiNetwork()
         return if (preferred != null) {
             preferred.subnet.removeSuffix("0/24")
         } else {

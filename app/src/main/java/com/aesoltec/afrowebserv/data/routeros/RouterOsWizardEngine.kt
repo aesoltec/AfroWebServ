@@ -156,10 +156,18 @@ data class WizardConfig(
     val wipeExisting: Boolean = false
 )
 
+enum class WizardStepStatus {
+    APPLIED,
+    UPDATED,
+    SKIPPED,
+    FAILED
+}
+
 data class WizardApplyLog(
     val stepTitle: String,
     val success: Boolean,
-    val detail: String
+    val detail: String,
+    val status: WizardStepStatus = if (success) WizardStepStatus.APPLIED else WizardStepStatus.FAILED
 )
 
 object RouterOsWizardEngine {
@@ -595,28 +603,52 @@ object RouterOsWizardEngine {
         caps: RouterCapabilities?,
         onStep: (WizardApplyLog) -> Unit
     ): Boolean = withContext(Dispatchers.IO) {
-        val client = RouterOsApiClient(config.ip.trim(), config.apiPort)
+        val client = RouterOsApiClient(config.ip.trim(), config.apiPort, timeoutMs = 5000)
         val logged = client.connectAndLogin(config.user.trim(), config.pass)
         if (!logged) {
             withContext(Dispatchers.Main) {
-                onStep(WizardApplyLog("Connexion API", false, "Échec de connexion à ${config.ip}:${config.apiPort}"))
+                onStep(
+                    WizardApplyLog(
+                        stepTitle = "Connexion API",
+                        success = false,
+                        detail = "Échec de connexion à ${config.ip}:${config.apiPort}",
+                        status = WizardStepStatus.FAILED
+                    )
+                )
             }
             return@withContext false
         }
 
         var allOk = true
-        suspend fun runStep(title: String, words: List<String>, critical: Boolean = false) {
-            val (ok, msg) = client.executeRawSentence(words)
-            if (!ok && critical) allOk = false
+
+        suspend fun emitLog(title: String, status: WizardStepStatus, detail: String) {
+            val isOk = status != WizardStepStatus.FAILED
+            if (!isOk) allOk = false
             withContext(Dispatchers.Main) {
                 onStep(
                     WizardApplyLog(
                         stepTitle = title,
-                        success = ok || msg.contains("already", true) || msg.contains("exists", true),
-                        detail = if (ok) "Appliqué" else msg
+                        success = isOk,
+                        detail = detail,
+                        status = status
                     )
                 )
             }
+        }
+
+        suspend fun runStep(
+            title: String,
+            words: List<String>,
+            successStatus: WizardStepStatus = WizardStepStatus.APPLIED,
+            successDetail: String = if (successStatus == WizardStepStatus.UPDATED) "Mis à jour" else "Appliqué"
+        ): Boolean {
+            val (ok, msg) = client.executeRawSentence(words)
+            if (ok) {
+                emitLog(title, successStatus, successDetail)
+            } else {
+                emitLog(title, WizardStepStatus.FAILED, msg)
+            }
+            return ok
         }
 
         try {
@@ -626,13 +658,21 @@ object RouterOsWizardEngine {
             val poolStart = config.dhcpPoolStart.trim().ifBlank { defStart }
             val poolEnd = config.dhcpPoolEnd.trim().ifBlank { defEnd }
             val isV7 = caps?.isRosV7 ?: config.isRosV7
+            val dnsList = config.dhcpDnsServers.trim().ifBlank { "$ipOnly,8.8.8.8,1.1.1.1" }
+            val leaseTime = config.dhcpLeaseTime.trim().ifBlank { "1h" }
 
-            // 1. Identity & Services
-            runStep("Identité routeur", listOf("/system/identity/set", "=name=${config.routerName}"), critical = true)
+            // 1. Identity
+            runStep(
+                "Identité routeur",
+                listOf("/system/identity/set", "=name=${config.routerName}")
+            )
 
             // 2. Clock & NTP
             if (config.autoTimezone) {
-                runStep("Horloge (Auto TZ)", listOf("/system/clock/set", "=time-zone-autodetect=yes"))
+                runStep(
+                    "Horloge (Auto TZ)",
+                    listOf("/system/clock/set", "=time-zone-autodetect=yes")
+                )
             } else {
                 runStep(
                     "Fuseau horaire (${config.timeZoneName})",
@@ -640,87 +680,289 @@ object RouterOsWizardEngine {
                 )
             }
             if (config.enableNtpClient) {
-                val ntpServers = config.ntpServers.split(",", ";", " ").map { it.trim() }.filter { it.isNotEmpty() }.joinToString(",")
-                if (isV7) {
-                    runStep("NTP Client (v7)", listOf("/system/ntp/client/set", "=enabled=yes", "=servers=$ntpServers"))
-                } else {
-                    runStep("NTP Client (v6)", listOf("/system/ntp/client/set", "=enabled=yes", "=server-dns-names=$ntpServers"))
+                val ntpServers = config.ntpServers
+                    .split(",", ";", " ")
+                    .map { it.trim() }
+                    .filter { it.isNotEmpty() }
+                    .joinToString(",")
+                if (ntpServers.isNotBlank()) {
+                    if (isV7) {
+                        runStep(
+                            "NTP Client (v7)",
+                            listOf("/system/ntp/client/set", "=enabled=yes", "=servers=$ntpServers")
+                        )
+                    } else {
+                        runStep(
+                            "NTP Client (v6)",
+                            listOf("/system/ntp/client/set", "=enabled=yes", "=server-dns-names=$ntpServers")
+                        )
+                    }
                 }
             }
             if (config.enableNtpServer) {
-                runStep("NTP Server", listOf("/system/ntp/server/set", "=enabled=yes", "=broadcast=yes"))
-            }
-
-            // 3. Mikhmon dedicated API user
-            if (config.createMikhmonApiUser && config.mikhmonApiUser.isNotBlank() && config.mikhmonApiPass.isNotBlank()) {
                 runStep(
-                    "Utilisateur API (${config.mikhmonApiUser})",
-                    listOf(
-                        "/user/add",
-                        "=name=${config.mikhmonApiUser}",
-                        "=password=${config.mikhmonApiPass}",
-                        "=group=full",
-                        "=comment=Compte API Mikhmon/AfroWebServ"
-                    )
+                    "NTP Server",
+                    listOf("/system/ntp/server/set", "=enabled=yes", "=broadcast=yes")
                 )
             }
 
-            // 4. Bridge & Ports
-            runStep(
-                "Bridge (${config.bridgeName})",
-                listOf("/interface/bridge/add", "=name=${config.bridgeName}", "=protocol-mode=rstp", "=comment=Pont local Hotspot")
-            )
-            for (p in config.lanPorts.distinct()) {
-                if (p != config.wanPort && p != config.bridgeName) {
+            // 3. Mikhmon dedicated API user (idempotent)
+            if (config.createMikhmonApiUser && config.mikhmonApiUser.isNotBlank() && config.mikhmonApiPass.isNotBlank()) {
+                val existingUsers = client.queryMaps("/user/print")
+                val existing = existingUsers.firstOrNull { it["name"] == config.mikhmonApiUser }
+                val existingId = existing?.get(".id")
+                if (existingId != null) {
                     runStep(
-                        "Port LAN $p → ${config.bridgeName}",
-                        listOf("/interface/bridge/port/add", "=bridge=${config.bridgeName}", "=interface=$p")
+                        "Utilisateur API (${config.mikhmonApiUser})",
+                        listOf(
+                            "/user/set",
+                            "=.id=$existingId",
+                            "=password=${config.mikhmonApiPass}",
+                            "=group=full",
+                            "=comment=Compte API Mikhmon/AfroWebServ"
+                        ),
+                        successStatus = WizardStepStatus.UPDATED,
+                        successDetail = "Déjà existant — mot de passe & droits mis à jour"
+                    )
+                } else {
+                    runStep(
+                        "Utilisateur API (${config.mikhmonApiUser})",
+                        listOf(
+                            "/user/add",
+                            "=name=${config.mikhmonApiUser}",
+                            "=password=${config.mikhmonApiPass}",
+                            "=group=full",
+                            "=comment=Compte API Mikhmon/AfroWebServ"
+                        )
                     )
                 }
             }
 
-            // 5. IP, DNS & DHCP
-            runStep(
-                "IP LAN (${config.routerIpWithMask})",
-                listOf("/ip/address/add", "=address=${config.routerIpWithMask}", "=interface=${config.bridgeName}", "=comment=Passerelle Hotspot")
-            )
-            runStep(
-                "DNS Cache",
-                listOf("/ip/dns/set", "=allow-remote-requests=yes", "=servers=8.8.8.8,1.1.1.1")
-            )
-            val hsDns = config.hotspotDns.trim().ifBlank { "wifi.zone" }
-            if (config.enableHotspot) {
+            // 4. Bridge & Ports (idempotent)
+            val existingBridges = client.queryMaps("/interface/bridge/print")
+            val bridgeExists = existingBridges.any { it["name"] == config.bridgeName }
+            if (bridgeExists) {
+                emitLog("Bridge (${config.bridgeName})", WizardStepStatus.SKIPPED, "Déjà existant")
+            } else {
                 runStep(
-                    "DNS Statique ($hsDns → $ipOnly)",
-                    listOf("/ip/dns/static/add", "=name=$hsDns", "=address=$ipOnly", "=comment=Portail Hotspot")
+                    "Bridge (${config.bridgeName})",
+                    listOf(
+                        "/interface/bridge/add",
+                        "=name=${config.bridgeName}",
+                        "=protocol-mode=rstp",
+                        "=comment=Pont local Hotspot"
+                    )
                 )
             }
+
+            val existingBridgePorts = client.queryMaps("/interface/bridge/port/print").toMutableList()
+            for (p in config.lanPorts.distinct()) {
+                if (p == config.wanPort || p == config.bridgeName) continue
+                val existingPort = existingBridgePorts.firstOrNull { it["interface"] == p }
+                when {
+                    existingPort == null -> {
+                        val added = runStep(
+                            "Port LAN $p → ${config.bridgeName}",
+                            listOf("/interface/bridge/port/add", "=bridge=${config.bridgeName}", "=interface=$p")
+                        )
+                        if (added) {
+                            existingBridgePorts.add(mapOf("interface" to p, "bridge" to config.bridgeName))
+                        }
+                    }
+                    existingPort["bridge"] == config.bridgeName -> {
+                        emitLog(
+                            "Port LAN $p → ${config.bridgeName}",
+                            WizardStepStatus.SKIPPED,
+                            "Déjà membre de ${config.bridgeName}"
+                        )
+                    }
+                    !existingPort[".id"].isNullOrBlank() -> {
+                        runStep(
+                            "Port LAN $p → ${config.bridgeName}",
+                            listOf(
+                                "/interface/bridge/port/set",
+                                "=.id=${existingPort[".id"]}",
+                                "=bridge=${config.bridgeName}"
+                            ),
+                            successStatus = WizardStepStatus.UPDATED,
+                            successDetail = "Déplacé depuis ${existingPort["bridge"] ?: "autre bridge"}"
+                        )
+                    }
+                }
+            }
+
+            // 5. IP LAN, DNS & DHCP (idempotent)
+            val existingAddresses = client.queryMaps("/ip/address/print")
+            val sameIpEntry = existingAddresses.firstOrNull { it["address"] == config.routerIpWithMask }
+            when {
+                sameIpEntry != null && sameIpEntry["interface"] == config.bridgeName -> {
+                    emitLog(
+                        "IP LAN (${config.routerIpWithMask})",
+                        WizardStepStatus.SKIPPED,
+                        "Déjà configurée sur ${config.bridgeName}"
+                    )
+                }
+                sameIpEntry != null && !sameIpEntry[".id"].isNullOrBlank() -> {
+                    runStep(
+                        "IP LAN (${config.routerIpWithMask})",
+                        listOf(
+                            "/ip/address/set",
+                            "=.id=${sameIpEntry[".id"]}",
+                            "=interface=${config.bridgeName}",
+                            "=comment=Passerelle Hotspot"
+                        ),
+                        successStatus = WizardStepStatus.UPDATED,
+                        successDetail = "Réaffectée à ${config.bridgeName}"
+                    )
+                }
+                else -> {
+                    runStep(
+                        "IP LAN (${config.routerIpWithMask})",
+                        listOf(
+                            "/ip/address/add",
+                            "=address=${config.routerIpWithMask}",
+                            "=interface=${config.bridgeName}",
+                            "=comment=Passerelle Hotspot"
+                        )
+                    )
+                }
+            }
+
             runStep(
-                "Pool DHCP ($poolStart-$poolEnd)",
-                listOf("/ip/pool/add", "=name=hs-pool", "=ranges=$poolStart-$poolEnd")
-            )
-            runStep(
-                "Serveur DHCP (dhcp-hs)",
+                "DNS Cache",
                 listOf(
-                    "/ip/dhcp-server/add",
-                    "=name=dhcp-hs",
-                    "=interface=${config.bridgeName}",
-                    "=address-pool=hs-pool",
-                    "=lease-time=${config.dhcpLeaseTime.ifBlank { "1h" }}",
-                    "=disabled=no"
+                    "/ip/dns/set",
+                    "=allow-remote-requests=yes",
+                    "=servers=8.8.8.8,1.1.1.1",
+                    "=cache-size=4096KiB"
                 )
             )
-            val dhcpNetWords = mutableListOf(
-                "/ip/dhcp-server/network/add",
-                "=address=$netCidr",
-                "=gateway=$ipOnly",
-                "=dns-server=${config.dhcpDnsServers.ifBlank { "$ipOnly,8.8.8.8" }}",
-                "=comment=Reseau Hotspot"
-            )
-            if (config.dhcpDomain.isNotBlank()) dhcpNetWords.add("=domain=${config.dhcpDomain}")
-            runStep("Réseau DHCP ($netCidr)", dhcpNetWords)
 
-            // 6. Dual-band Wi-Fi if detected
+            val hsDns = config.hotspotDns.trim().ifBlank { "wifi.zone" }
+            if (config.enableHotspot) {
+                val existingStaticDns = client.queryMaps("/ip/dns/static/print")
+                val sameDns = existingStaticDns.firstOrNull { it["name"] == hsDns }
+                when {
+                    sameDns != null && sameDns["address"] == ipOnly -> {
+                        emitLog(
+                            "DNS Statique ($hsDns → $ipOnly)",
+                            WizardStepStatus.SKIPPED,
+                            "Déjà configuré"
+                        )
+                    }
+                    sameDns != null && !sameDns[".id"].isNullOrBlank() -> {
+                        runStep(
+                            "DNS Statique ($hsDns → $ipOnly)",
+                            listOf(
+                                "/ip/dns/static/set",
+                                "=.id=${sameDns[".id"]}",
+                                "=address=$ipOnly",
+                                "=comment=Portail Hotspot"
+                            ),
+                            successStatus = WizardStepStatus.UPDATED,
+                            successDetail = "Adresse mise à jour ($ipOnly)"
+                        )
+                    }
+                    else -> {
+                        runStep(
+                            "DNS Statique ($hsDns → $ipOnly)",
+                            listOf(
+                                "/ip/dns/static/add",
+                                "=name=$hsDns",
+                                "=address=$ipOnly",
+                                "=comment=Portail Hotspot"
+                            )
+                        )
+                    }
+                }
+            }
+
+            val targetRange = "$poolStart-$poolEnd"
+            val existingPools = client.queryMaps("/ip/pool/print")
+            val samePool = existingPools.firstOrNull { it["name"] == "hs-pool" }
+            when {
+                samePool != null && samePool["ranges"] == targetRange -> {
+                    emitLog("Pool DHCP ($targetRange)", WizardStepStatus.SKIPPED, "Déjà configuré")
+                }
+                samePool != null && !samePool[".id"].isNullOrBlank() -> {
+                    runStep(
+                        "Pool DHCP ($targetRange)",
+                        listOf("/ip/pool/set", "=.id=${samePool[".id"]}", "=ranges=$targetRange"),
+                        successStatus = WizardStepStatus.UPDATED,
+                        successDetail = "Plage mise à jour"
+                    )
+                }
+                else -> {
+                    runStep(
+                        "Pool DHCP ($targetRange)",
+                        listOf("/ip/pool/add", "=name=hs-pool", "=ranges=$targetRange")
+                    )
+                }
+            }
+
+            val existingDhcpServers = client.queryMaps("/ip/dhcp-server/print")
+            val existingDhcp = existingDhcpServers.firstOrNull { it["name"] == "dhcp-hs" }
+                ?: existingDhcpServers.firstOrNull { it["interface"] == config.bridgeName }
+            if (existingDhcp != null && !existingDhcp[".id"].isNullOrBlank()) {
+                val dhcpName = existingDhcp["name"] ?: "dhcp-hs"
+                runStep(
+                    "Serveur DHCP ($dhcpName)",
+                    listOf(
+                        "/ip/dhcp-server/set",
+                        "=.id=${existingDhcp[".id"]}",
+                        "=interface=${config.bridgeName}",
+                        "=address-pool=hs-pool",
+                        "=lease-time=$leaseTime",
+                        "=disabled=no"
+                    ),
+                    successStatus = WizardStepStatus.UPDATED,
+                    successDetail = "Serveur DHCP existant mis à jour"
+                )
+            } else {
+                runStep(
+                    "Serveur DHCP (dhcp-hs)",
+                    listOf(
+                        "/ip/dhcp-server/add",
+                        "=name=dhcp-hs",
+                        "=interface=${config.bridgeName}",
+                        "=address-pool=hs-pool",
+                        "=lease-time=$leaseTime",
+                        "=authoritative=${if (config.dhcpAuthoritative) "yes" else "after-2sec-delay"}",
+                        "=disabled=no"
+                    )
+                )
+            }
+
+            val existingDhcpNets = client.queryMaps("/ip/dhcp-server/network/print")
+            val existingNet = existingDhcpNets.firstOrNull { it["address"] == netCidr }
+            if (existingNet != null && !existingNet[".id"].isNullOrBlank()) {
+                val setWords = mutableListOf(
+                    "/ip/dhcp-server/network/set",
+                    "=.id=${existingNet[".id"]}",
+                    "=gateway=$ipOnly",
+                    "=dns-server=$dnsList",
+                    "=comment=Reseau Hotspot"
+                )
+                if (config.dhcpDomain.isNotBlank()) setWords.add("=domain=${config.dhcpDomain}")
+                runStep(
+                    "Réseau DHCP ($netCidr)",
+                    setWords,
+                    successStatus = WizardStepStatus.UPDATED,
+                    successDetail = "Passerelle & DNS mis à jour"
+                )
+            } else {
+                val addWords = mutableListOf(
+                    "/ip/dhcp-server/network/add",
+                    "=address=$netCidr",
+                    "=gateway=$ipOnly",
+                    "=dns-server=$dnsList",
+                    "=comment=Reseau Hotspot"
+                )
+                if (config.dhcpDomain.isNotBlank()) addWords.add("=domain=${config.dhcpDomain}")
+                runStep("Réseau DHCP ($netCidr)", addWords)
+            }
+
+            // 6. Dual-band Wi-Fi if detected (with security profile & bridge port!)
             if (config.enableWifi && caps != null && caps.wifiInterfaces.isNotEmpty()) {
                 val ssid24 = config.wifiSsid24.ifBlank { config.wifiSsid.ifBlank { "WIFI-ZONE" } }
                 val ssid5 = when {
@@ -728,45 +970,157 @@ object RouterOsWizardEngine {
                     else -> config.wifiSsid5.ifBlank { "$ssid24-5G" }
                 }
                 val isOpen = config.wifiSecurity == "none" || config.wifiKey.isBlank()
+                val staffKey = config.wifiStaffKey.ifBlank { config.wifiKey }
+
+                // Configure security profiles once for classic wireless driver
+                val hasClassic = caps.wifiInterfaces.any { it.driver == "wireless" }
+                if (hasClassic) {
+                    val secProfiles = client.queryMaps("/interface/wireless/security-profiles/print")
+                    val defSec = secProfiles.firstOrNull { it["default"] == "true" || it["name"] == "default" }
+                    if (defSec != null && !defSec[".id"].isNullOrBlank()) {
+                        val secWords = mutableListOf(
+                            "/interface/wireless/security-profiles/set",
+                            "=.id=${defSec[".id"]}"
+                        )
+                        if (isOpen) {
+                            secWords.add("=mode=none")
+                        } else {
+                            secWords.add("=mode=dynamic-keys")
+                            secWords.add("=authentication-types=wpa2-psk")
+                            secWords.add("=wpa2-pre-shared-key=${config.wifiKey}")
+                        }
+                        runStep(
+                            "Sécurité Wi-Fi (default)",
+                            secWords,
+                            successStatus = WizardStepStatus.UPDATED,
+                            successDetail = if (isOpen) "Réseau ouvert (Hotspot)" else "WPA2-PSK configuré"
+                        )
+                    }
+                    if (config.enableDualBand && config.wifiMode == WifiDualBandMode.STAFF_GUEST && staffKey.isNotBlank()) {
+                        val staffSec = secProfiles.firstOrNull { it["name"] == "sec-staff" }
+                        if (staffSec != null && !staffSec[".id"].isNullOrBlank()) {
+                            runStep(
+                                "Sécurité Wi-Fi Staff (sec-staff)",
+                                listOf(
+                                    "/interface/wireless/security-profiles/set",
+                                    "=.id=${staffSec[".id"]}",
+                                    "=mode=dynamic-keys",
+                                    "=authentication-types=wpa2-psk",
+                                    "=wpa2-pre-shared-key=$staffKey"
+                                ),
+                                successStatus = WizardStepStatus.UPDATED,
+                                successDetail = "Profil Staff mis à jour"
+                            )
+                        } else {
+                            runStep(
+                                "Sécurité Wi-Fi Staff (sec-staff)",
+                                listOf(
+                                    "/interface/wireless/security-profiles/add",
+                                    "=name=sec-staff",
+                                    "=mode=dynamic-keys",
+                                    "=authentication-types=wpa2-psk",
+                                    "=wpa2-pre-shared-key=$staffKey"
+                                )
+                            )
+                        }
+                    }
+                }
+
+                val classicMap = if (hasClassic) {
+                    client.queryMaps("/interface/wireless/print").associateBy { it["name"] ?: "" }
+                } else emptyMap()
+                val wifiV7Map = if (caps.wifiInterfaces.any { it.driver == "wifi" }) {
+                    client.queryMaps("/interface/wifi/print").associateBy { it["name"] ?: "" }
+                } else emptyMap()
+                val wave2Map = if (caps.wifiInterfaces.any { it.driver == "wifiwave2" }) {
+                    client.queryMaps("/interface/wifiwave2/print").associateBy { it["name"] ?: "" }
+                } else emptyMap()
+
                 for (wi in caps.wifiInterfaces) {
                     val targetSsid = if (wi.is5Ghz) ssid5 else ssid24
                     val targetKey = if (wi.is5Ghz && config.wifiMode == WifiDualBandMode.STAFF_GUEST) {
-                        config.wifiStaffKey.ifBlank { config.wifiKey }
+                        staffKey
                     } else config.wifiKey
 
                     when (wi.driver) {
                         "wifi", "wifiwave2" -> {
-                            val menu = if (wi.driver == "wifiwave2") "/interface/wifiwave2/set" else "/interface/wifi/set"
+                            val isWave2 = wi.driver == "wifiwave2"
+                            val menu = if (isWave2) "/interface/wifiwave2/set" else "/interface/wifi/set"
+                            val ifaceId = (if (isWave2) wave2Map else wifiV7Map)[wi.name]?.get(".id")
                             val cmd = mutableListOf(
                                 menu,
-                                "=numbers=${wi.name}",
+                                if (!ifaceId.isNullOrBlank()) "=.id=$ifaceId" else "=numbers=${wi.name}",
                                 "=configuration.mode=ap",
                                 "=configuration.ssid=$targetSsid",
-                                "=configuration.country=${config.wifiCountry}",
                                 "=disabled=no"
                             )
+                            if (config.wifiCountry.isNotBlank()) {
+                                cmd.add("=configuration.country=${config.wifiCountry}")
+                            }
                             if (!isOpen && targetKey.isNotBlank()) {
-                                cmd.add("=security.authentication-types=${if (config.wifiSecurity == "wpa3-psk") "wpa2-psk,wpa3-psk" else "wpa2-psk"}")
+                                val authType = if (config.wifiSecurity == "wpa3-psk") "wpa2-psk,wpa3-psk" else "wpa2-psk"
+                                cmd.add("=security.authentication-types=$authType")
                                 cmd.add("=security.passphrase=$targetKey")
                             }
                             runStep("Wi-Fi ${wi.name} ($targetSsid)", cmd)
                         }
                         else -> {
+                            val ifaceId = classicMap[wi.name]?.get(".id")
                             val cmd = mutableListOf(
                                 "/interface/wireless/set",
-                                "=numbers=${wi.name}",
+                                if (!ifaceId.isNullOrBlank()) "=.id=$ifaceId" else "=numbers=${wi.name}",
                                 "=mode=ap-bridge",
                                 "=ssid=$targetSsid",
-                                "=country=${config.wifiCountry}",
                                 "=disabled=no"
                             )
+                            if (config.wifiCountry.isNotBlank()) {
+                                cmd.add("=country=${config.wifiCountry}")
+                            }
+                            if (wi.is5Ghz && config.wifiMode == WifiDualBandMode.STAFF_GUEST) {
+                                cmd.add("=security-profile=sec-staff")
+                            } else {
+                                cmd.add("=security-profile=default")
+                            }
                             runStep("Wireless ${wi.name} ($targetSsid)", cmd)
+                        }
+                    }
+
+                    // Ensure Wi-Fi interface is bridged to LAN/Hotspot bridge
+                    val shouldBridge = !(wi.is5Ghz && config.wifiMode == WifiDualBandMode.STAFF_GUEST)
+                    if (shouldBridge && wi.name != config.wanPort) {
+                        val existingWifiPort = existingBridgePorts.firstOrNull { it["interface"] == wi.name }
+                        when {
+                            existingWifiPort == null -> {
+                                runStep(
+                                    "Port Wi-Fi ${wi.name} → ${config.bridgeName}",
+                                    listOf("/interface/bridge/port/add", "=bridge=${config.bridgeName}", "=interface=${wi.name}")
+                                )
+                            }
+                            existingWifiPort["bridge"] == config.bridgeName -> {
+                                emitLog(
+                                    "Port Wi-Fi ${wi.name} → ${config.bridgeName}",
+                                    WizardStepStatus.SKIPPED,
+                                    "Déjà membre de ${config.bridgeName}"
+                                )
+                            }
+                            !existingWifiPort[".id"].isNullOrBlank() -> {
+                                runStep(
+                                    "Port Wi-Fi ${wi.name} → ${config.bridgeName}",
+                                    listOf(
+                                        "/interface/bridge/port/set",
+                                        "=.id=${existingWifiPort[".id"]}",
+                                        "=bridge=${config.bridgeName}"
+                                    ),
+                                    successStatus = WizardStepStatus.UPDATED,
+                                    successDetail = "Déplacé vers ${config.bridgeName}"
+                                )
+                            }
                         }
                     }
                 }
             }
 
-            // 7. Hotspot & First User
+            // 7. Hotspot & First User (idempotent)
             if (config.enableHotspot) {
                 val authMethods = mutableListOf<String>()
                 if (config.httpChap) authMethods.add("http-chap")
@@ -777,119 +1131,272 @@ object RouterOsWizardEngine {
                 if (config.httpsAuth) authMethods.add("https")
                 val loginBy = if (authMethods.isEmpty()) "http-chap,cookie" else authMethods.joinToString(",")
 
-                runStep(
-                    "Profil Hotspot (hsprof)",
-                    listOf(
-                        "/ip/hotspot/profile/add",
-                        "=name=hsprof",
-                        "=dns-name=$hsDns",
-                        "=hotspot-address=$ipOnly",
-                        "=login-by=$loginBy"
+                val existingProfiles = client.queryMaps("/ip/hotspot/profile/print")
+                val existingProf = existingProfiles.firstOrNull { it["name"] == "hsprof" }
+                if (existingProf != null && !existingProf[".id"].isNullOrBlank()) {
+                    runStep(
+                        "Profil Hotspot (hsprof)",
+                        listOf(
+                            "/ip/hotspot/profile/set",
+                            "=.id=${existingProf[".id"]}",
+                            "=dns-name=$hsDns",
+                            "=hotspot-address=$ipOnly",
+                            "=login-by=$loginBy"
+                        ),
+                        successStatus = WizardStepStatus.UPDATED,
+                        successDetail = "Profil existant mis à jour"
                     )
-                )
-                runStep(
-                    "Serveur Hotspot (hs-server)",
-                    listOf(
-                        "/ip/hotspot/add",
-                        "=name=hs-server",
-                        "=interface=${config.bridgeName}",
-                        "=address-pool=hs-pool",
-                        "=profile=hsprof",
-                        "=addresses-per-mac=${config.addressesPerMac}",
-                        "=disabled=no"
+                } else {
+                    runStep(
+                        "Profil Hotspot (hsprof)",
+                        listOf(
+                            "/ip/hotspot/profile/add",
+                            "=name=hsprof",
+                            "=dns-name=$hsDns",
+                            "=hotspot-address=$ipOnly",
+                            "=html-directory=hotspot",
+                            "=login-by=$loginBy"
+                        )
                     )
-                )
-                if (config.initialUser.isNotBlank()) {
-                    val uWords = mutableListOf(
-                        "/ip/hotspot/user/add",
-                        "=name=${config.initialUser}",
-                        "=password=${config.initialPass}",
-                        "=profile=${config.initialUserProfile.ifBlank { "default" }}",
-                        "=comment=Utilisateur initial Wizard"
+                }
+
+                val existingHotspots = client.queryMaps("/ip/hotspot/print")
+                val existingHs = existingHotspots.firstOrNull { it["name"] == "hs-server" }
+                    ?: existingHotspots.firstOrNull { it["interface"] == config.bridgeName }
+                if (existingHs != null && !existingHs[".id"].isNullOrBlank()) {
+                    val hsName = existingHs["name"] ?: "hs-server"
+                    runStep(
+                        "Serveur Hotspot ($hsName)",
+                        listOf(
+                            "/ip/hotspot/set",
+                            "=.id=${existingHs[".id"]}",
+                            "=interface=${config.bridgeName}",
+                            "=address-pool=hs-pool",
+                            "=profile=hsprof",
+                            "=addresses-per-mac=${config.addressesPerMac}",
+                            "=disabled=no"
+                        ),
+                        successStatus = WizardStepStatus.UPDATED,
+                        successDetail = "Serveur Hotspot existant mis à jour"
                     )
-                    if (config.initialUserUptime.isNotBlank() && config.initialUserUptime != "0") {
-                        uWords.add("=limit-uptime=${config.initialUserUptime.trim()}")
+                } else {
+                    runStep(
+                        "Serveur Hotspot (hs-server)",
+                        listOf(
+                            "/ip/hotspot/add",
+                            "=name=hs-server",
+                            "=interface=${config.bridgeName}",
+                            "=address-pool=hs-pool",
+                            "=profile=hsprof",
+                            "=addresses-per-mac=${config.addressesPerMac}",
+                            "=disabled=no"
+                        )
+                    )
+                }
+
+                // Update default Hotspot user profile (shared-users & rate-limit)
+                val hsUserProfiles = client.queryMaps("/ip/hotspot/user/profile/print")
+                val defUserProf = hsUserProfiles.firstOrNull { it["default"] == "true" || it["name"] == "default" }
+                if (defUserProf != null && !defUserProf[".id"].isNullOrBlank()) {
+                    val upWords = mutableListOf(
+                        "/ip/hotspot/user/profile/set",
+                        "=.id=${defUserProf[".id"]}",
+                        "=shared-users=${config.sharedUsers.ifBlank { "1" }}"
+                    )
+                    if (config.rateLimit.isNotBlank()) {
+                        upWords.add("=rate-limit=${config.rateLimit.trim()}")
                     }
-                    runStep("1er utilisateur Hotspot (${config.initialUser})", uWords)
+                    runStep(
+                        "Profil utilisateur Hotspot (default)",
+                        upWords,
+                        successStatus = WizardStepStatus.UPDATED,
+                        successDetail = "Partage & débit mis à jour"
+                    )
+                }
+
+                if (config.initialUser.isNotBlank()) {
+                    val existingHsUsers = client.queryMaps("/ip/hotspot/user/print")
+                    val existingU = existingHsUsers.firstOrNull { it["name"] == config.initialUser }
+                    val targetProfile = config.initialUserProfile.ifBlank { "default" }
+                    if (existingU != null && !existingU[".id"].isNullOrBlank()) {
+                        val uWords = mutableListOf(
+                            "/ip/hotspot/user/set",
+                            "=.id=${existingU[".id"]}",
+                            "=password=${config.initialPass}",
+                            "=profile=$targetProfile",
+                            "=comment=Utilisateur initial Wizard"
+                        )
+                        if (config.initialUserUptime.isNotBlank() && config.initialUserUptime != "0") {
+                            uWords.add("=limit-uptime=${config.initialUserUptime.trim()}")
+                        }
+                        runStep(
+                            "1er utilisateur Hotspot (${config.initialUser})",
+                            uWords,
+                            successStatus = WizardStepStatus.UPDATED,
+                            successDetail = "Déjà existant — mot de passe mis à jour"
+                        )
+                    } else {
+                        val uWords = mutableListOf(
+                            "/ip/hotspot/user/add",
+                            "=name=${config.initialUser}",
+                            "=password=${config.initialPass}",
+                            "=profile=$targetProfile",
+                            "=comment=Utilisateur initial Wizard"
+                        )
+                        if (config.initialUserUptime.isNotBlank() && config.initialUserUptime != "0") {
+                            uWords.add("=limit-uptime=${config.initialUserUptime.trim()}")
+                        }
+                        runStep("1er utilisateur Hotspot (${config.initialUser})", uWords)
+                    }
                 }
             }
 
-            // 8. VPNs
+            // 8. VPNs (idempotent)
             if (config.enableWireguard && isV7) {
                 val wgName = config.wireguardName.ifBlank { "wg-afro" }
-                runStep(
-                    "Interface WireGuard ($wgName)",
-                    listOf("/interface/wireguard/add", "=name=$wgName", "=listen-port=${config.wireguardPort.ifBlank { "13231" }}")
-                )
-                if (config.wireguardAddress.isNotBlank()) {
+                val existingWg = client.queryMaps("/interface/wireguard/print")
+                val sameWg = existingWg.firstOrNull { it["name"] == wgName }
+                if (sameWg != null) {
+                    emitLog("Interface WireGuard ($wgName)", WizardStepStatus.SKIPPED, "Déjà existante")
+                } else {
                     runStep(
-                        "IP WireGuard",
-                        listOf("/ip/address/add", "=address=${config.wireguardAddress}", "=interface=$wgName")
+                        "Interface WireGuard ($wgName)",
+                        listOf(
+                            "/interface/wireguard/add",
+                            "=name=$wgName",
+                            "=listen-port=${config.wireguardPort.ifBlank { "13231" }}",
+                            "=mtu=1420"
+                        )
                     )
+                }
+                if (config.wireguardAddress.isNotBlank()) {
+                    val wgAddrs = client.queryMaps("/ip/address/print")
+                    val sameWgIp = wgAddrs.firstOrNull {
+                        it["address"] == config.wireguardAddress || it["interface"] == wgName
+                    }
+                    if (sameWgIp != null && sameWgIp["address"] == config.wireguardAddress) {
+                        emitLog("IP WireGuard (${config.wireguardAddress})", WizardStepStatus.SKIPPED, "Déjà configurée")
+                    } else {
+                        runStep(
+                            "IP WireGuard (${config.wireguardAddress})",
+                            listOf("/ip/address/add", "=address=${config.wireguardAddress}", "=interface=$wgName")
+                        )
+                    }
                 }
             }
 
             if (config.enableL2tp && config.l2tpMode == L2tpMode.CLIENT && config.l2tpConnectTo.isNotBlank()) {
-                val cmd = mutableListOf(
-                    "/interface/l2tp-client/add",
-                    "=name=l2tp-afro",
-                    "=connect-to=${config.l2tpConnectTo}",
-                    "=user=${config.l2tpUser}",
-                    "=password=${config.l2tpPassword}",
-                    "=disabled=no"
-                )
+                val existingL2tp = client.queryMaps("/interface/l2tp-client/print")
+                    .firstOrNull { it["name"] == "l2tp-afro" }
+                val cmd = mutableListOf<String>()
+                if (existingL2tp != null && !existingL2tp[".id"].isNullOrBlank()) {
+                    cmd.add("/interface/l2tp-client/set")
+                    cmd.add("=.id=${existingL2tp[".id"]}")
+                } else {
+                    cmd.add("/interface/l2tp-client/add")
+                    cmd.add("=name=l2tp-afro")
+                }
+                cmd.add("=connect-to=${config.l2tpConnectTo}")
+                cmd.add("=user=${config.l2tpUser}")
+                cmd.add("=password=${config.l2tpPassword}")
+                cmd.add("=disabled=no")
                 if (config.l2tpIpsecSecret.isNotBlank()) {
                     cmd.add("=use-ipsec=yes")
                     cmd.add("=ipsec-secret=${config.l2tpIpsecSecret}")
+                } else {
+                    cmd.add("=use-ipsec=no")
                 }
-                runStep("Client L2TP/IPsec", cmd)
+                runStep(
+                    "Client L2TP/IPsec",
+                    cmd,
+                    successStatus = if (existingL2tp != null) WizardStepStatus.UPDATED else WizardStepStatus.APPLIED
+                )
             }
 
             if (config.enableZeroTier && config.zeroTierId.isNotBlank() && isV7) {
+                val ztNet = config.zeroTierId.trim()
+                val existingZt = client.queryMaps("/zerotier/interface/print")
+                if (existingZt.any { it["name"] == "zt-afro" || it["network"] == ztNet }) {
+                    emitLog("Interface ZeroTier", WizardStepStatus.SKIPPED, "Déjà configurée")
+                } else {
+                    runStep(
+                        "Interface ZeroTier",
+                        listOf(
+                            "/zerotier/interface/add",
+                            "=network=$ztNet",
+                            "=name=zt-afro",
+                            "=instance=zt1",
+                            "=disabled=no"
+                        )
+                    )
+                }
+            }
+
+            // 9. NAT & FastTrack bypass (idempotent)
+            val existingNat = client.queryMaps("/ip/firewall/nat/print")
+            val hasMasq = existingNat.any {
+                it["chain"] == "srcnat" && it["action"] == "masquerade" && it["out-interface"] == config.wanPort
+            }
+            if (hasMasq) {
+                emitLog(
+                    "NAT Masquerade (${config.wanPort})",
+                    WizardStepStatus.SKIPPED,
+                    "Déjà configuré sur ${config.wanPort}"
+                )
+            } else {
                 runStep(
-                    "Interface ZeroTier",
+                    "NAT Masquerade (${config.wanPort})",
                     listOf(
-                        "/zerotier/interface/add",
-                        "=network=${config.zeroTierId.trim()}",
-                        "=name=zt-afro",
-                        "=instance=zt1",
-                        "=disabled=no"
+                        "/ip/firewall/nat/add",
+                        "=chain=srcnat",
+                        "=out-interface=${config.wanPort}",
+                        "=action=masquerade",
+                        "=comment=Masquerade Internet"
                     )
                 )
             }
 
-            // 9. NAT & FastTrack bypass
-            runStep(
-                "NAT Masquerade (${config.wanPort})",
-                listOf("/ip/firewall/nat/add", "=chain=srcnat", "=out-interface=${config.wanPort}", "=action=masquerade", "=comment=Masquerade Internet")
-            )
             if (config.fasttrackBypass && config.enableHotspot) {
-                runStep(
-                    "Bypass FastTrack Hotspot",
-                    listOf(
-                        "/ip/firewall/mangle/add",
-                        "=chain=prerouting",
-                        "=in-interface=${config.bridgeName}",
-                        "=action=mark-connection",
-                        "=new-connection-mark=hotspot-bypass",
-                        "=passthrough=yes",
-                        "=comment=Bypass FastTrack Hotspot"
+                val existingMangle = client.queryMaps("/ip/firewall/mangle/print")
+                val hasBypass = existingMangle.any {
+                    it["new-connection-mark"] == "hotspot-bypass" ||
+                        (it["comment"]?.contains("Bypass FastTrack", ignoreCase = true) == true)
+                }
+                if (hasBypass) {
+                    emitLog("Bypass FastTrack Hotspot", WizardStepStatus.SKIPPED, "Déjà configuré")
+                } else {
+                    runStep(
+                        "Bypass FastTrack Hotspot",
+                        listOf(
+                            "/ip/firewall/mangle/add",
+                            "=chain=prerouting",
+                            "=in-interface=${config.bridgeName}",
+                            "=action=mark-connection",
+                            "=new-connection-mark=hotspot-bypass",
+                            "=passthrough=yes",
+                            "=comment=Bypass FastTrack Hotspot"
+                        )
                     )
-                )
+                }
             }
 
             // 10. Optional new admin password last so we don't lock out our session
             if (config.newAdminPass.isNotEmpty()) {
+                val adminUser = client.queryMaps("/user/print").firstOrNull { it["name"] == config.user }
+                val adminId = adminUser?.get(".id")
                 runStep(
                     "Changement mot de passe admin",
-                    listOf("/user/set", "=numbers=${config.user}", "=password=${config.newAdminPass}")
+                    listOf(
+                        "/user/set",
+                        if (!adminId.isNullOrBlank()) "=.id=$adminId" else "=numbers=${config.user}",
+                        "=password=${config.newAdminPass}"
+                    ),
+                    successStatus = WizardStepStatus.UPDATED,
+                    successDetail = "Mot de passe modifié"
                 )
             }
         } catch (e: Exception) {
-            allOk = false
-            withContext(Dispatchers.Main) {
-                onStep(WizardApplyLog("Erreur inattendue", false, e.message ?: "Échec"))
-            }
+            emitLog("Erreur inattendue", WizardStepStatus.FAILED, e.message ?: "Échec")
         } finally {
             client.close()
         }

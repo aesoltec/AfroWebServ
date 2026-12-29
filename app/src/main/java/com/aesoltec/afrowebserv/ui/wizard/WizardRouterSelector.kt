@@ -82,6 +82,7 @@ fun WizardRouterSelectionStep(
     savedSites: List<MikhmonSite>,
     discoveredRouters: List<DiscoveredRouter>,
     isDiscoveringMndp: Boolean,
+    mndpStatusText: String? = null,
     isInspecting: Boolean,
     capabilities: RouterCapabilities?,
     inspectError: String?,
@@ -92,7 +93,7 @@ fun WizardRouterSelectionStep(
     onSkipOfflineMode: () -> Unit
 ) {
     var selectedTab by remember { mutableIntStateOf(if (config.ip.isNotBlank() && savedSites.isEmpty()) 2 else 0) }
-    val tabs = listOf("Enregistrés", "MNDP", "Manuel")
+    val tabs = listOf("Enregistrés", "Scan LAN", "Manuel")
 
     Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
         // Intro banner
@@ -271,20 +272,36 @@ fun WizardRouterSelectionStep(
                                     } else {
                                         Icon(Icons.Default.Radar, contentDescription = null, modifier = Modifier.size(16.dp))
                                         Spacer(modifier = Modifier.width(6.dp))
-                                        Text("Scanner MNDP")
+                                        Text("Scanner réseau")
                                     }
+                                }
+                            }
+
+                            if (!mndpStatusText.isNullOrBlank()) {
+                                Surface(
+                                    color = if (isDiscoveringMndp) AfroInfoContainer else AfroBackground,
+                                    shape = RoundedCornerShape(8.dp),
+                                    modifier = Modifier.fillMaxWidth()
+                                ) {
+                                    Text(
+                                        text = mndpStatusText,
+                                        fontSize = 11.sp,
+                                        color = if (isDiscoveringMndp) AfroInfo else AfroTextMuted,
+                                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
+                                    )
                                 }
                             }
 
                             if (discoveredRouters.isEmpty() && !isDiscoveringMndp) {
                                 Text(
-                                    "Aucun routeur n'a répondu au broadcast MNDP. Assurez-vous d'être sur le même Wi-Fi / LAN que le MikroTik.",
+                                    "Astuce : vérifiez d'être sur le même Wi-Fi / sous-réseau que le MikroTik (ex: 192.168.0.x ou 192.168.88.x) et que WinBox (8291) ou l'API (8728) est actif. Sinon, utilisez l'onglet Manuel.",
                                     style = MaterialTheme.typography.bodySmall,
                                     color = AfroTextMuted
                                 )
                             } else {
                                 discoveredRouters.forEach { r ->
                                     val isSelected = config.ip == r.ip
+                                    val isMndp = r.source.startsWith("MNDP")
                                     Surface(
                                         color = if (isSelected) AfroGreenContainer else AfroBackground,
                                         shape = RoundedCornerShape(12.dp),
@@ -309,14 +326,29 @@ fun WizardRouterSelectionStep(
                                             modifier = Modifier.padding(12.dp),
                                             verticalAlignment = Alignment.CenterVertically
                                         ) {
-                                            Column(modifier = Modifier.weight(1f)) {
+                                            Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                                    Text(
+                                                        r.identity.ifBlank { "MikroTik" },
+                                                        fontWeight = FontWeight.Bold,
+                                                        color = AfroGreenPrimary
+                                                    )
+                                                    Surface(
+                                                        color = if (isMndp) AfroSuccessContainer else AfroInfoContainer,
+                                                        shape = RoundedCornerShape(6.dp)
+                                                    ) {
+                                                        Text(
+                                                            text = r.source,
+                                                            fontSize = 9.sp,
+                                                            fontWeight = FontWeight.Bold,
+                                                            fontFamily = JetBrainsMonoFontFamily,
+                                                            color = if (isMndp) AfroSuccess else AfroInfo,
+                                                            modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                                                        )
+                                                    }
+                                                }
                                                 Text(
-                                                    r.identity.ifBlank { "MikroTik" },
-                                                    fontWeight = FontWeight.Bold,
-                                                    color = AfroGreenPrimary
-                                                )
-                                                Text(
-                                                    "${r.ip} · ${r.boardName} · ROS ${r.version}",
+                                                    "${r.ip} · ${r.boardName.ifBlank { "MikroTik" }}${if (r.version.isNotBlank()) " · ${r.version}" else ""}",
                                                     fontFamily = JetBrainsMonoFontFamily,
                                                     fontSize = 11.sp,
                                                     color = AfroTextInk

@@ -185,7 +185,7 @@ class ScannerEngine(private val context: Context) {
             // Run MNDP discovery in parallel to pre-seed MikroTik devices with MAC & identity
             val mndpDeferred = async {
                 val bcasts = NetsUtil.getLocalNetworks().map { it.broadcast } + listOf("255.255.255.255")
-                withMulticastLock { MndpDiscovery.discover(bcasts, timeoutMs = 2200) }
+                withMulticastLock { MndpDiscovery.discover(bcasts, timeoutMs = 2400, context = context) }
             }
 
             coroutineScope {

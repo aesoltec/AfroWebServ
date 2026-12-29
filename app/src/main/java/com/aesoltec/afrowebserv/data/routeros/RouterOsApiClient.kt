@@ -188,24 +188,31 @@ class RouterOsApiClient(
             output = DataOutputStream(s.getOutputStream())
 
             writeSentence(listOf("/login", "=name=$user", "=password=$pass"))
-            val reply = readSentence()
+            val replies = readAllSentences()
+            val hasTrap = replies.any { it.firstOrNull() == "!trap" || it.firstOrNull() == "!fatal" }
+            val done = replies.firstOrNull { it.firstOrNull() == "!done" }
 
-            if (reply.contains("!done")) {
-                val ret = reply.firstOrNull { it.startsWith("=ret=") }?.removePrefix("=ret=")
-                if (ret != null && ret.length == 32) {
-                    val md5 = MessageDigest.getInstance("MD5")
-                    md5.update(0.toByte())
-                    md5.update(pass.toByteArray(Charsets.UTF_8))
-                    md5.update(hexStringToByteArray(ret))
-                    val chalResponse = "00" + bytesToHex(md5.digest())
-
-                    writeSentence(listOf("/login", "=name=$user", "=response=$chalResponse"))
-                    val authReply = readSentence()
-                    return@withContext authReply.contains("!done")
-                }
-                return@withContext true
+            if (hasTrap || done == null) {
+                close()
+                return@withContext false
             }
-            false
+
+            val ret = done.firstOrNull { it.startsWith("=ret=") }?.removePrefix("=ret=")
+            if (ret != null && ret.length == 32) {
+                val md5 = MessageDigest.getInstance("MD5")
+                md5.update(0.toByte())
+                md5.update(pass.toByteArray(Charsets.UTF_8))
+                md5.update(hexStringToByteArray(ret))
+                val chalResponse = "00" + bytesToHex(md5.digest())
+
+                writeSentence(listOf("/login", "=name=$user", "=response=$chalResponse"))
+                val authReplies = readAllSentences()
+                val authOk = authReplies.none { it.firstOrNull() == "!trap" || it.firstOrNull() == "!fatal" } &&
+                    authReplies.any { it.firstOrNull() == "!done" }
+                if (!authOk) close()
+                return@withContext authOk
+            }
+            return@withContext true
         } catch (_: Exception) {
             close()
             false
@@ -449,15 +456,20 @@ class RouterOsApiClient(
             writeSentence(words)
             val replies = readAllSentences()
             var hasTrap = false
+            var hasDone = false
             for (s in replies) {
-                if (s.contains("!trap")) {
+                val tag = s.firstOrNull()
+                if (tag == "!trap" || tag == "!fatal") {
                     hasTrap = true
                 }
-                if (s.contains("!re")) {
+                if (tag == "!done") {
+                    hasDone = true
+                }
+                if (tag == "!re") {
                     result.add(parseSentenceMap(s))
                 }
             }
-            (!hasTrap) to result
+            (!hasTrap && hasDone) to result
         } catch (_: Exception) {
             false to result
         }
@@ -783,8 +795,9 @@ class RouterOsApiClient(
             if (limitUptime.isNotEmpty()) cmd.add("=limit-uptime=$limitUptime")
             if (comment.isNotEmpty()) cmd.add("=comment=$comment")
             writeSentence(cmd)
-            val reply = readAllSentences().flatten()
-            reply.contains("!done") && !reply.contains("!trap")
+            val replies = readAllSentences()
+            replies.any { it.firstOrNull() == "!done" } &&
+                replies.none { it.firstOrNull() == "!trap" || it.firstOrNull() == "!fatal" }
         } catch (_: Exception) { false }
     }
 
@@ -792,8 +805,18 @@ class RouterOsApiClient(
         try {
             writeSentence(words)
             val replies = readAllSentences()
-            val trap = replies.flatten().firstOrNull { it.startsWith("=message=") }?.removePrefix("=message=")
-            if (trap != null) Pair(false, trap) else Pair(true, "OK")
+            val trapSentences = replies.filter { it.firstOrNull() == "!trap" || it.firstOrNull() == "!fatal" }
+            val hasDone = replies.any { it.firstOrNull() == "!done" }
+            if (trapSentences.isNotEmpty()) {
+                val messages = trapSentences.mapNotNull { s ->
+                    s.firstOrNull { it.startsWith("=message=") }?.removePrefix("=message=")?.takeIf { it.isNotBlank() }
+                }
+                Pair(false, messages.ifEmpty { listOf("Erreur RouterOS") }.joinToString(" ; "))
+            } else if (!hasDone) {
+                Pair(false, "Réponse incomplète du routeur")
+            } else {
+                Pair(true, "OK")
+            }
         } catch (e: Exception) {
             Pair(false, e.message ?: "Erreur")
         }
@@ -802,16 +825,18 @@ class RouterOsApiClient(
     suspend fun removeHotspotUser(id: String): Boolean = withContext(Dispatchers.IO) {
         try {
             writeSentence(listOf("/ip/hotspot/user/remove", "=.id=$id"))
-            val reply = readAllSentences().flatten()
-            reply.contains("!done")
+            val replies = readAllSentences()
+            replies.any { it.firstOrNull() == "!done" } &&
+                replies.none { it.firstOrNull() == "!trap" || it.firstOrNull() == "!fatal" }
         } catch (_: Exception) { false }
     }
 
     suspend fun removeActiveUser(id: String): Boolean = withContext(Dispatchers.IO) {
         try {
             writeSentence(listOf("/ip/hotspot/active/remove", "=.id=$id"))
-            val reply = readAllSentences().flatten()
-            reply.contains("!done")
+            val replies = readAllSentences()
+            replies.any { it.firstOrNull() == "!done" } &&
+                replies.none { it.firstOrNull() == "!trap" || it.firstOrNull() == "!fatal" }
         } catch (_: Exception) { false }
     }
 
@@ -863,14 +888,18 @@ class RouterOsApiClient(
     suspend fun setPppSecretDisabled(id: String, disabled: Boolean): Boolean = withContext(Dispatchers.IO) {
         try {
             writeSentence(listOf("/ppp/secret/set", "=.id=$id", "=disabled=${if (disabled) "yes" else "no"}"))
-            readAllSentences().flatten().contains("!done")
+            val replies = readAllSentences()
+            replies.any { it.firstOrNull() == "!done" } &&
+                replies.none { it.firstOrNull() == "!trap" || it.firstOrNull() == "!fatal" }
         } catch (_: Exception) { false }
     }
 
     suspend fun removePppActive(id: String): Boolean = withContext(Dispatchers.IO) {
         try {
             writeSentence(listOf("/ppp/active/remove", "=.id=$id"))
-            readAllSentences().flatten().contains("!done")
+            val replies = readAllSentences()
+            replies.any { it.firstOrNull() == "!done" } &&
+                replies.none { it.firstOrNull() == "!trap" || it.firstOrNull() == "!fatal" }
         } catch (_: Exception) { false }
     }
 
@@ -954,36 +983,49 @@ class RouterOsApiClient(
         val all = mutableListOf<List<String>>()
         while (true) {
             val s = readSentence()
+            if (s.isEmpty()) break
             all.add(s)
-            if (s.contains("!done") || s.contains("!trap") || s.contains("!fatal") || s.isEmpty()) break
+            // RouterOS always sends !done AFTER any !trap sentences.
+            // Breaking on !trap leaves the trailing !done unread in the TCP stream,
+            // desynchronizing every subsequent command in the session.
+            val tag = s.firstOrNull()
+            if (tag == "!done" || tag == "!fatal") break
         }
         return all
     }
 
     private fun readLength(inStream: InputStream): Int {
+        fun nextByte(): Int {
+            val b = inStream.read()
+            if (b == -1) throw IOException("Fin de flux inattendue")
+            return b
+        }
         val b1 = inStream.read()
         if (b1 == -1) return 0
         if ((b1 and 0x80) == 0) return b1
         if ((b1 and 0xC0) == 0x80) {
-            val b2 = inStream.read()
+            val b2 = nextByte()
             return ((b1 and 0x3F) shl 8) or b2
         }
         if ((b1 and 0xE0) == 0xC0) {
-            val b2 = inStream.read()
-            val b3 = inStream.read()
+            val b2 = nextByte()
+            val b3 = nextByte()
             return ((b1 and 0x1F) shl 16) or (b2 shl 8) or b3
         }
         if ((b1 and 0xF0) == 0xE0) {
-            val b2 = inStream.read()
-            val b3 = inStream.read()
-            val b4 = inStream.read()
+            val b2 = nextByte()
+            val b3 = nextByte()
+            val b4 = nextByte()
             return ((b1 and 0x0F) shl 24) or (b2 shl 16) or (b3 shl 8) or b4
         }
-        val b2 = inStream.read()
-        val b3 = inStream.read()
-        val b4 = inStream.read()
-        val b5 = inStream.read()
-        return (b2 shl 24) or (b3 shl 16) or (b4 shl 8) or b5
+        if ((b1 and 0xF8) == 0xF0) {
+            val b2 = nextByte()
+            val b3 = nextByte()
+            val b4 = nextByte()
+            val b5 = nextByte()
+            return (b2 shl 24) or (b3 shl 16) or (b4 shl 8) or b5
+        }
+        throw IOException("Longueur de mot RouterOS invalide : 0x${b1.toString(16)}")
     }
 
     private fun formatBytes(bytes: Long): String {

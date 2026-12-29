@@ -31,8 +31,10 @@ import androidx.compose.material.icons.filled.Code
 import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.Error
+import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Router
+import androidx.compose.material.icons.filled.Sync
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -84,15 +86,18 @@ import com.aesoltec.afrowebserv.data.routeros.RouterOsApiClient
 import com.aesoltec.afrowebserv.data.routeros.RouterOsWizardEngine
 import com.aesoltec.afrowebserv.data.routeros.WizardApplyLog
 import com.aesoltec.afrowebserv.data.routeros.WizardConfig
+import com.aesoltec.afrowebserv.data.routeros.WizardStepStatus
 import com.aesoltec.afrowebserv.ui.theme.AfroBackground
 import com.aesoltec.afrowebserv.ui.theme.AfroError
 import com.aesoltec.afrowebserv.ui.theme.AfroGreenContainer
 import com.aesoltec.afrowebserv.ui.theme.AfroGreenPrimary
+import com.aesoltec.afrowebserv.ui.theme.AfroInfo
 import com.aesoltec.afrowebserv.ui.theme.AfroOutline
 import com.aesoltec.afrowebserv.ui.theme.AfroSuccess
 import com.aesoltec.afrowebserv.ui.theme.AfroSuccessContainer
 import com.aesoltec.afrowebserv.ui.theme.AfroTextInk
 import com.aesoltec.afrowebserv.ui.theme.AfroTextMuted
+import com.aesoltec.afrowebserv.ui.theme.AfroWarningText
 import com.aesoltec.afrowebserv.ui.theme.JetBrainsMonoFontFamily
 import kotlinx.coroutines.launch
 
@@ -176,6 +181,7 @@ fun WizardScreen(
     val clipboardManager: ClipboardManager = LocalClipboardManager.current
 
     var isDiscoveringMndp by remember { mutableStateOf(false) }
+    var mndpStatusText by remember { mutableStateOf<String?>(null) }
     var discoveredRouters by remember { mutableStateOf<List<DiscoveredRouter>>(emptyList()) }
 
     var isInspecting by remember { mutableStateOf(false) }
@@ -266,6 +272,7 @@ fun WizardScreen(
                             savedSites = savedSites,
                             discoveredRouters = discoveredRouters,
                             isDiscoveringMndp = isDiscoveringMndp,
+                            mndpStatusText = mndpStatusText,
                             isInspecting = isInspecting,
                             capabilities = capabilities,
                             inspectError = inspectError,
@@ -275,9 +282,19 @@ fun WizardScreen(
                             },
                             onRunMndpScan = {
                                 isDiscoveringMndp = true
+                                mndpStatusText = "Initialisation du scan hybride…"
                                 scope.launch {
-                                    val bcasts = NetsUtil.getLocalNetworks().map { it.broadcast } + listOf("255.255.255.255")
-                                    discoveredRouters = MndpDiscovery.discover(bcasts)
+                                    val found = MndpDiscovery.discoverWithLanFallback(
+                                        context = context,
+                                        timeoutMs = 2800,
+                                        onStatus = { msg -> mndpStatusText = msg }
+                                    )
+                                    discoveredRouters = found
+                                    mndpStatusText = if (found.isEmpty()) {
+                                        "Aucun routeur trouvé en MNDP ni sur WinBox/API (8291/8728)."
+                                    } else {
+                                        "${found.size} routeur(s) MikroTik détecté(s) sur votre réseau."
+                                    }
                                     isDiscoveringMndp = false
                                 }
                             },
@@ -539,31 +556,48 @@ fun WizardScreen(
 
                         // Live API Execution Log
                         if (applyLogs.isNotEmpty()) {
+                            val appliedCount = applyLogs.count { it.status == WizardStepStatus.APPLIED }
+                            val updatedCount = applyLogs.count { it.status == WizardStepStatus.UPDATED }
+                            val skippedCount = applyLogs.count { it.status == WizardStepStatus.SKIPPED }
+                            val failedCount = applyLogs.count { it.status == WizardStepStatus.FAILED }
+                            val summaryParts = buildList {
+                                if (appliedCount > 0) add("$appliedCount appliqué(s)")
+                                if (updatedCount > 0) add("$updatedCount mis à jour")
+                                if (skippedCount > 0) add("$skippedCount déjà présent(s)")
+                                if (failedCount > 0) add("$failedCount erreur(s)")
+                            }.joinToString(" · ")
+
                             WizardSectionCard(
                                 title = "Journal d'application en direct",
                                 subtitle = when (applyFinishedSuccess) {
-                                    true -> "Configuration appliquée avec succès sur ${config.ip}."
-                                    false -> "Certaines étapes ont rencontré un avertissement ou une erreur."
-                                    null -> "Exécution des commandes RouterOS…"
+                                    true -> "Terminé sur ${config.ip} — $summaryParts"
+                                    false -> "Terminé avec erreur(s) — $summaryParts"
+                                    null -> "Exécution en cours… ($summaryParts)"
                                 }
                             ) {
-                                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                                     applyLogs.forEach { log ->
+                                        val (icon, tint, detailColor) = when (log.status) {
+                                            WizardStepStatus.APPLIED -> Triple(Icons.Default.CheckCircle, AfroSuccess, AfroTextMuted)
+                                            WizardStepStatus.UPDATED -> Triple(Icons.Default.Sync, AfroInfo, AfroInfo)
+                                            WizardStepStatus.SKIPPED -> Triple(Icons.Default.Info, AfroWarningText, AfroWarningText)
+                                            WizardStepStatus.FAILED -> Triple(Icons.Default.Error, AfroError, AfroError)
+                                        }
                                         Row(
-                                            verticalAlignment = Alignment.CenterVertically,
+                                            verticalAlignment = Alignment.Top,
                                             horizontalArrangement = Arrangement.spacedBy(8.dp),
                                             modifier = Modifier.fillMaxWidth()
                                         ) {
                                             Icon(
-                                                imageVector = if (log.success) Icons.Default.CheckCircle else Icons.Default.Error,
-                                                contentDescription = null,
-                                                tint = if (log.success) AfroSuccess else AfroError,
-                                                modifier = Modifier.size(16.dp)
+                                                imageVector = icon,
+                                                contentDescription = log.status.name,
+                                                tint = tint,
+                                                modifier = Modifier.padding(top = 1.dp).size(16.dp)
                                             )
                                             Column(modifier = Modifier.weight(1f)) {
                                                 Text(log.stepTitle, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = AfroTextInk)
-                                                if (!log.success || log.detail != "Appliqué") {
-                                                    Text(log.detail, fontSize = 11.sp, color = AfroTextMuted)
+                                                if (log.detail.isNotBlank() && !(log.status == WizardStepStatus.APPLIED && log.detail == "Appliqué")) {
+                                                    Text(log.detail, fontSize = 11.sp, color = detailColor)
                                                 }
                                             }
                                         }

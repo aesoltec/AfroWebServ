@@ -121,8 +121,10 @@ class DashboardViewModel(application: Application) : AndroidViewModel(applicatio
     fun discoverMikroTikMndp() {
         _uiState.update { it.copy(isDiscoveringMndp = true) }
         viewModelScope.launch {
-            val bcasts = NetsUtil.getLocalNetworks().map { it.broadcast } + listOf("255.255.255.255")
-            val found = MndpDiscovery.discover(bcasts, timeoutMs = 2800)
+            val found = MndpDiscovery.discoverWithLanFallback(
+                context = getApplication(),
+                timeoutMs = 2800
+            )
             _uiState.update {
                 it.copy(
                     isDiscoveringMndp = false,
