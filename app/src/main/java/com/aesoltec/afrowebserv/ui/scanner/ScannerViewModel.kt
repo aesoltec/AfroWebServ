@@ -38,6 +38,7 @@ data class ScannerUiState(
     val totalCount: Int = 0,
     val statusMessage: String = "Sélectionnez un sous-réseau Wi-Fi/LAN puis lancez le scan.",
     val arpRestricted: Boolean = false,
+    val extendedPortScan: Boolean = false,
     val pingingHostIp: String? = null,
     val lastRePingText: String? = null,
     val wolFeedback: String? = null
@@ -115,10 +116,15 @@ class ScannerViewModel(application: Application) : AndroidViewModel(application)
         _uiState.update { it.copy(searchQuery = query) }
     }
 
+    fun togglePortScanDepth() {
+        _uiState.update { it.copy(extendedPortScan = !it.extendedPortScan) }
+    }
+
     fun startScan() {
         if (_uiState.value.isScanning) return
         val start = _uiState.value.startIp.trim()
         val end = _uiState.value.endIp.trim()
+        val extended = _uiState.value.extendedPortScan
 
         scanJob?.cancel()
         _uiState.update {
@@ -130,13 +136,17 @@ class ScannerViewModel(application: Application) : AndroidViewModel(application)
                 completedCount = 0,
                 totalCount = 0,
                 arpRestricted = false,
-                statusMessage = "Découverte MNDP + ICMP + ports TCP en cours…"
+                statusMessage = if (extended) {
+                    "Découverte MNDP + ICMP + scan 32 ports TCP…"
+                } else {
+                    "Découverte MNDP + ICMP + 17 ports TCP…"
+                }
             )
         }
 
         scanJob = viewModelScope.launch {
             try {
-                scannerEngine.scanRangeFlow(start, end).collect { event ->
+                scannerEngine.scanRangeFlow(start, end, extendedPortScan = extended).collect { event ->
                     when (event) {
                         is ScanEvent.Progress -> {
                             val pct = if (event.total > 0) event.completed.toFloat() / event.total else 0f

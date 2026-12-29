@@ -27,6 +27,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.AccountTree
 import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.AltRoute
 import androidx.compose.material.icons.filled.Bolt
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.ConfirmationNumber
@@ -35,6 +36,7 @@ import androidx.compose.material.icons.filled.Devices
 import androidx.compose.material.icons.filled.Dns
 import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.ErrorOutline
+import androidx.compose.material.icons.filled.Lan
 import androidx.compose.material.icons.filled.Language
 import androidx.compose.material.icons.filled.Memory
 import androidx.compose.material.icons.filled.MoreVert
@@ -163,6 +165,8 @@ fun HomeScreen(
     onSaveSnmpConfig: (SnmpConfig) -> Unit = {},
     onOpenSubnetVlan: () -> Unit = {},
     onOpenSpeedTest: () -> Unit = {},
+    onOpenMultiWan: () -> Unit = {},
+    onOpenPortScanner: () -> Unit = {},
     onExportHeatmapCsv: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
@@ -420,6 +424,26 @@ fun HomeScreen(
                         color = AfroInfo,
                         modifier = Modifier.weight(1f).testTag("btn_quick_speed_test"),
                         onClick = onOpenSpeedTest
+                    )
+                }
+                Spacer(modifier = Modifier.height(10.dp))
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    CompactToolChip(
+                        title = "Multi-WAN FAI",
+                        icon = Icons.Default.AltRoute,
+                        color = Color(0xFF0E7490),
+                        modifier = Modifier.weight(1f).testTag("btn_quick_multi_wan"),
+                        onClick = onOpenMultiWan
+                    )
+                    CompactToolChip(
+                        title = "Ports TCP",
+                        icon = Icons.Default.Lan,
+                        color = AfroPurple,
+                        modifier = Modifier.weight(1f).testTag("btn_quick_port_scanner"),
+                        onClick = onOpenPortScanner
                     )
                 }
             }

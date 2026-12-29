@@ -101,19 +101,30 @@ data class ScannedHost(
     fun formatServices(): String {
         return ports.joinToString("  ·  ") { num ->
             val svc = when (num) {
+                21 -> "FTP"
                 22 -> "SSH"
                 23 -> "Telnet"
+                25 -> "SMTP"
                 53 -> "DNS"
-                80, 8080 -> "HTTP"
-                443, 8443 -> "HTTPS"
+                80, 8000, 8080, 8081, 8888 -> "HTTP"
+                110 -> "POP3"
                 139 -> "NetBIOS"
+                143 -> "IMAP"
+                443, 8443 -> "HTTPS"
                 445 -> "SMB"
-                554 -> "RTSP"
+                554 -> "RTSP/Cam"
                 631, 9100 -> "Impression"
+                3306 -> "MySQL"
+                3389 -> "RDP"
                 5000, 7000 -> "Multimédia"
+                5060 -> "VoIP/SIP"
+                5432 -> "Postgres"
                 5555 -> "ADB"
+                5900 -> "VNC"
+                6379 -> "Redis"
                 8291 -> "WinBox"
                 8728 -> "API MikroTik"
+                8729 -> "API-SSL"
                 62078 -> "Apple Sync"
                 else -> "Port $num"
             }
@@ -130,6 +141,11 @@ sealed class ScanEvent {
 
 class ScannerEngine(private val context: Context) {
     private val standardPorts = intArrayOf(22, 23, 53, 80, 139, 443, 445, 554, 8080, 8291, 8728, 631, 5000, 5555, 7000, 9100, 62078)
+    private val extendedPorts = intArrayOf(
+        21, 22, 23, 25, 53, 80, 110, 139, 143, 443, 445, 554, 631,
+        3306, 3389, 5000, 5060, 5432, 5555, 5900, 6379, 7000,
+        8000, 8080, 8081, 8291, 8443, 8728, 8729, 8888, 9100, 62078
+    )
     private val ouiMap = HashMap<String, String>()
 
     init {
@@ -170,12 +186,13 @@ class ScannerEngine(private val context: Context) {
         }
     }
 
-    fun scanRangeFlow(startIp: String, endIp: String): Flow<ScanEvent> = channelFlow {
+    fun scanRangeFlow(startIp: String, endIp: String, extendedPortScan: Boolean = false): Flow<ScanEvent> = channelFlow {
         val a = ipToLong(startIp)
         val b = ipToLong(endIp)
         require(b >= a) { "La dernière adresse doit être supérieure ou égale à la première" }
         require(b - a <= 1023) { "Plage limitée à 1024 adresses maximum" }
 
+        val portsToProbe = if (extendedPortScan) extendedPorts else standardPorts
         val total = (b - a + 1).toInt()
         val completed = AtomicInteger(0)
         val hostMap = ConcurrentHashMap<Long, ScannedHost>()
@@ -192,7 +209,7 @@ class ScannerEngine(private val context: Context) {
                 val jobs = (a..b).map { key ->
                     async {
                         semaphore.withPermit {
-                            val host = probeHost(key)
+                            val host = probeHost(key, portsToProbe)
                             val doneCount = completed.incrementAndGet()
                             if (host != null) {
                                 hostMap[key] = host
@@ -343,19 +360,19 @@ class ScannerEngine(private val context: Context) {
         }
     }
 
-    private fun probeHost(key: Long): ScannedHost? {
+    private fun probeHost(key: Long, portsToProbe: IntArray = standardPorts): ScannedHost? {
         val ip = longToIp(key)
         val (pingOk, ttl, icmpLatency) = runIcmpPing(ip)
 
         val openPorts = mutableListOf<Int>()
         var fastestTcpMs: Double? = null
 
-        for (port in standardPorts) {
+        for (port in portsToProbe) {
             if (Thread.currentThread().isInterrupted) return null
             val t0 = System.nanoTime()
             try {
                 Socket().use { socket ->
-                    socket.connect(InetSocketAddress(ip, port), if (pingOk) 450 else 220)
+                    socket.connect(InetSocketAddress(ip, port), if (pingOk) 450 else 200)
                     val dt = (System.nanoTime() - t0) / 1_000_000.0
                     if (fastestTcpMs == null || dt < fastestTcpMs) fastestTcpMs = dt
                     openPorts.add(port)

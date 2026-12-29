@@ -18,6 +18,7 @@ import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.AltRoute
 import androidx.compose.material.icons.filled.AccountTree
 import androidx.compose.material.icons.filled.ChevronRight
 import androidx.compose.material.icons.filled.CloudSync
@@ -28,6 +29,7 @@ import androidx.compose.material.icons.filled.Fingerprint
 import androidx.compose.material.icons.filled.GraphicEq
 import androidx.compose.material.icons.filled.Lan
 import androidx.compose.material.icons.filled.Language
+import androidx.compose.material.icons.filled.NotificationsActive
 import androidx.compose.material.icons.filled.Radar
 import androidx.compose.material.icons.filled.Route
 import androidx.compose.material.icons.filled.Security
@@ -64,6 +66,9 @@ import com.aesoltec.afrowebserv.ui.theme.AfroTextMuted
 fun OutilsScreen(
     onOpenServerManager: () -> Unit,
     onOpenWizard: () -> Unit,
+    onOpenMultiWan: () -> Unit = {},
+    onOpenWanProbes: () -> Unit = {},
+    onOpenWanAlerts: () -> Unit = {},
     onOpenWebFig: () -> Unit,
     onOpenAfroBox: () -> Unit,
     onOpenHealth: () -> Unit,
@@ -125,6 +130,39 @@ fun OutilsScreen(
                 icon = Icons.Default.Settings,
                 testTag = "tool_wizard",
                 onClick = onOpenWizard
+            )
+        }
+
+        item {
+            ToolCard(
+                title = "Multi-WAN, Load Balancing & Failover",
+                subtitle = "Combiner 2–3 FAI (PCC/ECMP/NTH) · Graphes débit live · Bascule backup",
+                color = Color(0xFF0E7490),
+                icon = Icons.AutoMirrored.Filled.AltRoute,
+                testTag = "tool_multi_wan",
+                onClick = onOpenMultiWan
+            )
+        }
+
+        item {
+            ToolCard(
+                title = "Sondes ICMP & DNS Pré-Panne WAN",
+                subtitle = "Ping passerelle/IP & résolution DNS :53 · Seuils latence/pertes · Netwatch .rsc",
+                color = AfroGreenPrimary,
+                icon = Icons.Default.Radar,
+                testTag = "tool_wan_probes",
+                onClick = onOpenWanProbes
+            )
+        }
+
+        item {
+            ToolCard(
+                title = "Règles d'Alerte & Notifications Failover",
+                subtitle = "Alertes coupure WAN -> backup · Pré-panne · Notifications Android & Webhook",
+                color = AfroOrange,
+                icon = Icons.Default.NotificationsActive,
+                testTag = "tool_wan_alerts",
+                onClick = onOpenWanAlerts
             )
         }
 

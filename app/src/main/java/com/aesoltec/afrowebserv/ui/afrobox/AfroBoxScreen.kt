@@ -17,14 +17,22 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.AltRoute
 import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.Download
+import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Print
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Search
+import androidx.compose.material.icons.filled.Speed
+import androidx.compose.material.icons.filled.Stop
 import androidx.compose.material.icons.filled.Terminal
+import androidx.compose.material.icons.filled.VerifiedUser
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -32,6 +40,8 @@ import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
@@ -42,6 +52,8 @@ import androidx.compose.material3.PrimaryTabRow
 import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
+import androidx.compose.material3.Switch
+import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Tab
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -71,7 +83,10 @@ import com.aesoltec.afrowebserv.data.mikhmon.VoucherPrinter
 import com.aesoltec.afrowebserv.data.mikhmon.VoucherTemplate
 import com.aesoltec.afrowebserv.data.routeros.DhcpLease
 import com.aesoltec.afrowebserv.data.routeros.HotspotActiveUser
+import com.aesoltec.afrowebserv.data.routeros.HotspotHostItem
 import com.aesoltec.afrowebserv.data.routeros.HotspotUser
+import com.aesoltec.afrowebserv.data.routeros.InterfaceTrafficSample
+import com.aesoltec.afrowebserv.data.routeros.PppActiveItem
 import com.aesoltec.afrowebserv.data.routeros.RouterOsApiClient
 import com.aesoltec.afrowebserv.data.routeros.SystemResource
 import com.aesoltec.afrowebserv.ui.theme.AfroBackground
@@ -82,64 +97,97 @@ import com.aesoltec.afrowebserv.ui.theme.AfroGoldSecondary
 import com.aesoltec.afrowebserv.ui.theme.AfroGreenContainer
 import com.aesoltec.afrowebserv.ui.theme.AfroGreenPrimary
 import com.aesoltec.afrowebserv.ui.theme.AfroInfo
+import com.aesoltec.afrowebserv.ui.theme.AfroInfoContainer
 import com.aesoltec.afrowebserv.ui.theme.AfroOutline
 import com.aesoltec.afrowebserv.ui.theme.AfroSuccess
+import com.aesoltec.afrowebserv.ui.theme.AfroSuccessContainer
 import com.aesoltec.afrowebserv.ui.theme.AfroTextInk
 import com.aesoltec.afrowebserv.ui.theme.AfroTextMuted
+import com.aesoltec.afrowebserv.ui.theme.AfroWarningBg
+import com.aesoltec.afrowebserv.ui.theme.AfroWarningText
 import com.aesoltec.afrowebserv.ui.theme.JetBrainsMonoFontFamily
+import android.widget.Toast
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import java.security.SecureRandom
+import java.util.Locale
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun AfroBoxScreen(
     site: MikhmonSite,
     onNavigateBack: () -> Unit,
+    onOpenHealth: () -> Unit = {},
+    onOpenMultiWan: () -> Unit = {},
+    onExportCsv: (String, String) -> Unit = { _, _ -> },
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     var selectedTab by remember { mutableIntStateOf(0) }
-    val tabs = listOf("Tableau", "Actifs", "Tickets", "DHCP")
+    val tabs = listOf("Tableau", "Sessions", "Tickets", "DHCP")
 
     var isConnecting by remember { mutableStateOf(true) }
+    var liveAutoRefresh by remember { mutableStateOf(false) }
     var connectionError by remember { mutableStateOf<String?>(null) }
     var sysResource by remember { mutableStateOf(SystemResource()) }
     var profileNames by remember { mutableStateOf(listOf("default")) }
 
     val activeUsers = remember { mutableStateListOf<HotspotActiveUser>() }
+    val hotspotHosts = remember { mutableStateListOf<HotspotHostItem>() }
+    val pppActive = remember { mutableStateListOf<PppActiveItem>() }
     val hotspotUsers = remember { mutableStateListOf<HotspotUser>() }
     val dhcpLeases = remember { mutableStateListOf<DhcpLease>() }
+    val interfaceStats = remember { mutableStateListOf<InterfaceTrafficSample>() }
 
     var showAddUserDialog by remember { mutableStateOf(false) }
     var showPrintOptionsDialog by remember { mutableStateOf(false) }
     var showConsoleDialog by remember { mutableStateOf(false) }
 
-    fun refreshData() {
+    fun refreshData(silent: Boolean = false) {
         scope.launch {
-            isConnecting = true
-            connectionError = null
+            if (!silent) {
+                isConnecting = true
+                connectionError = null
+            }
             val client = RouterOsApiClient(site.ip, site.port)
             val ok = client.connectAndLogin(site.user, site.pass)
             if (ok) {
                 sysResource = client.getSystemResource()
                 profileNames = client.getHotspotProfileNames().ifEmpty { listOf("default") }
-                activeUsers.clear()
-                activeUsers.addAll(client.getActiveUsers())
-                hotspotUsers.clear()
-                hotspotUsers.addAll(client.getHotspotUsers())
-                dhcpLeases.clear()
-                dhcpLeases.addAll(client.getDhcpLeases())
-            } else {
+                val newActive = client.getActiveUsers()
+                val newHosts = client.getHotspotHosts()
+                val newPpp = client.getPppActive()
+                val newUsers = client.getHotspotUsers()
+                val newDhcp = client.getDhcpLeases()
+                val newIfaces = client.getInterfaceDetails()
+
+                activeUsers.clear(); activeUsers.addAll(newActive)
+                hotspotHosts.clear(); hotspotHosts.addAll(newHosts)
+                pppActive.clear(); pppActive.addAll(newPpp)
+                hotspotUsers.clear(); hotspotUsers.addAll(newUsers)
+                dhcpLeases.clear(); dhcpLeases.addAll(newDhcp)
+                interfaceStats.clear(); interfaceStats.addAll(newIfaces)
+                connectionError = null
+            } else if (!silent) {
                 connectionError = "Impossible de joindre l'API MikroTik sur ${site.ip}:${site.port}. Vérifiez vos identifiants et l'activation du service API (port 8728)."
             }
             client.close()
-            isConnecting = false
+            if (!silent) isConnecting = false
         }
     }
 
     LaunchedEffect(site) {
-        refreshData()
+        refreshData(silent = false)
+    }
+
+    LaunchedEffect(liveAutoRefresh, site.id) {
+        if (liveAutoRefresh && site.ip.isNotBlank()) {
+            while (true) {
+                delay(5000L)
+                refreshData(silent = true)
+            }
+        }
     }
 
     Scaffold(
@@ -154,10 +202,10 @@ fun AfroBoxScreen(
                             color = Color.White
                         )
                         Text(
-                            "${site.ip}:${site.port}",
+                            "${site.ip}:${site.port} · ${if (liveAutoRefresh) "Direct 5s" else "Manuel"}",
                             fontFamily = JetBrainsMonoFontFamily,
                             fontSize = 11.sp,
-                            color = Color.White.copy(alpha = 0.8f)
+                            color = Color.White.copy(alpha = 0.85f)
                         )
                     }
                 },
@@ -167,10 +215,20 @@ fun AfroBoxScreen(
                     }
                 },
                 actions = {
+                    IconButton(
+                        onClick = { liveAutoRefresh = !liveAutoRefresh },
+                        modifier = Modifier.testTag("btn_afrobox_live")
+                    ) {
+                        Icon(
+                            imageVector = if (liveAutoRefresh) Icons.Default.Stop else Icons.Default.PlayArrow,
+                            contentDescription = if (liveAutoRefresh) "Arrêter suivi direct" else "Activer suivi direct 5s",
+                            tint = if (liveAutoRefresh) AfroGoldSecondary else Color.White
+                        )
+                    }
                     IconButton(onClick = { showConsoleDialog = true }, modifier = Modifier.testTag("btn_afrobox_console")) {
                         Icon(Icons.Default.Terminal, contentDescription = "Console API RouterOS", tint = Color.White)
                     }
-                    IconButton(onClick = { refreshData() }, modifier = Modifier.testTag("btn_afrobox_refresh")) {
+                    IconButton(onClick = { refreshData(silent = false) }, modifier = Modifier.testTag("btn_afrobox_refresh")) {
                         Icon(Icons.Default.Refresh, contentDescription = "Actualiser", tint = Color.White)
                     }
                 },
@@ -195,7 +253,7 @@ fun AfroBoxScreen(
             ) {
                 tabs.forEachIndexed { index, title ->
                     val badge = when (index) {
-                        1 -> " (${activeUsers.size})"
+                        1 -> " (${activeUsers.size + pppActive.size})"
                         2 -> " (${hotspotUsers.size})"
                         3 -> " (${dhcpLeases.size})"
                         else -> ""
@@ -242,7 +300,7 @@ fun AfroBoxScreen(
                             Text(connectionError ?: "", style = MaterialTheme.typography.bodyMedium, color = AfroTextInk)
                             Spacer(modifier = Modifier.height(16.dp))
                             Button(
-                                onClick = { refreshData() },
+                                onClick = { refreshData(silent = false) },
                                 colors = ButtonDefaults.buttonColors(containerColor = AfroGreenPrimary),
                                 modifier = Modifier.height(48.dp)
                             ) {
@@ -255,20 +313,65 @@ fun AfroBoxScreen(
                 when (selectedTab) {
                     0 -> DashboardTab(
                         sysResource = sysResource,
-                        activeCount = activeUsers.size,
+                        activeUsers = activeUsers,
+                        hotspotHostsCount = hotspotHosts.size,
+                        pppActiveCount = pppActive.size,
                         totalUsers = hotspotUsers.size,
-                        leaseCount = dhcpLeases.size
+                        leaseCount = dhcpLeases.size,
+                        interfaces = interfaceStats,
+                        liveAutoRefresh = liveAutoRefresh,
+                        onToggleLive = { liveAutoRefresh = it },
+                        onOpenHealth = onOpenHealth,
+                        onOpenMultiWan = onOpenMultiWan
                     )
-                    1 -> ActiveUsersTab(users = activeUsers) { id ->
-                        scope.launch {
-                            val client = RouterOsApiClient(site.ip, site.port)
-                            if (client.connectAndLogin(site.user, site.pass)) {
-                                client.removeActiveUser(id)
-                                activeUsers.removeAll { it.id == id }
+                    1 -> ActiveUsersTab(
+                        users = activeUsers,
+                        hosts = hotspotHosts,
+                        pppSessions = pppActive,
+                        onDisconnectHotspot = { id ->
+                            scope.launch {
+                                val client = RouterOsApiClient(site.ip, site.port)
+                                if (client.connectAndLogin(site.user, site.pass)) {
+                                    client.removeActiveUser(id)
+                                    activeUsers.removeAll { it.id == id }
+                                }
+                                client.close()
                             }
-                            client.close()
+                        },
+                        onBypassHost = { host ->
+                            scope.launch {
+                                val client = RouterOsApiClient(site.ip, site.port)
+                                if (client.connectAndLogin(site.user, site.pass)) {
+                                    val ok = client.addHotspotIpBinding(host.macAddress, host.address, "bypassed")
+                                    if (ok) {
+                                        Toast.makeText(context, "${host.address} autorisé (Bypass)", Toast.LENGTH_SHORT).show()
+                                        refreshData(silent = true)
+                                    }
+                                }
+                                client.close()
+                            }
+                        },
+                        onDisconnectPpp = { id ->
+                            scope.launch {
+                                val client = RouterOsApiClient(site.ip, site.port)
+                                if (client.connectAndLogin(site.user, site.pass)) {
+                                    client.removePppActive(id)
+                                    pppActive.removeAll { it.id == id }
+                                }
+                                client.close()
+                            }
+                        },
+                        onExportSessionsCsv = {
+                            val sb = StringBuilder("Type,Utilisateur,IP,MAC,Uptime,Download_Bytes,Upload_Bytes\n")
+                            activeUsers.forEach {
+                                sb.append("Hotspot,${it.user},${it.address},${it.macAddress},${it.uptime},${it.bytesInRaw},${it.bytesOutRaw}\n")
+                            }
+                            pppActive.forEach {
+                                sb.append("PPPoE,${it.name},${it.address},${it.callerId},${it.uptime},0,0\n")
+                            }
+                            onExportCsv(sb.toString(), "sessions-${site.name.replace(" ", "_")}.csv")
                         }
-                    }
+                    )
                     2 -> TicketsTab(
                         users = hotspotUsers,
                         onAddUsers = { showAddUserDialog = true },
@@ -497,10 +600,24 @@ fun AfroBoxScreen(
 @Composable
 fun DashboardTab(
     sysResource: SystemResource,
-    activeCount: Int,
+    activeUsers: List<HotspotActiveUser>,
+    hotspotHostsCount: Int,
+    pppActiveCount: Int,
     totalUsers: Int,
-    leaseCount: Int
+    leaseCount: Int,
+    interfaces: List<InterfaceTrafficSample>,
+    liveAutoRefresh: Boolean,
+    onToggleLive: (Boolean) -> Unit,
+    onOpenHealth: () -> Unit,
+    onOpenMultiWan: () -> Unit
 ) {
+    val totalRxBytes = activeUsers.sumOf { it.bytesInRaw }
+    val totalTxBytes = activeUsers.sumOf { it.bytesOutRaw }
+    val topConsumers = remember(activeUsers.toList()) {
+        activeUsers.sortedByDescending { it.totalBytesRaw }.take(5)
+    }
+    val maxUserBytes = (topConsumers.firstOrNull()?.totalBytesRaw ?: 1L).coerceAtLeast(1L)
+
     LazyColumn(
         modifier = Modifier.fillMaxSize().padding(16.dp),
         verticalArrangement = Arrangement.spacedBy(14.dp)
@@ -575,6 +692,22 @@ fun DashboardTab(
                             trackColor = AfroOutline
                         )
                     }
+
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text("Actualisation Direct (5s)", fontWeight = FontWeight.SemiBold, fontSize = 13.sp, color = AfroTextInk)
+                            Text("Met à jour trafic Hotspot, PPP et interfaces", fontSize = 11.sp, color = AfroTextMuted)
+                        }
+                        Switch(
+                            checked = liveAutoRefresh,
+                            onCheckedChange = onToggleLive,
+                            colors = SwitchDefaults.colors(checkedThumbColor = Color.White, checkedTrackColor = AfroGreenPrimary)
+                        )
+                    }
                 }
             }
         }
@@ -585,23 +718,126 @@ fun DashboardTab(
                 horizontalArrangement = Arrangement.spacedBy(10.dp)
             ) {
                 MetricCard(
-                    title = "Connectés",
-                    value = "$activeCount",
+                    title = "Hotspot Actifs",
+                    value = "${activeUsers.size}",
                     color = AfroSuccess,
                     modifier = Modifier.weight(1f)
                 )
                 MetricCard(
-                    title = "Tickets",
-                    value = "$totalUsers",
-                    color = AfroGoldDark,
-                    modifier = Modifier.weight(1f)
-                )
-                MetricCard(
-                    title = "Baux DHCP",
-                    value = "$leaseCount",
+                    title = "PPP / Hôtes",
+                    value = "${pppActiveCount}/${hotspotHostsCount}",
                     color = AfroInfo,
                     modifier = Modifier.weight(1f)
                 )
+                MetricCard(
+                    title = "Tickets / DHCP",
+                    value = "${totalUsers}/${leaseCount}",
+                    color = AfroGoldDark,
+                    modifier = Modifier.weight(1f)
+                )
+            }
+        }
+
+        // Cumulative Hotspot Traffic Card
+        item {
+            Card(
+                shape = RoundedCornerShape(16.dp),
+                colors = CardDefaults.cardColors(containerColor = Color.White),
+                border = BorderStroke(1.dp, AfroOutline),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Text("Consommation Trafic Sessions Actives", style = MaterialTheme.typography.titleMedium, color = AfroTextInk)
+                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                        Surface(color = AfroSuccessContainer, shape = RoundedCornerShape(12.dp), modifier = Modifier.weight(1f)) {
+                            Column(modifier = Modifier.padding(12.dp)) {
+                                Text("↓ Download Total", fontSize = 11.sp, color = AfroTextMuted)
+                                Text(formatTrafficBytes(totalRxBytes), fontFamily = JetBrainsMonoFontFamily, fontWeight = FontWeight.ExtraBold, fontSize = 16.sp, color = AfroSuccess)
+                            }
+                        }
+                        Surface(color = AfroInfoContainer, shape = RoundedCornerShape(12.dp), modifier = Modifier.weight(1f)) {
+                            Column(modifier = Modifier.padding(12.dp)) {
+                                Text("↑ Upload Total", fontSize = 11.sp, color = AfroTextMuted)
+                                Text(formatTrafficBytes(totalTxBytes), fontFamily = JetBrainsMonoFontFamily, fontWeight = FontWeight.ExtraBold, fontSize = 16.sp, color = AfroInfo)
+                            }
+                        }
+                    }
+
+                    if (topConsumers.isNotEmpty()) {
+                        Text("Top Consommateurs Hotspot", style = MaterialTheme.typography.labelLarge, color = AfroTextMuted)
+                        topConsumers.forEach { u ->
+                            val ratio = (u.totalBytesRaw.toFloat() / maxUserBytes.toFloat()).coerceIn(0.04f, 1f)
+                            Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                                    Text("${u.user} (${u.address})", fontFamily = JetBrainsMonoFontFamily, fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
+                                    Text("↓ ${u.bytesIn} · ↑ ${u.bytesOut}", fontFamily = JetBrainsMonoFontFamily, fontSize = 11.sp, color = AfroGreenPrimary)
+                                }
+                                LinearProgressIndicator(
+                                    progress = { ratio },
+                                    modifier = Modifier.fillMaxWidth().height(6.dp).clip(RoundedCornerShape(3.dp)),
+                                    color = AfroGreenPrimary,
+                                    trackColor = AfroOutline
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        if (interfaces.isNotEmpty()) {
+            item {
+                Card(
+                    shape = RoundedCornerShape(16.dp),
+                    colors = CardDefaults.cardColors(containerColor = Color.White),
+                    border = BorderStroke(1.dp, AfroOutline),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Text("Trafic Cumulé des Interfaces Routeur", style = MaterialTheme.typography.titleMedium, color = AfroTextInk)
+                        interfaces.filter { !it.disabled }.take(6).forEach { iface ->
+                            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                                Text(
+                                    "${iface.name} (${if (iface.running) "UP" else "DOWN"})",
+                                    fontFamily = JetBrainsMonoFontFamily,
+                                    fontSize = 12.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = if (iface.running) AfroGreenPrimary else AfroTextMuted
+                                )
+                                Text(
+                                    "RX ${formatTrafficBytes(iface.rxTotalBytes)} · TX ${formatTrafficBytes(iface.txTotalBytes)}",
+                                    fontFamily = JetBrainsMonoFontFamily,
+                                    fontSize = 11.sp,
+                                    color = AfroTextInk
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        item {
+            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                OutlinedButton(
+                    onClick = onOpenHealth,
+                    shape = RoundedCornerShape(12.dp),
+                    modifier = Modifier.weight(1f).height(48.dp)
+                ) {
+                    Icon(Icons.Default.Speed, contentDescription = null, modifier = Modifier.size(16.dp))
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Text("Courbes Débit")
+                }
+                Button(
+                    onClick = onOpenMultiWan,
+                    colors = ButtonDefaults.buttonColors(containerColor = AfroGreenPrimary),
+                    shape = RoundedCornerShape(12.dp),
+                    modifier = Modifier.weight(1f).height(48.dp)
+                ) {
+                    Icon(Icons.Default.AltRoute, contentDescription = null, modifier = Modifier.size(16.dp))
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Text("Multi-WAN")
+                }
             }
         }
     }
@@ -627,7 +863,7 @@ fun MetricCard(title: String, value: String, color: Color, modifier: Modifier = 
             modifier = Modifier.fillMaxSize().padding(12.dp),
             verticalArrangement = Arrangement.Center
         ) {
-            Text(value, fontSize = 26.sp, fontWeight = FontWeight.ExtraBold, color = color)
+            Text(value, fontSize = 22.sp, fontWeight = FontWeight.ExtraBold, color = color)
             Text(title, style = MaterialTheme.typography.labelMedium, color = AfroTextMuted)
         }
     }
@@ -636,50 +872,238 @@ fun MetricCard(title: String, value: String, color: Color, modifier: Modifier = 
 @Composable
 fun ActiveUsersTab(
     users: List<HotspotActiveUser>,
-    onDisconnect: (String) -> Unit
+    hosts: List<HotspotHostItem>,
+    pppSessions: List<PppActiveItem>,
+    onDisconnectHotspot: (String) -> Unit,
+    onBypassHost: (HotspotHostItem) -> Unit,
+    onDisconnectPpp: (String) -> Unit,
+    onExportSessionsCsv: () -> Unit
 ) {
-    if (users.isEmpty()) {
-        Box(modifier = Modifier.fillMaxSize().padding(24.dp), contentAlignment = Alignment.Center) {
-            Text("Aucun utilisateur actuellement connecté sur ce hotspot.", color = AfroTextMuted)
+    var subMode by remember { mutableIntStateOf(0) } // 0=Hotspot Actifs, 1=Hôtes LAN, 2=PPPoE
+    var query by remember { mutableStateOf("") }
+    var sortByTraffic by remember { mutableStateOf(true) }
+
+    val filteredActive = remember(users.toList(), query, sortByTraffic) {
+        val q = query.trim().lowercase(Locale.ROOT)
+        val base = if (q.isEmpty()) users else users.filter {
+            it.user.lowercase(Locale.ROOT).contains(q) ||
+                it.address.contains(q) ||
+                it.macAddress.lowercase(Locale.ROOT).contains(q)
         }
-    } else {
-        LazyColumn(
-            modifier = Modifier.fillMaxSize().padding(14.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp)
+        if (sortByTraffic) base.sortedByDescending { it.totalBytesRaw } else base.sortedBy { it.user.lowercase(Locale.ROOT) }
+    }
+    val maxBytes = (filteredActive.maxOfOrNull { it.totalBytesRaw } ?: 1L).coerceAtLeast(1L)
+
+    Column(modifier = Modifier.fillMaxSize().padding(14.dp)) {
+        Row(
+            modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
         ) {
-            items(users, key = { it.id.ifEmpty { it.user } }) { user ->
-                Card(
-                    shape = RoundedCornerShape(14.dp),
-                    colors = CardDefaults.cardColors(containerColor = Color.White),
-                    border = BorderStroke(1.dp, AfroOutline),
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    Row(
-                        modifier = Modifier.padding(14.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text(user.user, style = MaterialTheme.typography.titleMedium, color = AfroGreenPrimary)
-                            Text(
-                                "IP : ${user.address} · MAC : ${user.macAddress}",
-                                fontFamily = JetBrainsMonoFontFamily,
-                                fontSize = 11.sp,
-                                color = AfroTextMuted
-                            )
-                            Text(
-                                "Durée : ${user.uptime} · ↓ ${user.bytesIn} · ↑ ${user.bytesOut}",
-                                style = MaterialTheme.typography.labelMedium,
-                                color = AfroTextInk
-                            )
+            FilterChip(
+                selected = subMode == 0,
+                onClick = { subMode = 0 },
+                label = { Text("Hotspot (${users.size})") }
+            )
+            FilterChip(
+                selected = subMode == 1,
+                onClick = { subMode = 1 },
+                label = { Text("Hôtes (${hosts.size})") }
+            )
+            FilterChip(
+                selected = subMode == 2,
+                onClick = { subMode = 2 },
+                label = { Text("PPP / PPPoE (${pppSessions.size})") }
+            )
+            OutlinedButton(onClick = onExportSessionsCsv, shape = RoundedCornerShape(10.dp), modifier = Modifier.height(48.dp)) {
+                Icon(Icons.Default.Download, contentDescription = null, modifier = Modifier.size(16.dp))
+                Spacer(modifier = Modifier.width(4.dp))
+                Text("CSV")
+            }
+        }
+
+        Spacer(modifier = Modifier.height(8.dp))
+
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            OutlinedTextField(
+                value = query,
+                onValueChange = { query = it },
+                placeholder = { Text("Filtrer utilisateur, IP, MAC…", fontSize = 13.sp) },
+                leadingIcon = { Icon(Icons.Default.Search, contentDescription = null, modifier = Modifier.size(18.dp)) },
+                singleLine = true,
+                shape = RoundedCornerShape(12.dp),
+                modifier = Modifier.weight(1f)
+            )
+            if (subMode == 0) {
+                FilterChip(
+                    selected = sortByTraffic,
+                    onClick = { sortByTraffic = !sortByTraffic },
+                    label = { Text(if (sortByTraffic) "Trafic ↓" else "Nom A-Z") }
+                )
+            }
+        }
+
+        Spacer(modifier = Modifier.height(8.dp))
+
+        when (subMode) {
+            0 -> {
+                if (filteredActive.isEmpty()) {
+                    Box(modifier = Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
+                        Text("Aucune session Hotspot active correspondante.", color = AfroTextMuted)
+                    }
+                } else {
+                    LazyColumn(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        items(filteredActive, key = { it.id.ifEmpty { it.user + it.address } }) { user ->
+                            val usageRatio = (user.totalBytesRaw.toFloat() / maxBytes.toFloat()).coerceIn(0.03f, 1f)
+                            Card(
+                                shape = RoundedCornerShape(14.dp),
+                                colors = CardDefaults.cardColors(containerColor = Color.White),
+                                border = BorderStroke(1.dp, AfroOutline),
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                Row(modifier = Modifier.padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
+                                    Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                            Text(user.user, style = MaterialTheme.typography.titleMedium, color = AfroGreenPrimary)
+                                            if (user.loginBy.isNotBlank()) {
+                                                Surface(color = AfroGreenContainer, shape = RoundedCornerShape(6.dp)) {
+                                                    Text(user.loginBy, fontSize = 10.sp, color = AfroGreenPrimary, modifier = Modifier.padding(horizontal = 5.dp, vertical = 1.dp))
+                                                }
+                                            }
+                                        }
+                                        Text(
+                                            "IP : ${user.address} · MAC : ${user.macAddress}",
+                                            fontFamily = JetBrainsMonoFontFamily,
+                                            fontSize = 11.sp,
+                                            color = AfroTextMuted
+                                        )
+                                        Text(
+                                            "Durée : ${user.uptime} · ↓ ${user.bytesIn} · ↑ ${user.bytesOut}",
+                                            style = MaterialTheme.typography.labelMedium,
+                                            color = AfroTextInk
+                                        )
+                                        LinearProgressIndicator(
+                                            progress = { usageRatio },
+                                            modifier = Modifier.fillMaxWidth().height(5.dp).clip(RoundedCornerShape(3.dp)),
+                                            color = AfroGreenPrimary,
+                                            trackColor = AfroOutline
+                                        )
+                                    }
+                                    IconButton(onClick = { onDisconnectHotspot(user.id) }) {
+                                        Icon(Icons.Default.Delete, contentDescription = "Déconnecter session", tint = AfroError)
+                                    }
+                                }
+                            }
                         }
-                        IconButton(onClick = { onDisconnect(user.id) }) {
-                            Icon(Icons.Default.Delete, contentDescription = "Déconnecter", tint = AfroError)
+                    }
+                }
+            }
+            1 -> {
+                val filteredHosts = hosts.filter {
+                    val q = query.trim().lowercase(Locale.ROOT)
+                    q.isEmpty() || it.address.contains(q) || it.macAddress.lowercase(Locale.ROOT).contains(q) || it.comment.lowercase(Locale.ROOT).contains(q)
+                }.sortedByDescending { it.totalBytesRaw }
+                if (filteredHosts.isEmpty()) {
+                    Box(modifier = Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
+                        Text("Aucun hôte détecté sur le bridge Hotspot.", color = AfroTextMuted)
+                    }
+                } else {
+                    LazyColumn(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        items(filteredHosts, key = { it.id.ifEmpty { it.macAddress + it.address } }) { host ->
+                            Card(
+                                shape = RoundedCornerShape(14.dp),
+                                colors = CardDefaults.cardColors(containerColor = Color.White),
+                                border = BorderStroke(1.dp, AfroOutline),
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                Row(modifier = Modifier.padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
+                                    Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                            Text(host.address, fontFamily = JetBrainsMonoFontFamily, fontWeight = FontWeight.Bold, color = AfroTextInk)
+                                            Surface(
+                                                color = when {
+                                                    host.bypassed -> AfroInfoContainer
+                                                    host.authorized -> AfroSuccessContainer
+                                                    else -> AfroWarningBg
+                                                },
+                                                shape = RoundedCornerShape(6.dp)
+                                            ) {
+                                                Text(
+                                                    text = when {
+                                                        host.bypassed -> "BYPASS"
+                                                        host.authorized -> "AUTH"
+                                                        else -> "NON AUTH"
+                                                    },
+                                                    fontSize = 10.sp,
+                                                    fontWeight = FontWeight.Bold,
+                                                    color = when {
+                                                        host.bypassed -> AfroInfo
+                                                        host.authorized -> AfroSuccess
+                                                        else -> AfroWarningText
+                                                    },
+                                                    modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                                                )
+                                            }
+                                        }
+                                        Text("MAC : ${host.macAddress} · Uptime : ${host.uptime}", fontFamily = JetBrainsMonoFontFamily, fontSize = 11.sp, color = AfroTextMuted)
+                                        Text("↓ ${host.bytesIn} · ↑ ${host.bytesOut}", style = MaterialTheme.typography.labelMedium, color = AfroGreenPrimary)
+                                    }
+                                    if (!host.bypassed && host.macAddress.isNotBlank()) {
+                                        IconButton(onClick = { onBypassHost(host) }) {
+                                            Icon(Icons.Default.VerifiedUser, contentDescription = "Autoriser Bypass", tint = AfroGreenPrimary)
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+            else -> {
+                val filteredPpp = pppSessions.filter {
+                    val q = query.trim().lowercase(Locale.ROOT)
+                    q.isEmpty() || it.name.lowercase(Locale.ROOT).contains(q) || it.address.contains(q) || it.callerId.lowercase(Locale.ROOT).contains(q)
+                }
+                if (filteredPpp.isEmpty()) {
+                    Box(modifier = Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
+                        Text("Aucune session PPP / PPPoE active.", color = AfroTextMuted)
+                    }
+                } else {
+                    LazyColumn(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        items(filteredPpp, key = { it.id.ifEmpty { it.name + it.address } }) { p ->
+                            Card(
+                                shape = RoundedCornerShape(14.dp),
+                                colors = CardDefaults.cardColors(containerColor = Color.White),
+                                border = BorderStroke(1.dp, AfroOutline),
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                Row(modifier = Modifier.padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
+                                    Column(modifier = Modifier.weight(1f)) {
+                                        Text(p.name, style = MaterialTheme.typography.titleMedium, color = AfroInfo)
+                                        Text("IP : ${p.address} · Caller : ${p.callerId}", fontFamily = JetBrainsMonoFontFamily, fontSize = 11.sp, color = AfroTextMuted)
+                                        Text("Durée session : ${p.uptime}", style = MaterialTheme.typography.labelMedium, color = AfroTextInk)
+                                    }
+                                    IconButton(onClick = { onDisconnectPpp(p.id) }) {
+                                        Icon(Icons.Default.Delete, contentDescription = "Couper PPPoE", tint = AfroError)
+                                    }
+                                }
+                            }
                         }
                     }
                 }
             }
         }
     }
+}
+
+private fun formatTrafficBytes(bytes: Long): String = when {
+    bytes >= 1_073_741_824L -> String.format(Locale.ROOT, "%.2f Go", bytes / 1_073_741_824.0)
+    bytes >= 1_048_576L -> String.format(Locale.ROOT, "%.1f Mo", bytes / 1_048_576.0)
+    bytes >= 1_024L -> String.format(Locale.ROOT, "%.0f Ko", bytes / 1024.0)
+    else -> "$bytes o"
 }
 
 @Composable

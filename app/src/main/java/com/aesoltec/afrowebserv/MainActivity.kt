@@ -87,8 +87,11 @@ import com.aesoltec.afrowebserv.ui.network.SubnetPortScannerScreen
 import com.aesoltec.afrowebserv.ui.network.SubnetVlanScreen
 import com.aesoltec.afrowebserv.ui.noc.BackupsTerminalScreen
 import com.aesoltec.afrowebserv.ui.noc.FleetDeployScreen
+import com.aesoltec.afrowebserv.ui.noc.MultiWanScreen
 import com.aesoltec.afrowebserv.ui.noc.ScriptRunnerScreen
 import com.aesoltec.afrowebserv.ui.noc.SecurityAuditScreen
+import com.aesoltec.afrowebserv.ui.noc.WanAlertRulesScreen
+import com.aesoltec.afrowebserv.ui.noc.WanProbeConfigScreen
 import com.aesoltec.afrowebserv.ui.outils.OutilsScreen
 import com.aesoltec.afrowebserv.ui.scanner.ScannerScreen
 import com.aesoltec.afrowebserv.ui.security.AppLockOverlay
@@ -118,6 +121,9 @@ import kotlinx.serialization.Serializable
 @Serializable data class NetworkDiagRoute(val siteId: String)
 @Serializable object SubnetVlanRoute
 @Serializable data class ScriptRunnerRoute(val siteId: String)
+@Serializable data class MultiWanRoute(val siteId: String = "")
+@Serializable data class WanProbeConfigRoute(val siteId: String = "")
+@Serializable data class WanAlertRulesRoute(val siteId: String = "")
 @Serializable object FleetDeployRoute
 @Serializable data class MoreDetailRoute(val page: String)
 
@@ -521,6 +527,11 @@ class MainActivity : ComponentActivity() {
                                     onSaveSnmpConfig = { config -> dashboardViewModel.saveSnmpConfig(config) },
                                     onOpenSubnetVlan = { navController.navigate(SubnetVlanRoute) },
                                     onOpenSpeedTest = { navController.navigate(SpeedTestRoute()) },
+                                    onOpenMultiWan = {
+                                        val siteId = dashboardState.selectedSite?.id.orEmpty()
+                                        navController.navigate(MultiWanRoute(siteId))
+                                    },
+                                    onOpenPortScanner = { navController.navigate(PortScannerRoute()) },
                                     onExportHeatmapCsv = {
                                         pendingExportData = dashboardViewModel.exportHeatmapCsv()
                                         createCsvDocLauncher.launch("heatmap-ping-resume.csv")
@@ -600,6 +611,9 @@ class MainActivity : ComponentActivity() {
                                 OutilsScreen(
                                     onOpenServerManager = { navController.navigate(ServerManagerRoute) },
                                     onOpenWizard = { navController.navigate(WizardRoute()) },
+                                    onOpenMultiWan = { navController.navigate(MultiWanRoute(fallbackSite().id)) },
+                                    onOpenWanProbes = { navController.navigate(WanProbeConfigRoute(fallbackSite().id)) },
+                                    onOpenWanAlerts = { navController.navigate(WanAlertRulesRoute(fallbackSite().id)) },
                                     onOpenWebFig = {
                                         val target = dashboardState.selectedSite?.ip?.takeIf { it.isNotBlank() }
                                             ?: dashboardState.deviceIpInfo?.gatewayIp.orEmpty()
@@ -777,7 +791,13 @@ class MainActivity : ComponentActivity() {
                                     ?: MikhmonSite("default", "MikroTik", dashboardState.deviceIpInfo?.gatewayIp.orEmpty())
                                 AfroBoxScreen(
                                     site = site,
-                                    onNavigateBack = { navController.popBackStack() }
+                                    onNavigateBack = { navController.popBackStack() },
+                                    onOpenHealth = { navController.navigate(RouterHealthRoute(site.id)) },
+                                    onOpenMultiWan = { navController.navigate(MultiWanRoute(site.id)) },
+                                    onExportCsv = { csv, filename ->
+                                        pendingExportData = csv
+                                        createCsvDocLauncher.launch(filename)
+                                    }
                                 )
                             }
 
@@ -868,6 +888,50 @@ class MainActivity : ComponentActivity() {
                                         pendingExportData = content
                                         createExportDocLauncher.launch(filename)
                                     }
+                                )
+                            }
+
+                            composable<MultiWanRoute> { backStackEntry ->
+                                val route = backStackEntry.toRoute<MultiWanRoute>()
+                                val site = dashboardState.sites.firstOrNull { it.id == route.siteId }
+                                    ?: dashboardState.selectedSite
+                                    ?: MikhmonSite("default", "MikroTik", dashboardState.deviceIpInfo?.gatewayIp.orEmpty())
+                                MultiWanScreen(
+                                    site = site,
+                                    allSites = dashboardState.sites.ifEmpty { listOf(site) },
+                                    onNavigateBack = { navController.popBackStack() },
+                                    onExportScript = { content, filename ->
+                                        pendingExportData = content
+                                        createExportDocLauncher.launch(filename)
+                                    },
+                                    onOpenProbeConfig = { navController.navigate(WanProbeConfigRoute(site.id)) },
+                                    onOpenAlertRules = { navController.navigate(WanAlertRulesRoute(site.id)) }
+                                )
+                            }
+
+                            composable<WanProbeConfigRoute> { backStackEntry ->
+                                val route = backStackEntry.toRoute<WanProbeConfigRoute>()
+                                val site = dashboardState.sites.firstOrNull { it.id == route.siteId }
+                                    ?: dashboardState.selectedSite
+                                    ?: MikhmonSite("default", "MikroTik", dashboardState.deviceIpInfo?.gatewayIp.orEmpty())
+                                WanProbeConfigScreen(
+                                    site = site,
+                                    onNavigateBack = { navController.popBackStack() },
+                                    onExportScript = { content, filename ->
+                                        pendingExportData = content
+                                        createExportDocLauncher.launch(filename)
+                                    }
+                                )
+                            }
+
+                            composable<WanAlertRulesRoute> { backStackEntry ->
+                                val route = backStackEntry.toRoute<WanAlertRulesRoute>()
+                                val site = dashboardState.sites.firstOrNull { it.id == route.siteId }
+                                    ?: dashboardState.selectedSite
+                                    ?: MikhmonSite("default", "MikroTik", dashboardState.deviceIpInfo?.gatewayIp.orEmpty())
+                                WanAlertRulesScreen(
+                                    site = site,
+                                    onNavigateBack = { navController.popBackStack() }
                                 )
                             }
 

@@ -232,7 +232,30 @@ fun ScannerScreen(
                 )
             }
 
-            Spacer(modifier = Modifier.height(8.dp))
+            Spacer(modifier = Modifier.height(6.dp))
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                FilterChip(
+                    selected = !uiState.extendedPortScan,
+                    onClick = { if (uiState.extendedPortScan) scannerViewModel.togglePortScanDepth() },
+                    label = { Text("Ports : Rapide (17)", fontSize = 12.sp) },
+                    enabled = !uiState.isScanning
+                )
+                FilterChip(
+                    selected = uiState.extendedPortScan,
+                    onClick = { if (!uiState.extendedPortScan) scannerViewModel.togglePortScanDepth() },
+                    label = { Text("Étendu (32 ports)", fontSize = 12.sp) },
+                    enabled = !uiState.isScanning,
+                    colors = FilterChipDefaults.filterChipColors(
+                        selectedContainerColor = AfroGreenContainer,
+                        selectedLabelColor = AfroGreenPrimary
+                    )
+                )
+            }
+            Spacer(modifier = Modifier.height(6.dp))
 
             // Primary actions row (Scan / Stop / Export)
             Row(
@@ -413,7 +436,8 @@ fun ScannerScreen(
                                 selectedHostForAction = host
                             },
                             onOpenWeb = onOpenWeb,
-                            onOpenWizard = onOpenWizard
+                            onOpenWizard = onOpenWizard,
+                            onOpenPortScan = { onOpenPortScanner(host.ip) }
                         )
                     }
                 }
@@ -597,6 +621,19 @@ fun ScannerScreen(
                         }
                     }
 
+                    OutlinedButton(
+                        onClick = {
+                            selectedHostForAction = null
+                            onOpenPortScanner(host.ip)
+                        },
+                        shape = RoundedCornerShape(10.dp),
+                        modifier = Modifier.fillMaxWidth().height(48.dp)
+                    ) {
+                        Icon(Icons.Default.Lan, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text("Audit complet Ports TCP & Bannières (${host.ip})")
+                    }
+
                     TextButton(
                         onClick = {
                             clipboardManager.setText(AnnotatedString(host.describe()))
@@ -683,7 +720,8 @@ private fun ScannedHostCard(
     host: ScannedHost,
     onClick: () -> Unit,
     onOpenWeb: (String) -> Unit = {},
-    onOpenWizard: ((ip: String, suggestedName: String) -> Unit)? = null
+    onOpenWizard: ((ip: String, suggestedName: String) -> Unit)? = null,
+    onOpenPortScan: () -> Unit = {}
 ) {
     Card(
         shape = RoundedCornerShape(16.dp),
@@ -795,17 +833,26 @@ private fun ScannedHostCard(
                     horizontalArrangement = Arrangement.spacedBy(6.dp),
                     verticalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
-                    host.ports.take(6).forEach { port ->
+                    host.ports.take(10).forEach { port ->
                         val portLabel = when (port) {
-                            8291 -> "8291 WinBox"
-                            8728 -> "8728 API"
+                            21 -> "21 FTP"
+                            22 -> "22 SSH"
+                            23 -> "23 Telnet"
+                            53 -> "53 DNS"
                             80 -> "80 HTTP"
                             443 -> "443 HTTPS"
-                            22 -> "22 SSH"
-                            53 -> "53 DNS"
+                            445 -> "445 SMB"
+                            554 -> "554 RTSP"
+                            3306 -> "3306 MySQL"
+                            3389 -> "3389 RDP"
+                            5060 -> "5060 SIP"
+                            8080 -> "8080 Web"
+                            8291 -> "8291 WinBox"
+                            8728 -> "8728 API"
+                            8729 -> "8729 API-SSL"
                             else -> port.toString()
                         }
-                        val isRouterPort = port == 8291 || port == 8728
+                        val isRouterPort = port == 8291 || port == 8728 || port == 8729
                         Surface(
                             color = if (isRouterPort) AfroGreenContainer else AfroBackground,
                             shape = RoundedCornerShape(6.dp)
@@ -820,9 +867,9 @@ private fun ScannedHostCard(
                             )
                         }
                     }
-                    if (host.ports.size > 6) {
+                    if (host.ports.size > 10) {
                         Text(
-                            text = "+${host.ports.size - 6}",
+                            text = "+${host.ports.size - 10}",
                             style = MaterialTheme.typography.labelSmall,
                             color = AfroTextMuted,
                             modifier = Modifier.padding(top = 3.dp)
@@ -842,40 +889,48 @@ private fun ScannedHostCard(
                 )
             }
 
-            if (host.hasWeb || host.isMikroTik) {
-                Spacer(modifier = Modifier.height(10.dp))
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    if (host.hasWeb) {
-                        OutlinedButton(
-                            onClick = { onOpenWeb(host.bestWebUrl()) },
-                            modifier = Modifier.weight(1f).height(38.dp),
-                            shape = RoundedCornerShape(8.dp),
-                            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp)
-                        ) {
-                            Icon(Icons.Default.Language, contentDescription = null, modifier = Modifier.size(14.dp))
-                            Spacer(modifier = Modifier.width(4.dp))
-                            Text(
-                                if (host.isMikroTik) "WebFig" else "Ouvrir Web",
-                                fontSize = 12.sp,
-                                fontWeight = FontWeight.SemiBold
-                            )
-                        }
+            Spacer(modifier = Modifier.height(10.dp))
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                if (host.hasWeb) {
+                    OutlinedButton(
+                        onClick = { onOpenWeb(host.bestWebUrl()) },
+                        modifier = Modifier.weight(1f).height(48.dp),
+                        shape = RoundedCornerShape(8.dp),
+                        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp)
+                    ) {
+                        Icon(Icons.Default.Language, contentDescription = null, modifier = Modifier.size(14.dp))
+                        Spacer(modifier = Modifier.width(4.dp))
+                        Text(
+                            if (host.isMikroTik) "WebFig" else "Web",
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.SemiBold
+                        )
                     }
-                    if (host.isMikroTik && onOpenWizard != null) {
-                        Button(
-                            onClick = {
-                                onOpenWizard(host.ip, host.name.ifBlank { "MikroTik ${host.ip.substringAfterLast('.')}" })
-                            },
-                            modifier = Modifier.weight(1f).height(38.dp),
-                            shape = RoundedCornerShape(8.dp),
-                            colors = ButtonDefaults.buttonColors(containerColor = AfroGreenPrimary),
-                            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp)
-                        ) {
-                            Text("🪄 Wizard", fontSize = 12.sp, fontWeight = FontWeight.Bold)
-                        }
+                }
+                OutlinedButton(
+                    onClick = onOpenPortScan,
+                    modifier = Modifier.weight(1f).height(48.dp),
+                    shape = RoundedCornerShape(8.dp),
+                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp)
+                ) {
+                    Icon(Icons.Default.Lan, contentDescription = null, modifier = Modifier.size(14.dp))
+                    Spacer(modifier = Modifier.width(4.dp))
+                    Text("Ports TCP", fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                }
+                if (host.isMikroTik && onOpenWizard != null) {
+                    Button(
+                        onClick = {
+                            onOpenWizard(host.ip, host.name.ifBlank { "MikroTik ${host.ip.substringAfterLast('.')}" })
+                        },
+                        modifier = Modifier.weight(1f).height(48.dp),
+                        shape = RoundedCornerShape(8.dp),
+                        colors = ButtonDefaults.buttonColors(containerColor = AfroGreenPrimary),
+                        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp)
+                    ) {
+                        Text("Wizard", fontSize = 12.sp, fontWeight = FontWeight.Bold)
                     }
                 }
             }

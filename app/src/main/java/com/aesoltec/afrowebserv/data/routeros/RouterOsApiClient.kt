@@ -102,8 +102,32 @@ data class HotspotActiveUser(
     val macAddress: String = "",
     val uptime: String = "",
     val bytesIn: String = "",
-    val bytesOut: String = ""
-)
+    val bytesOut: String = "",
+    val bytesInRaw: Long = 0L,
+    val bytesOutRaw: Long = 0L,
+    val loginBy: String = "",
+    val idleTime: String = ""
+) {
+    val totalBytesRaw: Long get() = bytesInRaw + bytesOutRaw
+}
+
+data class HotspotHostItem(
+    val id: String = "",
+    val address: String = "",
+    val toAddress: String = "",
+    val macAddress: String = "",
+    val uptime: String = "",
+    val idleTime: String = "",
+    val bytesIn: String = "",
+    val bytesOut: String = "",
+    val bytesInRaw: Long = 0L,
+    val bytesOutRaw: Long = 0L,
+    val authorized: Boolean = false,
+    val bypassed: Boolean = false,
+    val comment: String = ""
+) {
+    val totalBytesRaw: Long get() = bytesInRaw + bytesOutRaw
+}
 
 data class HotspotUser(
     val id: String = "",
@@ -763,6 +787,8 @@ class RouterOsApiClient(
             for (sentence in replies) {
                 if (sentence.contains("!re")) {
                     val map = parseSentenceMap(sentence)
+                    val rxRaw = map["bytes-in"]?.toLongOrNull() ?: 0L
+                    val txRaw = map["bytes-out"]?.toLongOrNull() ?: 0L
                     list.add(
                         HotspotActiveUser(
                             id = map[".id"] ?: "",
@@ -770,14 +796,63 @@ class RouterOsApiClient(
                             address = map["address"] ?: "",
                             macAddress = map["mac-address"] ?: "",
                             uptime = map["uptime"] ?: "",
-                            bytesIn = formatBytes(map["bytes-in"]?.toLongOrNull() ?: 0L),
-                            bytesOut = formatBytes(map["bytes-out"]?.toLongOrNull() ?: 0L)
+                            bytesIn = formatBytes(rxRaw),
+                            bytesOut = formatBytes(txRaw),
+                            bytesInRaw = rxRaw,
+                            bytesOutRaw = txRaw,
+                            loginBy = map["login-by"] ?: "",
+                            idleTime = map["idle-time"] ?: ""
                         )
                     )
                 }
             }
         } catch (_: Exception) { }
         list
+    }
+
+    suspend fun getHotspotHosts(): List<HotspotHostItem> = withContext(Dispatchers.IO) {
+        val list = mutableListOf<HotspotHostItem>()
+        try {
+            writeSentence(listOf("/ip/hotspot/host/print"))
+            val replies = readAllSentences()
+            for (sentence in replies) {
+                if (sentence.contains("!re")) {
+                    val map = parseSentenceMap(sentence)
+                    val rxRaw = map["bytes-in"]?.toLongOrNull() ?: 0L
+                    val txRaw = map["bytes-out"]?.toLongOrNull() ?: 0L
+                    list.add(
+                        HotspotHostItem(
+                            id = map[".id"] ?: "",
+                            address = map["address"] ?: "",
+                            toAddress = map["to-address"] ?: "",
+                            macAddress = map["mac-address"] ?: "",
+                            uptime = map["uptime"] ?: "",
+                            idleTime = map["idle-time"] ?: "",
+                            bytesIn = formatBytes(rxRaw),
+                            bytesOut = formatBytes(txRaw),
+                            bytesInRaw = rxRaw,
+                            bytesOutRaw = txRaw,
+                            authorized = map["authorized"] == "true",
+                            bypassed = map["bypassed"] == "true",
+                            comment = map["comment"] ?: ""
+                        )
+                    )
+                }
+            }
+        } catch (_: Exception) { }
+        list
+    }
+
+    suspend fun addHotspotIpBinding(mac: String, address: String = "", type: String = "bypassed", comment: String = "AfroBox"): Boolean = withContext(Dispatchers.IO) {
+        try {
+            val cmd = mutableListOf("/ip/hotspot/ip-binding/add", "=type=$type", "=comment=$comment")
+            if (mac.isNotBlank()) cmd.add("=mac-address=$mac")
+            if (address.isNotBlank()) cmd.add("=address=$address")
+            writeSentence(cmd)
+            val replies = readAllSentences()
+            replies.any { it.firstOrNull() == "!done" } &&
+                replies.none { it.firstOrNull() == "!trap" || it.firstOrNull() == "!fatal" }
+        } catch (_: Exception) { false }
     }
 
     suspend fun getHotspotUsers(): List<HotspotUser> = withContext(Dispatchers.IO) {
