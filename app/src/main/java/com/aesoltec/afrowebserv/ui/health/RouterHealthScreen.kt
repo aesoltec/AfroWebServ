@@ -22,8 +22,6 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material.icons.filled.ArrowDownward
-import androidx.compose.material.icons.filled.ArrowUpward
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.ErrorOutline
 import androidx.compose.material.icons.filled.Memory
@@ -76,14 +74,13 @@ import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.aesoltec.afrowebserv.data.mikhmon.MikhmonSite
-import com.aesoltec.afrowebserv.data.routeros.InterfaceTrafficSample
+import com.aesoltec.afrowebserv.data.routeros.RouterBackupEngine
 import com.aesoltec.afrowebserv.data.routeros.RouterPingSample
 import com.aesoltec.afrowebserv.data.routeros.SystemResource
 import com.aesoltec.afrowebserv.ui.theme.AfroBackground
 import com.aesoltec.afrowebserv.ui.theme.AfroError
 import com.aesoltec.afrowebserv.ui.theme.AfroErrorContainer
 import com.aesoltec.afrowebserv.ui.theme.AfroGoldDark
-import com.aesoltec.afrowebserv.ui.theme.AfroGoldSecondary
 import com.aesoltec.afrowebserv.ui.theme.AfroGreenContainer
 import com.aesoltec.afrowebserv.ui.theme.AfroGreenPrimary
 import com.aesoltec.afrowebserv.ui.theme.AfroInfo
@@ -96,14 +93,17 @@ import com.aesoltec.afrowebserv.ui.theme.AfroTextMuted
 import com.aesoltec.afrowebserv.ui.theme.AfroWarningBg
 import com.aesoltec.afrowebserv.ui.theme.AfroWarningText
 import com.aesoltec.afrowebserv.ui.theme.JetBrainsMonoFontFamily
+import java.text.SimpleDateFormat
+import java.util.Date
 import java.util.Locale
-import kotlin.math.max
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun RouterHealthScreen(
     site: MikhmonSite,
     onNavigateBack: () -> Unit,
+    onExportCsv: (csvText: String, filename: String) -> Unit = { _, _ -> },
+    onExportJson: (jsonText: String, filename: String) -> Unit = { _, _ -> },
     healthViewModel: RouterHealthViewModel = viewModel(),
     modifier: Modifier = Modifier
 ) {
@@ -200,15 +200,41 @@ fun RouterHealthScreen(
                 )
             }
 
-            // 4. Interface Traffic Monitor Card
+            // 4. Interactive Real-Time Bandwidth & Traffic Dashboard
             item {
-                InterfaceTrafficCard(
+                val ifaceName = uiState.activeInterface?.name ?: "iface"
+                val safeSite = site.name.replace(Regex("[^a-zA-Z0-9._-]"), "_").ifBlank { "mikrotik" }
+                val safeIface = ifaceName.replace(Regex("[^a-zA-Z0-9._-]"), "_")
+                BandwidthDashboardCard(
                     interfaces = uiState.interfaces,
                     activeInterface = uiState.activeInterface,
-                    rxHistoryBps = uiState.rxHistoryBps,
-                    txHistoryBps = uiState.txHistoryBps,
+                    trafficPoints = uiState.visibleTrafficPoints,
+                    windowSize = uiState.chartWindowSize,
+                    isLive = uiState.isLiveStreaming,
                     reachable = uiState.reachable,
-                    onSelectInterface = { healthViewModel.selectInterface(it) }
+                    onSelectInterface = { healthViewModel.selectInterface(it) },
+                    onSelectWindowSize = { healthViewModel.setChartWindowSize(it) },
+                    onClearHistory = { healthViewModel.clearTrafficHistory() },
+                    onExportCsv = {
+                        val stamp = SimpleDateFormat("yyyyMMdd_HHmm", Locale.ROOT).format(Date())
+                        val csv = RouterBackupEngine.exportTrafficSeriesCsv(
+                            routerName = site.name,
+                            routerIp = site.ip,
+                            interfaceName = ifaceName,
+                            points = uiState.trafficHistory
+                        )
+                        onExportCsv(csv, "trafic_${safeSite}_${safeIface}_$stamp.csv")
+                    },
+                    onExportJson = {
+                        val stamp = SimpleDateFormat("yyyyMMdd_HHmm", Locale.ROOT).format(Date())
+                        val json = RouterBackupEngine.exportTrafficSeriesJson(
+                            routerName = site.name,
+                            routerIp = site.ip,
+                            interfaceName = ifaceName,
+                            points = uiState.trafficHistory
+                        )
+                        onExportJson(json, "trafic_${safeSite}_${safeIface}_$stamp.json")
+                    }
                 )
             }
 
@@ -631,235 +657,6 @@ private fun RamBreakdownRow(label: String, value: String, color: Color) {
 }
 
 @Composable
-private fun InterfaceTrafficCard(
-    interfaces: List<InterfaceTrafficSample>,
-    activeInterface: InterfaceTrafficSample?,
-    rxHistoryBps: List<Long>,
-    txHistoryBps: List<Long>,
-    reachable: Boolean,
-    onSelectInterface: (String) -> Unit
-) {
-    val maxBps = max(
-        10_000L,
-        max(rxHistoryBps.maxOrNull() ?: 0L, txHistoryBps.maxOrNull() ?: 0L)
-    )
-
-    Card(
-        shape = RoundedCornerShape(18.dp),
-        colors = CardDefaults.cardColors(containerColor = Color.White),
-        border = BorderStroke(1.dp, AfroOutline),
-        modifier = Modifier.fillMaxWidth().testTag("card_interface_traffic")
-    ) {
-        Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Text("Moniteur Trafic Interfaces", style = MaterialTheme.typography.titleMedium, color = AfroTextInk)
-                Text(
-                    text = "Pic: ${formatBps(maxBps)}",
-                    fontFamily = JetBrainsMonoFontFamily,
-                    fontSize = 11.sp,
-                    color = AfroTextMuted
-                )
-            }
-
-            if (interfaces.isEmpty()) {
-                Text(
-                    text = if (reachable) "Aucune interface remontée." else "Connectez le routeur pour lister les interfaces réseau.",
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = AfroTextMuted
-                )
-            } else {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .horizontalScroll(rememberScrollState()),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    interfaces.forEach { iface ->
-                        val isSelected = iface.name == activeInterface?.name
-                        FilterChip(
-                            selected = isSelected,
-                            onClick = { onSelectInterface(iface.name) },
-                            leadingIcon = {
-                                Box(
-                                    modifier = Modifier
-                                        .size(8.dp)
-                                        .clip(CircleShape)
-                                        .background(
-                                            when {
-                                                iface.disabled -> AfroTextMuted
-                                                iface.running -> AfroSuccess
-                                                else -> AfroGoldSecondary
-                                            }
-                                        )
-                                )
-                            },
-                            label = {
-                                Text(
-                                    iface.name,
-                                    fontFamily = JetBrainsMonoFontFamily,
-                                    fontSize = 12.sp
-                                )
-                            },
-                            colors = FilterChipDefaults.filterChipColors(
-                                selectedContainerColor = AfroGreenContainer,
-                                selectedLabelColor = AfroGreenPrimary
-                            )
-                        )
-                    }
-                }
-
-                // Live RX / TX Throughput Pills
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(10.dp)
-                ) {
-                    TrafficRateBox(
-                        title = "RX (Réception)",
-                        bps = activeInterface?.rxBitsPerSecond ?: 0L,
-                        pps = activeInterface?.rxPacketsPerSecond ?: 0L,
-                        totalBytes = activeInterface?.rxTotalBytes ?: 0L,
-                        color = AfroSuccess,
-                        bg = AfroSuccessContainer,
-                        icon = Icons.Default.ArrowDownward,
-                        modifier = Modifier.weight(1f)
-                    )
-                    TrafficRateBox(
-                        title = "TX (Émission)",
-                        bps = activeInterface?.txBitsPerSecond ?: 0L,
-                        pps = activeInterface?.txPacketsPerSecond ?: 0L,
-                        totalBytes = activeInterface?.txTotalBytes ?: 0L,
-                        color = AfroGoldDark,
-                        bg = AfroWarningBg,
-                        icon = Icons.Default.ArrowUpward,
-                        modifier = Modifier.weight(1f)
-                    )
-                }
-
-                // Dual-Line RX/TX Canvas Graph
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(130.dp)
-                        .clip(RoundedCornerShape(12.dp))
-                        .background(AfroBackground)
-                        .padding(horizontal = 8.dp, vertical = 10.dp)
-                ) {
-                    if (rxHistoryBps.isEmpty() && txHistoryBps.isEmpty()) {
-                        Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                            Text("Mesure du débit en cours…", style = MaterialTheme.typography.labelMedium, color = AfroTextMuted)
-                        }
-                    } else {
-                        Canvas(modifier = Modifier.fillMaxSize()) {
-                            val w = size.width
-                            val h = size.height
-                            val dash = PathEffect.dashPathEffect(floatArrayOf(8f, 8f), 0f)
-                            listOf(0.33f, 0.66f).forEach { r ->
-                                val y = h * (1f - r)
-                                drawLine(
-                                    color = Color(0xFFC8D6CF),
-                                    start = Offset(0f, y),
-                                    end = Offset(w, y),
-                                    strokeWidth = 1.5f,
-                                    pathEffect = dash
-                                )
-                            }
-
-                            fun drawSeries(series: List<Long>, color: Color) {
-                                if (series.isEmpty()) return
-                                val pts = if (series.size == 1) listOf(series[0], series[0]) else series
-                                val stepX = w / (pts.size - 1).coerceAtLeast(1)
-                                val path = Path()
-                                val fill = Path()
-                                pts.forEachIndexed { idx, v ->
-                                    val x = idx * stepX
-                                    val norm = (v.toDouble() / maxBps.toDouble()).toFloat().coerceIn(0f, 1f)
-                                    val y = h - norm * h
-                                    if (idx == 0) {
-                                        path.moveTo(x, y)
-                                        fill.moveTo(x, h)
-                                        fill.lineTo(x, y)
-                                    } else {
-                                        path.lineTo(x, y)
-                                        fill.lineTo(x, y)
-                                    }
-                                }
-                                fill.lineTo(w, h)
-                                fill.close()
-                                drawPath(
-                                    path = fill,
-                                    brush = Brush.verticalGradient(
-                                        listOf(color.copy(alpha = 0.22f), color.copy(alpha = 0.01f))
-                                    )
-                                )
-                                drawPath(
-                                    path = path,
-                                    color = color,
-                                    style = Stroke(width = 4f, cap = StrokeCap.Round, join = StrokeJoin.Round)
-                                )
-                            }
-
-                            drawSeries(rxHistoryBps, AfroSuccess)
-                            drawSeries(txHistoryBps, AfroGoldSecondary)
-                        }
-                    }
-                }
-
-                activeInterface?.let { iface ->
-                    Text(
-                        text = "Interface ${iface.name} (${iface.type.ifEmpty { "ethernet" }}) · ${if (iface.running) "Lien actif" else "Lien inactif"}",
-                        style = MaterialTheme.typography.labelMedium,
-                        color = AfroTextMuted
-                    )
-                }
-            }
-        }
-    }
-}
-
-@Composable
-private fun TrafficRateBox(
-    title: String,
-    bps: Long,
-    pps: Long,
-    totalBytes: Long,
-    color: Color,
-    bg: Color,
-    icon: androidx.compose.ui.graphics.vector.ImageVector,
-    modifier: Modifier = Modifier
-) {
-    Surface(
-        color = bg,
-        shape = RoundedCornerShape(12.dp),
-        modifier = modifier
-    ) {
-        Column(modifier = Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Icon(icon, contentDescription = null, tint = color, modifier = Modifier.size(14.dp))
-                Spacer(modifier = Modifier.width(4.dp))
-                Text(title, style = MaterialTheme.typography.labelSmall, color = color, fontWeight = FontWeight.Bold)
-            }
-            Text(
-                text = formatBps(bps),
-                fontFamily = JetBrainsMonoFontFamily,
-                fontWeight = FontWeight.ExtraBold,
-                fontSize = 15.sp,
-                color = AfroTextInk
-            )
-            Text(
-                text = "$pps pps · Cumul ${formatMemoryBytes(totalBytes)}",
-                fontFamily = JetBrainsMonoFontFamily,
-                fontSize = 10.sp,
-                color = AfroTextMuted
-            )
-        }
-    }
-}
-
-@Composable
 private fun PingDiagnosticsCard(
     routerIp: String,
     pingTarget: String,
@@ -1068,15 +865,6 @@ private fun formatMs(ms: Double?): String {
         ms < 1.0 -> String.format(Locale.ROOT, "%.2f ms", ms)
         ms < 10.0 -> String.format(Locale.ROOT, "%.1f ms", ms)
         else -> String.format(Locale.ROOT, "%.0f ms", ms)
-    }
-}
-
-private fun formatBps(bps: Long): String {
-    return when {
-        bps >= 1_000_000_000L -> String.format(Locale.ROOT, "%.2f Gbps", bps / 1_000_000_000.0)
-        bps >= 1_000_000L -> String.format(Locale.ROOT, "%.2f Mbps", bps / 1_000_000.0)
-        bps >= 1_000L -> String.format(Locale.ROOT, "%.1f Kbps", bps / 1_000.0)
-        else -> "$bps bps"
     }
 }
 

@@ -37,6 +37,8 @@ import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.aesoltec.afrowebserv.data.routeros.L2tpMode
+import com.aesoltec.afrowebserv.data.routeros.MultiWanMode
+import com.aesoltec.afrowebserv.data.routeros.QosMode
 import com.aesoltec.afrowebserv.data.routeros.RouterCapabilities
 import com.aesoltec.afrowebserv.data.routeros.RouterOsWizardEngine
 import com.aesoltec.afrowebserv.data.routeros.WifiDualBandMode
@@ -921,3 +923,119 @@ fun WizardPortalSection(
         )
     }
 }
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+fun WizardMultiWanQosSection(
+    config: WizardConfig,
+    onChange: (WizardConfig) -> Unit
+) {
+    WizardSectionCard(
+        title = "8. Multi-WAN Failover / PCC & QoS",
+        subtitle = "Combinez Starlink + Fibre/4G avec bascule auto et file anti-saturation"
+    ) {
+        Text("Mode Multi-WAN :", style = MaterialTheme.typography.labelMedium, color = AfroTextMuted)
+        Spacer(modifier = Modifier.height(4.dp))
+        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            MultiWanMode.entries.forEach { mode ->
+                val selected = config.multiWanMode == mode
+                Surface(
+                    color = if (selected) AfroGreenContainer else Color(0xFFF6F9F7),
+                    shape = RoundedCornerShape(10.dp),
+                    border = BorderStroke(1.dp, if (selected) AfroGreenPrimary else AfroOutline),
+                    modifier = Modifier.fillMaxWidth().clickable { onChange(config.copy(multiWanMode = mode)) }
+                ) {
+                    Column(modifier = Modifier.padding(10.dp)) {
+                        Text(mode.label, fontSize = 13.sp, fontWeight = FontWeight.Bold, color = if (selected) AfroGreenPrimary else AfroTextInk)
+                        Text(mode.description, fontSize = 11.sp, color = AfroTextMuted)
+                    }
+                }
+            }
+        }
+
+        if (config.multiWanMode != MultiWanMode.DISABLED) {
+            Spacer(modifier = Modifier.height(8.dp))
+            OutlinedTextField(
+                value = config.wan2Port,
+                onValueChange = { onChange(config.copy(wan2Port = it)) },
+                label = { Text("Port WAN2 secondaire (ex: ether2)") },
+                singleLine = true,
+                modifier = Modifier.fillMaxWidth()
+            )
+            Spacer(modifier = Modifier.height(6.dp))
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                OutlinedTextField(
+                    value = config.wan1Gateway,
+                    onValueChange = { onChange(config.copy(wan1Gateway = it)) },
+                    label = { Text("Passerelle WAN1") },
+                    singleLine = true,
+                    modifier = Modifier.weight(1f)
+                )
+                OutlinedTextField(
+                    value = config.wan2Gateway,
+                    onValueChange = { onChange(config.copy(wan2Gateway = it)) },
+                    label = { Text("Passerelle WAN2") },
+                    singleLine = true,
+                    modifier = Modifier.weight(1f)
+                )
+            }
+            Spacer(modifier = Modifier.height(6.dp))
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                OutlinedTextField(
+                    value = config.wan1CheckHost,
+                    onValueChange = { onChange(config.copy(wan1CheckHost = it)) },
+                    label = { Text("Sonde WAN1") },
+                    singleLine = true,
+                    modifier = Modifier.weight(1f)
+                )
+                OutlinedTextField(
+                    value = config.wan2CheckHost,
+                    onValueChange = { onChange(config.copy(wan2CheckHost = it)) },
+                    label = { Text("Sonde WAN2") },
+                    singleLine = true,
+                    modifier = Modifier.weight(1f)
+                )
+            }
+        }
+
+        Spacer(modifier = Modifier.height(10.dp))
+        HorizontalDivider(color = AfroOutline)
+        Spacer(modifier = Modifier.height(10.dp))
+
+        Text("QoS Globale (Anti-saturation) :", style = MaterialTheme.typography.labelMedium, color = AfroTextMuted)
+        Spacer(modifier = Modifier.height(4.dp))
+        FlowRow(
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp)
+        ) {
+            QosMode.entries.forEach { q ->
+                FilterChip(
+                    selected = config.qosMode == q,
+                    onClick = { onChange(config.copy(qosMode = q)) },
+                    label = { Text(q.label, fontSize = 11.sp) },
+                    colors = FilterChipDefaults.filterChipColors(selectedContainerColor = AfroGreenContainer, selectedLabelColor = AfroGreenPrimary)
+                )
+            }
+        }
+        if (config.qosMode != QosMode.NONE) {
+            Spacer(modifier = Modifier.height(6.dp))
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                OutlinedTextField(
+                    value = config.qosDownloadLimit,
+                    onValueChange = { onChange(config.copy(qosDownloadLimit = it)) },
+                    label = { Text("Download Max (ex: 100M)") },
+                    singleLine = true,
+                    modifier = Modifier.weight(1f)
+                )
+                OutlinedTextField(
+                    value = config.qosUploadLimit,
+                    onValueChange = { onChange(config.copy(qosUploadLimit = it)) },
+                    label = { Text("Upload Max (ex: 50M)") },
+                    singleLine = true,
+                    modifier = Modifier.weight(1f)
+                )
+            }
+        }
+    }
+}
+

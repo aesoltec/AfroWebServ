@@ -443,6 +443,26 @@ class RouterOsApiClient(
         result
     }
 
+    suspend fun executeSentenceMaps(words: List<String>): Pair<Boolean, List<Map<String, String>>> = withContext(Dispatchers.IO) {
+        val result = mutableListOf<Map<String, String>>()
+        try {
+            writeSentence(words)
+            val replies = readAllSentences()
+            var hasTrap = false
+            for (s in replies) {
+                if (s.contains("!trap")) {
+                    hasTrap = true
+                }
+                if (s.contains("!re")) {
+                    result.add(parseSentenceMap(s))
+                }
+            }
+            (!hasTrap) to result
+        } catch (_: Exception) {
+            false to result
+        }
+    }
+
     suspend fun getSystemIdentity(): String = withContext(Dispatchers.IO) {
         try {
             writeSentence(listOf("/system/identity/print"))

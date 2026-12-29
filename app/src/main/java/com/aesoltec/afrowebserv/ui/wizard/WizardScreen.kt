@@ -76,6 +76,9 @@ import com.aesoltec.afrowebserv.data.mikhmon.MikhmonRepository
 import com.aesoltec.afrowebserv.data.network.DiscoveredRouter
 import com.aesoltec.afrowebserv.data.network.MndpDiscovery
 import com.aesoltec.afrowebserv.data.network.NetsUtil
+import com.aesoltec.afrowebserv.data.routeros.FtpPortalUploader
+import com.aesoltec.afrowebserv.data.routeros.MultiWanMode
+import com.aesoltec.afrowebserv.data.routeros.QosMode
 import com.aesoltec.afrowebserv.data.routeros.RouterCapabilities
 import com.aesoltec.afrowebserv.data.routeros.RouterOsApiClient
 import com.aesoltec.afrowebserv.data.routeros.RouterOsWizardEngine
@@ -186,6 +189,8 @@ fun WizardScreen(
     var applyFinishedSuccess by remember { mutableStateOf<Boolean?>(null) }
     val applyLogs = remember { mutableStateListOf<WizardApplyLog>() }
     var generatedScriptText by remember { mutableStateOf<String?>(null) }
+    var isUploadingFtp by remember { mutableStateOf(false) }
+    var ftpStatusMsg by remember { mutableStateOf<String?>(null) }
 
     Scaffold(
         containerColor = AfroBackground,
@@ -360,6 +365,7 @@ fun WizardScreen(
                         WizardVpnSection(config = config, caps = capabilities, onChange = { config = it })
                         WizardSecurityApiSection(config = config, onChange = { config = it })
                         WizardPortalSection(config = config, onChange = { config = it })
+                        WizardMultiWanQosSection(config = config, onChange = { config = it })
 
                         Button(
                             onClick = { currentStep = 2 },
@@ -395,6 +401,8 @@ fun WizardScreen(
                                 if (config.enableL2tp) SummaryBadge("L2TP/IPsec ✓")
                                 if (config.enableZeroTier) SummaryBadge("ZeroTier ✓")
                                 if (config.fasttrackBypass) SummaryBadge("FastTrack Bypass ✓")
+                                if (config.multiWanMode != MultiWanMode.DISABLED) SummaryBadge("Multi-WAN : ${config.multiWanMode.name}")
+                                if (config.qosMode != QosMode.NONE) SummaryBadge("QoS : ${config.qosMode.name}")
                             }
                         }
 
@@ -478,6 +486,53 @@ fun WizardScreen(
                                     Icon(Icons.Default.Download, contentDescription = null, modifier = Modifier.size(18.dp))
                                     Spacer(modifier = Modifier.width(6.dp))
                                     Text("Exporter le portail captif (pages-hotspot.zip)")
+                                }
+
+                                Button(
+                                    onClick = {
+                                        isUploadingFtp = true
+                                        ftpStatusMsg = "Connexion FTP à ${config.ip}:21…"
+                                        scope.launch {
+                                            val zipBytes = RouterOsWizardEngine.generateHotspotPortalZip(config)
+                                            val res = FtpPortalUploader.uploadPortalZip(
+                                                host = config.ip,
+                                                user = config.user,
+                                                pass = config.pass,
+                                                targetDir = "hotspot",
+                                                zipBytes = zipBytes,
+                                                onProgress = { msg -> ftpStatusMsg = msg }
+                                            )
+                                            ftpStatusMsg = if (res.success) "✓ ${res.message}" else "✗ ${res.message}"
+                                            isUploadingFtp = false
+                                        }
+                                    },
+                                    enabled = !isUploadingFtp && config.ip.isNotBlank(),
+                                    colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF0E7490)),
+                                    shape = RoundedCornerShape(12.dp),
+                                    modifier = Modifier.fillMaxWidth().height(48.dp).testTag("btn_wizard_ftp_deploy")
+                                ) {
+                                    if (isUploadingFtp) {
+                                        CircularProgressIndicator(color = Color.White, modifier = Modifier.size(16.dp), strokeWidth = 2.dp)
+                                        Spacer(modifier = Modifier.width(8.dp))
+                                        Text("Envoi FTP en cours…")
+                                    } else {
+                                        Text("Déployer le portail captif par FTP → /hotspot", fontWeight = FontWeight.Bold)
+                                    }
+                                }
+
+                                if (ftpStatusMsg != null) {
+                                    Surface(
+                                        color = if (ftpStatusMsg!!.startsWith("✓")) AfroSuccessContainer else AfroBackground,
+                                        shape = RoundedCornerShape(8.dp),
+                                        modifier = Modifier.fillMaxWidth()
+                                    ) {
+                                        Text(
+                                            text = ftpStatusMsg ?: "",
+                                            fontSize = 11.sp,
+                                            color = AfroTextInk,
+                                            modifier = Modifier.padding(10.dp)
+                                        )
+                                    }
                                 }
                             }
                         }

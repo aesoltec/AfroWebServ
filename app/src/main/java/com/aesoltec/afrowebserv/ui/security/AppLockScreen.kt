@@ -1,0 +1,227 @@
+package com.aesoltec.afrowebserv.ui.security
+
+import android.app.Activity
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Fingerprint
+import androidx.compose.material.icons.filled.Lock
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Switch
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import com.aesoltec.afrowebserv.data.security.AppLockManager
+import com.aesoltec.afrowebserv.ui.theme.AfroError
+import com.aesoltec.afrowebserv.ui.theme.AfroGreenPrimary
+import com.aesoltec.afrowebserv.ui.theme.AfroTextInk
+import com.aesoltec.afrowebserv.ui.theme.AfroTextMuted
+
+@Composable
+fun AppLockOverlay(
+    onUnlocked: () -> Unit
+) {
+    val context = LocalContext.current
+    var pinInput by remember { mutableStateOf("") }
+    var errorMsg by remember { mutableStateOf<String?>(null) }
+    val bioEnabled = remember { AppLockManager.isBiometricEnabled(context) }
+
+    LaunchedEffect(Unit) {
+        if (bioEnabled && context is Activity) {
+            AppLockManager.showBiometricPrompt(
+                activity = context,
+                onSuccess = onUnlocked,
+                onError = { errorMsg = it }
+            )
+        }
+    }
+
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(AfroGreenPrimary)
+            .padding(24.dp),
+        verticalArrangement = Arrangement.Center,
+        horizontalAlignment = Alignment.CenterHorizontally
+    ) {
+        Card(
+            shape = RoundedCornerShape(24.dp),
+            colors = CardDefaults.cardColors(containerColor = Color.White),
+            modifier = Modifier.fillMaxWidth()
+        ) {
+            Column(
+                modifier = Modifier.padding(24.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                Icon(Icons.Default.Lock, contentDescription = null, tint = AfroGreenPrimary, modifier = Modifier.size(48.dp))
+                Text("AfroWebServ verrouillé", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold, color = AfroTextInk)
+                Text("Protège vos routeurs, Mikhmon et le coffre-fort .aws", fontSize = 12.sp, color = AfroTextMuted)
+
+                OutlinedTextField(
+                    value = pinInput,
+                    onValueChange = {
+                        if (it.length <= 6) {
+                            pinInput = it
+                            errorMsg = null
+                        }
+                    },
+                    label = { Text("Code PIN") },
+                    visualTransformation = PasswordVisualTransformation(),
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.NumberPassword),
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth()
+                )
+
+                if (errorMsg != null) {
+                    Text(errorMsg ?: "", fontSize = 12.sp, color = AfroError)
+                }
+
+                Button(
+                    onClick = {
+                        if (AppLockManager.verifyPin(context, pinInput)) {
+                            onUnlocked()
+                        } else {
+                            errorMsg = "Code PIN incorrect"
+                            pinInput = ""
+                        }
+                    },
+                    colors = ButtonDefaults.buttonColors(containerColor = AfroGreenPrimary),
+                    shape = RoundedCornerShape(12.dp),
+                    modifier = Modifier.fillMaxWidth().height(48.dp)
+                ) {
+                    Text("Déverrouiller", fontWeight = FontWeight.Bold)
+                }
+
+                if (bioEnabled && context is Activity) {
+                    OutlinedButton(
+                        onClick = {
+                            AppLockManager.showBiometricPrompt(
+                                activity = context,
+                                onSuccess = onUnlocked,
+                                onError = { errorMsg = it }
+                            )
+                        },
+                        shape = RoundedCornerShape(12.dp),
+                        modifier = Modifier.fillMaxWidth().height(48.dp)
+                    ) {
+                        Icon(Icons.Default.Fingerprint, contentDescription = null, modifier = Modifier.size(20.dp))
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text("Utiliser l'empreinte digitale")
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+fun SecurityLockSettingsDialog(
+    onDismiss: () -> Unit
+) {
+    val context = LocalContext.current
+    var enabled by remember { mutableStateOf(AppLockManager.isLockEnabled(context)) }
+    var bio by remember { mutableStateOf(AppLockManager.isBiometricEnabled(context)) }
+    var newPin by remember { mutableStateOf("") }
+    var feedback by remember { mutableStateOf<String?>(null) }
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Verrouillage Biométrique / PIN") },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Text(
+                    if (enabled) "Protection active." else "Définissez un code PIN (4 à 6 chiffres) pour sécuriser l'application.",
+                    fontSize = 12.sp,
+                    color = AfroTextMuted
+                )
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text("Empreinte digitale", fontWeight = FontWeight.SemiBold, color = AfroTextInk)
+                    Switch(checked = bio, onCheckedChange = {
+                        bio = it
+                        AppLockManager.setBiometricEnabled(context, it)
+                    })
+                }
+                OutlinedTextField(
+                    value = newPin,
+                    onValueChange = { if (it.length <= 6) newPin = it.filter { c -> c.isDigit() } },
+                    label = { Text(if (enabled) "Nouveau PIN (optionnel)" else "Choisir un code PIN (4-6 chiffres)") },
+                    visualTransformation = PasswordVisualTransformation(),
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.NumberPassword),
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth()
+                )
+                if (feedback != null) {
+                    Text(feedback ?: "", fontSize = 12.sp, color = AfroError)
+                }
+            }
+        },
+        confirmButton = {
+            Button(
+                onClick = {
+                    if (newPin.length >= 4) {
+                        AppLockManager.setPinAndEnable(context, newPin, bio)
+                        enabled = true
+                        onDismiss()
+                    } else if (enabled) {
+                        AppLockManager.setBiometricEnabled(context, bio)
+                        onDismiss()
+                    } else {
+                        feedback = "Le PIN doit contenir au moins 4 chiffres."
+                    }
+                },
+                colors = ButtonDefaults.buttonColors(containerColor = AfroGreenPrimary)
+            ) {
+                Text("Enregistrer")
+            }
+        },
+        dismissButton = {
+            Row {
+                if (enabled) {
+                    TextButton(onClick = {
+                        AppLockManager.disableLock(context)
+                        onDismiss()
+                    }) { Text("Désactiver", color = AfroError) }
+                }
+                TextButton(onClick = onDismiss) { Text("Fermer") }
+            }
+        }
+    )
+}

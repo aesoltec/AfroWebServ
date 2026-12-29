@@ -19,12 +19,18 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.ChevronRight
+import androidx.compose.material.icons.filled.CloudSync
+import androidx.compose.material.icons.filled.Code
 import androidx.compose.material.icons.filled.Dns
+import androidx.compose.material.icons.filled.Fingerprint
 import androidx.compose.material.icons.filled.Language
 import androidx.compose.material.icons.filled.Radar
+import androidx.compose.material.icons.filled.Route
+import androidx.compose.material.icons.filled.Security
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.Speed
 import androidx.compose.material.icons.filled.TableChart
+import androidx.compose.material.icons.filled.Terminal
 import androidx.compose.material.icons.filled.Wifi
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
@@ -59,6 +65,12 @@ fun OutilsScreen(
     onOpenHealth: () -> Unit,
     onOpenScanner: () -> Unit,
     onOpenAntennes: () -> Unit,
+    onOpenSecurityAudit: () -> Unit = {},
+    onOpenBackupsTerminal: () -> Unit = {},
+    onOpenNetworkDiag: () -> Unit = {},
+    onOpenScriptRunner: () -> Unit = {},
+    onOpenFleetDeploy: () -> Unit = {},
+    onOpenAppLockSettings: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     LazyColumn(
@@ -154,11 +166,77 @@ fun OutilsScreen(
         item {
             ToolCard(
                 title = "Antennes & Points d'accès",
-                subtitle = "Ubiquiti · Cudy · Grandstream · Tenda · Wavlink · Mode AP MikroTik",
+                subtitle = "Ubiquiti · Cudy · Grandstream · Signal/SNR/CCQ live · Mode AP",
                 color = AfroOrange,
                 icon = Icons.Default.Wifi,
                 testTag = "tool_antennes",
                 onClick = onOpenAntennes
+            )
+        }
+
+        item {
+            ToolCard(
+                title = "Audit Sécurité & Dépannage",
+                subtitle = "Score /100 · Correctifs 1-clic · Diagnostic 5 étapes · Anomalies",
+                color = Color(0xFFB71C1C),
+                icon = Icons.Default.Security,
+                testTag = "tool_security_audit",
+                onClick = onOpenSecurityAudit
+            )
+        }
+
+        item {
+            ToolCard(
+                title = "Backups Auto, Diff, Terminal & Watchdog",
+                subtitle = "Planificateur & rétention · Rapports JSON/CSV · Console API · Alertes",
+                color = Color(0xFF0E7490),
+                icon = Icons.Default.Terminal,
+                testTag = "tool_backups_terminal",
+                onClick = onOpenBackupsTerminal
+            )
+        }
+
+        item {
+            ToolCard(
+                title = "Packet Tracer & Wake-on-LAN",
+                subtitle = "Traceroute mobile/MikroTik · Matrice ports TCP · Magic Packet & /tool/wol",
+                color = AfroInfo,
+                icon = Icons.Default.Route,
+                testTag = "tool_network_diag",
+                onClick = onOpenNetworkDiag
+            )
+        }
+
+        item {
+            ToolCard(
+                title = "Scripts MikroTik (.rsc)",
+                subtitle = "Importer, analyser les risques, simuler & exécuter (API / FTP /import)",
+                color = AfroGreenPrimary,
+                icon = Icons.Default.Code,
+                testTag = "tool_script_runner",
+                onClick = onOpenScriptRunner
+            )
+        }
+
+        item {
+            ToolCard(
+                title = "Déploiement Flotte Multi-Routeurs",
+                subtitle = "Appliquer DNS, NTP, sécurité ou commande API sur plusieurs MikroTik",
+                color = AfroPurple,
+                icon = Icons.Default.CloudSync,
+                testTag = "tool_fleet_deploy",
+                onClick = onOpenFleetDeploy
+            )
+        }
+
+        item {
+            ToolCard(
+                title = "Verrouillage Biométrique / PIN",
+                subtitle = "Protège vos routeurs, Mikhmon et sauvegardes chiffrées .aws",
+                color = AfroGreenPrimary,
+                icon = Icons.Default.Fingerprint,
+                testTag = "tool_app_lock",
+                onClick = onOpenAppLockSettings
             )
         }
     }

@@ -9,6 +9,7 @@ import com.aesoltec.afrowebserv.data.routeros.InterfaceTrafficSample
 import com.aesoltec.afrowebserv.data.routeros.RouterOsApiClient
 import com.aesoltec.afrowebserv.data.routeros.RouterPingSample
 import com.aesoltec.afrowebserv.data.routeros.SystemResource
+import com.aesoltec.afrowebserv.data.routeros.TrafficPoint
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
@@ -38,6 +39,8 @@ data class RouterHealthUiState(
     val ramHistory: List<Int> = emptyList(),
     val interfaces: List<InterfaceTrafficSample> = emptyList(),
     val selectedInterfaceName: String? = null,
+    val trafficHistory: List<TrafficPoint> = emptyList(),
+    val chartWindowSize: Int = 30,
     val rxHistoryBps: List<Long> = emptyList(),
     val txHistoryBps: List<Long> = emptyList(),
     val pingTarget: String = "8.8.8.8",
@@ -50,6 +53,9 @@ data class RouterHealthUiState(
 ) {
     val activeInterface: InterfaceTrafficSample?
         get() = interfaces.firstOrNull { it.name == selectedInterfaceName } ?: interfaces.firstOrNull()
+
+    val visibleTrafficPoints: List<TrafficPoint>
+        get() = trafficHistory.takeLast(chartWindowSize)
 }
 
 class RouterHealthViewModel(application: Application) : AndroidViewModel(application) {
@@ -93,11 +99,27 @@ class RouterHealthViewModel(application: Application) : AndroidViewModel(applica
         }
     }
 
+    fun setChartWindowSize(size: Int) {
+        val clamped = size.coerceIn(15, 60)
+        _uiState.update { it.copy(chartWindowSize = clamped) }
+    }
+
+    fun clearTrafficHistory() {
+        _uiState.update {
+            it.copy(
+                trafficHistory = emptyList(),
+                rxHistoryBps = emptyList(),
+                txHistoryBps = emptyList()
+            )
+        }
+    }
+
     fun selectInterface(name: String) {
         if (name == _uiState.value.selectedInterfaceName) return
         _uiState.update {
             it.copy(
                 selectedInterfaceName = name,
+                trafficHistory = emptyList(),
                 rxHistoryBps = emptyList(),
                 txHistoryBps = emptyList()
             )
@@ -212,8 +234,19 @@ class RouterHealthViewModel(application: Application) : AndroidViewModel(applica
                 val chosenIface = monitored?.name ?: state.selectedInterfaceName ?: snap.interfaces.firstOrNull()?.name
                 val nextCpu = (state.cpuHistory + snap.systemResource.cpuLoad).takeLast(30)
                 val nextRam = (state.ramHistory + snap.systemResource.memoryUsedPercent).takeLast(30)
-                val nextRx = if (monitored != null) (state.rxHistoryBps + monitored.rxBitsPerSecond).takeLast(30) else state.rxHistoryBps
-                val nextTx = if (monitored != null) (state.txHistoryBps + monitored.txBitsPerSecond).takeLast(30) else state.txHistoryBps
+                val nextTraffic = if (monitored != null) {
+                    (state.trafficHistory + TrafficPoint(
+                        timestamp = timeStr,
+                        rxBps = monitored.rxBitsPerSecond,
+                        txBps = monitored.txBitsPerSecond,
+                        rxPps = monitored.rxPacketsPerSecond,
+                        txPps = monitored.txPacketsPerSecond
+                    )).takeLast(60)
+                } else {
+                    state.trafficHistory
+                }
+                val nextRx = if (monitored != null) (state.rxHistoryBps + monitored.rxBitsPerSecond).takeLast(60) else state.rxHistoryBps
+                val nextTx = if (monitored != null) (state.txHistoryBps + monitored.txBitsPerSecond).takeLast(60) else state.txHistoryBps
 
                 state.copy(
                     isLoading = false,
@@ -224,6 +257,7 @@ class RouterHealthViewModel(application: Application) : AndroidViewModel(applica
                     ramHistory = nextRam,
                     interfaces = snap.interfaces,
                     selectedInterfaceName = chosenIface,
+                    trafficHistory = nextTraffic,
                     rxHistoryBps = nextRx,
                     txHistoryBps = nextTx,
                     errorMessage = null,

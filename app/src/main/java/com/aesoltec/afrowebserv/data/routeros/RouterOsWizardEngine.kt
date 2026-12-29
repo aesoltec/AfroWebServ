@@ -17,6 +17,19 @@ enum class L2tpMode(val label: String) {
     SERVER("Serveur L2TP/IPsec (local)")
 }
 
+enum class MultiWanMode(val label: String, val description: String) {
+    DISABLED("Désactivé (WAN unique)", "Une seule sortie Internet active"),
+    FAILOVER("Failover (Secours automatique)", "Bascule auto WAN1 → WAN2 (ex: Starlink + 4G/Fibre)"),
+    PCC_BALANCING("Load Balancing PCC + Failover", "Cumul et répartition de charge sur WAN1 et WAN2")
+}
+
+enum class QosMode(val label: String) {
+    NONE("Désactivée"),
+    CAKE("CAKE (ROS v7 Anti-lag)"),
+    FQ_CODEL("FQ-Codel (Fair Queue)"),
+    PCQ("PCQ (Partage équitable v6/v7)")
+}
+
 data class WizardConfig(
     // Connexion & Routeur cible
     val ip: String = "192.168.88.1",
@@ -128,6 +141,17 @@ data class WizardConfig(
     val loginTicket: Boolean = true,
     val loginUserPass: Boolean = true,
     val loginQr: Boolean = true,
+
+    // Multi-WAN Failover / PCC & QoS
+    val multiWanMode: MultiWanMode = MultiWanMode.DISABLED,
+    val wan2Port: String = "ether2",
+    val wan1Gateway: String = "",
+    val wan2Gateway: String = "",
+    val wan1CheckHost: String = "8.8.8.8",
+    val wan2CheckHost: String = "1.1.1.1",
+    val qosMode: QosMode = QosMode.NONE,
+    val qosDownloadLimit: String = "100M",
+    val qosUploadLimit: String = "50M",
 
     val wipeExisting: Boolean = false
 )
@@ -492,6 +516,70 @@ object RouterOsWizardEngine {
             sb.append("# --- 10. SERVEUR RADIUS ---\n")
             sb.append(":do { /radius add service=hotspot,login address=${c.radiusIp.trim()} secret=\"${rosEsc(c.radiusSecret)}\" comment=\"Serveur RADIUS\" } on-error={}\n")
             sb.append(":do { /ip hotspot profile set [find name=hsprof] use-radius=yes } on-error={}\n\n")
+        }
+
+        // 11. MULTI-WAN FAILOVER / PCC LOAD BALANCING
+        if (c.multiWanMode != MultiWanMode.DISABLED && c.wan2Port.isNotBlank()) {
+            val gw1 = c.wan1Gateway.trim().ifBlank { "192.168.1.1" }
+            val gw2 = c.wan2Gateway.trim().ifBlank { "192.168.2.1" }
+            val chk1 = c.wan1CheckHost.trim().ifBlank { "8.8.8.8" }
+            val chk2 = c.wan2CheckHost.trim().ifBlank { "1.1.1.1" }
+
+            sb.append("# --- 11. MULTI-WAN (${c.multiWanMode.label}) ---\n")
+            sb.append(":do { /ip dhcp-client add interface=${c.wan2Port} add-default-route=no disabled=no comment=\"WAN2 Secondaire\" } on-error={}\n")
+            sb.append("/ip firewall nat add chain=srcnat out-interface=${c.wan2Port} action=masquerade comment=\"Masquerade WAN2\"\n")
+
+            if (c.isRosV7) {
+                sb.append(":do { /routing table add name=to_WAN1 fib } on-error={}\n")
+                sb.append(":do { /routing table add name=to_WAN2 fib } on-error={}\n")
+            }
+
+            // Recursive failover routes
+            sb.append("# Routage récursif Failover (détection réelle de coupure Internet)\n")
+            sb.append(":do { /ip route add dst-address=$chk1/32 gateway=$gw1 scope=10 comment=\"Sonde WAN1\" } on-error={}\n")
+            sb.append(":do { /ip route add dst-address=$chk2/32 gateway=$gw2 scope=10 comment=\"Sonde WAN2\" } on-error={}\n")
+            sb.append(":do { /ip route add dst-address=0.0.0.0/0 gateway=$chk1 target-scope=11 check-gateway=ping distance=1 comment=\"Default WAN1 Principal\" } on-error={}\n")
+            sb.append(":do { /ip route add dst-address=0.0.0.0/0 gateway=$chk2 target-scope=11 check-gateway=ping distance=2 comment=\"Default WAN2 Secours\" } on-error={}\n")
+
+            if (c.multiWanMode == MultiWanMode.PCC_BALANCING) {
+                sb.append("# Load Balancing PCC (répartition 50/50 WAN1 & WAN2)\n")
+                sb.append("/ip firewall mangle add chain=prerouting in-interface=${c.wanPort} connection-mark=no-mark action=mark-connection new-connection-mark=WAN1_conn passthrough=yes\n")
+                sb.append("/ip firewall mangle add chain=prerouting in-interface=${c.wan2Port} connection-mark=no-mark action=mark-connection new-connection-mark=WAN2_conn passthrough=yes\n")
+                sb.append("/ip firewall mangle add chain=prerouting in-interface=${c.bridgeName} dst-address-type=!local connection-mark=no-mark per-connection-classifier=both-addresses-and-ports:2/0 action=mark-connection new-connection-mark=WAN1_conn passthrough=yes\n")
+                sb.append("/ip firewall mangle add chain=prerouting in-interface=${c.bridgeName} dst-address-type=!local connection-mark=no-mark per-connection-classifier=both-addresses-and-ports:2/1 action=mark-connection new-connection-mark=WAN2_conn passthrough=yes\n")
+                sb.append("/ip firewall mangle add chain=prerouting in-interface=${c.bridgeName} connection-mark=WAN1_conn action=mark-routing new-routing-mark=to_WAN1 passthrough=no\n")
+                sb.append("/ip firewall mangle add chain=prerouting in-interface=${c.bridgeName} connection-mark=WAN2_conn action=mark-routing new-routing-mark=to_WAN2 passthrough=no\n")
+                val tbl1 = if (c.isRosV7) "routing-table=to_WAN1" else "routing-mark=to_WAN1"
+                val tbl2 = if (c.isRosV7) "routing-table=to_WAN2" else "routing-mark=to_WAN2"
+                sb.append(":do { /ip route add dst-address=0.0.0.0/0 gateway=$chk1 target-scope=11 check-gateway=ping $tbl1 distance=1 comment=\"PCC WAN1\" } on-error={}\n")
+                sb.append(":do { /ip route add dst-address=0.0.0.0/0 gateway=$chk2 target-scope=11 check-gateway=ping $tbl2 distance=1 comment=\"PCC WAN2\" } on-error={}\n")
+            }
+            sb.append("\n")
+        }
+
+        // 12. QoS INTELLIGENTE (CAKE / FQ-CODEL / PCQ)
+        if (c.qosMode != QosMode.NONE) {
+            val down = c.qosDownloadLimit.trim().ifBlank { "100M" }
+            val up = c.qosUploadLimit.trim().ifBlank { "50M" }
+            sb.append("# --- 12. QoS INTELLIGENTE (${c.qosMode.label}) ---\n")
+            when (c.qosMode) {
+                QosMode.CAKE -> {
+                    sb.append(":do { /queue type add name=cake-down kind=cake cake-diffserv=besteffort cake-nat=yes } on-error={}\n")
+                    sb.append(":do { /queue type add name=cake-up kind=cake cake-diffserv=besteffort cake-nat=yes } on-error={}\n")
+                    sb.append(":do { /queue simple add name=\"QoS-CAKE-Global\" target=$netCidr max-limit=$up/$down queue=cake-up/cake-down comment=\"Anti-bufferbloat CAKE\" } on-error={}\n")
+                }
+                QosMode.FQ_CODEL -> {
+                    sb.append(":do { /queue type add name=fqcodel-afro kind=fq-codel } on-error={}\n")
+                    sb.append(":do { /queue simple add name=\"QoS-FQ-Codel-Global\" target=$netCidr max-limit=$up/$down queue=fqcodel-afro/fqcodel-afro comment=\"Anti-saturation FQ-Codel\" } on-error={}\n")
+                }
+                QosMode.PCQ -> {
+                    sb.append(":do { /queue type add name=pcq-down kind=pcq pcq-classifier=dst-address } on-error={}\n")
+                    sb.append(":do { /queue type add name=pcq-up kind=pcq pcq-classifier=src-address } on-error={}\n")
+                    sb.append(":do { /queue simple add name=\"QoS-PCQ-Global\" target=$netCidr max-limit=$up/$down queue=pcq-up/pcq-down comment=\"Partage equitable PCQ\" } on-error={}\n")
+                }
+                QosMode.NONE -> {}
+            }
+            sb.append("\n")
         }
 
         sb.append("# --- FIN DE CONFIGURATION AFROWEBSERV ---\n")

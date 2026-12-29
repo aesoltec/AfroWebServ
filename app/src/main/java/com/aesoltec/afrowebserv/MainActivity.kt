@@ -43,6 +43,9 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -75,8 +78,16 @@ import com.aesoltec.afrowebserv.ui.more.LibresScreen
 import com.aesoltec.afrowebserv.ui.more.LicenceScreen
 import com.aesoltec.afrowebserv.ui.more.PlusHubScreen
 import com.aesoltec.afrowebserv.ui.more.ServicesScreen
+import com.aesoltec.afrowebserv.data.security.AppLockManager
+import com.aesoltec.afrowebserv.ui.network.NetworkDiagnosticsScreen
+import com.aesoltec.afrowebserv.ui.noc.BackupsTerminalScreen
+import com.aesoltec.afrowebserv.ui.noc.FleetDeployScreen
+import com.aesoltec.afrowebserv.ui.noc.ScriptRunnerScreen
+import com.aesoltec.afrowebserv.ui.noc.SecurityAuditScreen
 import com.aesoltec.afrowebserv.ui.outils.OutilsScreen
 import com.aesoltec.afrowebserv.ui.scanner.ScannerScreen
+import com.aesoltec.afrowebserv.ui.security.AppLockOverlay
+import com.aesoltec.afrowebserv.ui.security.SecurityLockSettingsDialog
 import com.aesoltec.afrowebserv.ui.server.ServerManagerScreen
 import com.aesoltec.afrowebserv.ui.theme.AfroGreenContainer
 import com.aesoltec.afrowebserv.ui.theme.AfroGreenPrimary
@@ -94,6 +105,11 @@ import kotlinx.serialization.Serializable
 @Serializable data class WebFigRoute(val url: String)
 @Serializable data class AfroBoxRoute(val siteId: String)
 @Serializable data class RouterHealthRoute(val siteId: String)
+@Serializable data class SecurityAuditRoute(val siteId: String)
+@Serializable data class BackupsTerminalRoute(val siteId: String)
+@Serializable data class NetworkDiagRoute(val siteId: String)
+@Serializable data class ScriptRunnerRoute(val siteId: String)
+@Serializable object FleetDeployRoute
 @Serializable data class MoreDetailRoute(val page: String)
 
 class MainActivity : ComponentActivity() {
@@ -103,21 +119,37 @@ class MainActivity : ComponentActivity() {
     private var pendingExportZip: ByteArray? = null
     private var pendingVaultPassword = ""
 
+    private fun writePendingText(dest: Uri, data: String?, successMsg: String) {
+        data?.let { text ->
+            try {
+                contentResolver.openOutputStream(dest)?.use { out ->
+                    out.write(text.toByteArray(Charsets.UTF_8))
+                }
+                Toast.makeText(this, successMsg, Toast.LENGTH_SHORT).show()
+            } catch (e: Exception) {
+                Toast.makeText(this, "Erreur d'export : ${e.message}", Toast.LENGTH_LONG).show()
+            }
+        }
+    }
+
     private val createExportDocLauncher = registerForActivityResult(
         ActivityResultContracts.CreateDocument("text/plain")
     ) { uri: Uri? ->
-        uri?.let { dest ->
-            pendingExportData?.let { data ->
-                try {
-                    contentResolver.openOutputStream(dest)?.use { out ->
-                        out.write(data.toByteArray(Charsets.UTF_8))
-                    }
-                    Toast.makeText(this, "Fichier exporté avec succès", Toast.LENGTH_SHORT).show()
-                } catch (e: Exception) {
-                    Toast.makeText(this, "Erreur d'export : ${e.message}", Toast.LENGTH_LONG).show()
-                }
-            }
-        }
+        uri?.let { writePendingText(it, pendingExportData, "Fichier exporté avec succès") }
+        pendingExportData = null
+    }
+
+    private val createJsonDocLauncher = registerForActivityResult(
+        ActivityResultContracts.CreateDocument("application/json")
+    ) { uri: Uri? ->
+        uri?.let { writePendingText(it, pendingExportData, "Rapport JSON enregistré avec succès") }
+        pendingExportData = null
+    }
+
+    private val createCsvDocLauncher = registerForActivityResult(
+        ActivityResultContracts.CreateDocument("text/csv")
+    ) { uri: Uri? ->
+        uri?.let { writePendingText(it, pendingExportData, "Rapport CSV enregistré avec succès") }
         pendingExportData = null
     }
 
@@ -267,7 +299,12 @@ class MainActivity : ComponentActivity() {
         enableEdgeToEdge()
         setContent {
             AfroWebServTheme {
-                AppShell()
+                var unlocked by remember { mutableStateOf(!AppLockManager.isLockEnabled(this)) }
+                if (unlocked) {
+                    AppShell()
+                } else {
+                    AppLockOverlay(onUnlocked = { unlocked = true })
+                }
             }
         }
     }
@@ -308,6 +345,7 @@ class MainActivity : ComponentActivity() {
         val localServerStatus by dashboardViewModel.localServerStatus.collectAsStateWithLifecycle()
         val navBackStackEntry by navController.currentBackStackEntryAsState()
         val currentDestination = navBackStackEntry?.destination
+        var showAppLockSettings by remember { mutableStateOf(false) }
 
         val isTopLevelTab = currentDestination == null ||
             currentDestination.hasRoute<HomeRoute>() ||
@@ -547,7 +585,33 @@ class MainActivity : ComponentActivity() {
                                         navController.navigate(RouterHealthRoute(site.id))
                                     },
                                     onOpenScanner = { navController.navigate(ScannerRoute) },
-                                    onOpenAntennes = { navController.navigate(AntennesRoute) }
+                                    onOpenAntennes = { navController.navigate(AntennesRoute) },
+                                    onOpenSecurityAudit = {
+                                        val site = dashboardState.selectedSite
+                                            ?: dashboardState.sites.firstOrNull()
+                                            ?: MikhmonSite("default", "MikroTik", "192.168.88.1")
+                                        navController.navigate(SecurityAuditRoute(site.id))
+                                    },
+                                    onOpenBackupsTerminal = {
+                                        val site = dashboardState.selectedSite
+                                            ?: dashboardState.sites.firstOrNull()
+                                            ?: MikhmonSite("default", "MikroTik", "192.168.88.1")
+                                        navController.navigate(BackupsTerminalRoute(site.id))
+                                    },
+                                    onOpenNetworkDiag = {
+                                        val site = dashboardState.selectedSite
+                                            ?: dashboardState.sites.firstOrNull()
+                                            ?: MikhmonSite("default", "MikroTik", "192.168.88.1")
+                                        navController.navigate(NetworkDiagRoute(site.id))
+                                    },
+                                    onOpenScriptRunner = {
+                                        val site = dashboardState.selectedSite
+                                            ?: dashboardState.sites.firstOrNull()
+                                            ?: MikhmonSite("default", "MikroTik", "192.168.88.1")
+                                        navController.navigate(ScriptRunnerRoute(site.id))
+                                    },
+                                    onOpenFleetDeploy = { navController.navigate(FleetDeployRoute) },
+                                    onOpenAppLockSettings = { showAppLockSettings = true }
                                 )
                             }
 
@@ -650,8 +714,81 @@ class MainActivity : ComponentActivity() {
                                     ?: MikhmonSite("default", "MikroTik", "192.168.88.1")
                                 RouterHealthScreen(
                                     site = site,
+                                    onNavigateBack = { navController.popBackStack() },
+                                    onExportCsv = { csv, filename ->
+                                        pendingExportData = csv
+                                        createCsvDocLauncher.launch(filename)
+                                    },
+                                    onExportJson = { json, filename ->
+                                        pendingExportData = json
+                                        createJsonDocLauncher.launch(filename)
+                                    }
+                                )
+                            }
+
+                            composable<SecurityAuditRoute> { backStackEntry ->
+                                val route = backStackEntry.toRoute<SecurityAuditRoute>()
+                                val site = dashboardState.sites.firstOrNull { it.id == route.siteId }
+                                    ?: dashboardState.selectedSite
+                                    ?: MikhmonSite("default", "MikroTik", "192.168.88.1")
+                                SecurityAuditScreen(
+                                    site = site,
                                     onNavigateBack = { navController.popBackStack() }
                                 )
+                            }
+
+                            composable<BackupsTerminalRoute> { backStackEntry ->
+                                val route = backStackEntry.toRoute<BackupsTerminalRoute>()
+                                val site = dashboardState.sites.firstOrNull { it.id == route.siteId }
+                                    ?: dashboardState.selectedSite
+                                    ?: MikhmonSite("default", "MikroTik", "192.168.88.1")
+                                BackupsTerminalScreen(
+                                    site = site,
+                                    onNavigateBack = { navController.popBackStack() },
+                                    onExportJson = { json, filename ->
+                                        pendingExportData = json
+                                        createJsonDocLauncher.launch(filename)
+                                    },
+                                    onExportCsv = { csv, filename ->
+                                        pendingExportData = csv
+                                        createCsvDocLauncher.launch(filename)
+                                    }
+                                )
+                            }
+
+                            composable<NetworkDiagRoute> { backStackEntry ->
+                                val route = backStackEntry.toRoute<NetworkDiagRoute>()
+                                val site = dashboardState.sites.firstOrNull { it.id == route.siteId }
+                                    ?: dashboardState.selectedSite
+                                    ?: MikhmonSite("default", "MikroTik", "192.168.88.1")
+                                NetworkDiagnosticsScreen(
+                                    site = site,
+                                    onNavigateBack = { navController.popBackStack() },
+                                    onExportCsv = { csv, filename ->
+                                        pendingExportData = csv
+                                        createCsvDocLauncher.launch(filename)
+                                    }
+                                )
+                            }
+
+                            composable<ScriptRunnerRoute> { backStackEntry ->
+                                val route = backStackEntry.toRoute<ScriptRunnerRoute>()
+                                val site = dashboardState.sites.firstOrNull { it.id == route.siteId }
+                                    ?: dashboardState.selectedSite
+                                    ?: MikhmonSite("default", "MikroTik", "192.168.88.1")
+                                ScriptRunnerScreen(
+                                    site = site,
+                                    allSites = dashboardState.sites.ifEmpty { listOf(site) },
+                                    onNavigateBack = { navController.popBackStack() },
+                                    onExportScript = { content, filename ->
+                                        pendingExportData = content
+                                        createExportDocLauncher.launch(filename)
+                                    }
+                                )
+                            }
+
+                            composable<FleetDeployRoute> {
+                                FleetDeployScreen(onNavigateBack = { navController.popBackStack() })
                             }
 
                             composable<MoreDetailRoute> { backStackEntry ->
@@ -671,6 +808,9 @@ class MainActivity : ComponentActivity() {
                         }
                     }
                 }
+            }
+            if (showAppLockSettings) {
+                SecurityLockSettingsDialog(onDismiss = { showAppLockSettings = false })
             }
         }
     }

@@ -54,10 +54,12 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.aesoltec.afrowebserv.data.mikhmon.MikhmonRepository
 import com.aesoltec.afrowebserv.data.network.AntennaBrand
 import com.aesoltec.afrowebserv.data.network.AntennaEngine
 import com.aesoltec.afrowebserv.data.network.DiscoveredAntenna
 import com.aesoltec.afrowebserv.data.network.FleetItem
+import com.aesoltec.afrowebserv.data.routeros.RouterOsApiClient
 import com.aesoltec.afrowebserv.ui.theme.AfroGoldSecondary
 import com.aesoltec.afrowebserv.ui.theme.AfroGreenPrimary
 import com.aesoltec.afrowebserv.ui.theme.AfroOutline
@@ -87,6 +89,9 @@ fun AntennesScreen(
     var selectedBrandForConnect by remember { mutableStateOf<AntennaBrand?>(null) }
     var showMikrotikApDialog by remember { mutableStateOf(false) }
     var apResultScript by remember { mutableStateOf<String?>(null) }
+
+    var isReadingRadio by remember { mutableStateOf(false) }
+    var radioReport by remember { mutableStateOf<String?>(null) }
 
     Scaffold(
         topBar = {
@@ -163,6 +168,60 @@ fun AntennesScreen(
                         Icon(Icons.Default.List, contentDescription = null, modifier = Modifier.size(20.dp))
                         Spacer(modifier = Modifier.width(8.dp))
                         Text("Mon parc d'antennes (état en ligne)", fontWeight = FontWeight.Bold, fontSize = 15.sp)
+                    }
+                }
+            }
+
+            // Action 3: Alignement Radio Live MikroTik (SNR / CCQ / Signal / Noise)
+            item {
+                Button(
+                    onClick = {
+                        isReadingRadio = true
+                        scope.launch {
+                            val repo = MikhmonRepository(context)
+                            val sites = repo.getSites()
+                            val target = sites.firstOrNull { it.id == repo.getSelectedSiteId() } ?: sites.firstOrNull()
+                            if (target == null) {
+                                radioReport = "Aucun routeur MikroTik enregistré dans Mikhmon."
+                            } else {
+                                val client = RouterOsApiClient(target.ip, target.port, timeoutMs = 3000)
+                                if (!client.connectAndLogin(target.user, target.pass)) {
+                                    radioReport = "Impossible de joindre ${target.name} (${target.ip}:${target.port})."
+                                } else {
+                                    val classic = client.queryMaps("/interface/wireless/registration-table/print")
+                                    val wifiV7 = if (classic.isEmpty()) client.queryMaps("/interface/wifi/registration-table/print") else emptyList()
+                                    val rows = classic.ifEmpty { wifiV7 }
+                                    radioReport = if (rows.isEmpty()) {
+                                        "${target.name} : aucun client radio / station connecté actuellement."
+                                    } else {
+                                        "${target.name} (${rows.size} liaison(s) radio) :\n\n" + rows.take(20).joinToString("\n\n") { m ->
+                                            val mac = m["mac-address"] ?: "?"
+                                            val sig = m["signal-strength"] ?: m["signal"] ?: "—"
+                                            val snr = m["signal-to-noise"] ?: "—"
+                                            val txCcq = m["tx-ccq"] ?: m["ccq"] ?: "—"
+                                            val txRate = m["tx-rate"] ?: "—"
+                                            val rxRate = m["rx-rate"] ?: "—"
+                                            "MAC: $mac\nSignal: $sig | SNR: $snr dB | CCQ: $txCcq%\nTX/RX: $txRate / $rxRate"
+                                        }
+                                    }
+                                }
+                                client.close()
+                            }
+                            isReadingRadio = false
+                        }
+                    },
+                    colors = ButtonDefaults.buttonColors(containerColor = AfroGreenPrimary),
+                    shape = RoundedCornerShape(16.dp),
+                    modifier = Modifier.fillMaxWidth().height(56.dp).testTag("btn_radio_align_monitor")
+                ) {
+                    if (isReadingRadio) {
+                        CircularProgressIndicator(color = Color.White, modifier = Modifier.size(22.dp), strokeWidth = 2.dp)
+                        Spacer(modifier = Modifier.width(10.dp))
+                        Text("Lecture Signal / CCQ / SNR…")
+                    } else {
+                        Icon(Icons.Default.Router, contentDescription = null, modifier = Modifier.size(20.dp))
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Text("Alignement Radio Live (Signal / SNR / CCQ)", fontWeight = FontWeight.Bold, fontSize = 14.sp)
                     }
                 }
             }
@@ -403,4 +462,16 @@ fun AntennesScreen(
             }
         )
     }
+
+    radioReport?.let { rep ->
+        AlertDialog(
+            onDismissRequest = { radioReport = null },
+            title = { Text("Diagnostic Radio / Signal Live") },
+            text = { Text(rep, fontSize = 12.sp, lineHeight = 17.sp) },
+            confirmButton = {
+                Button(onClick = { radioReport = null }) { Text("Fermer") }
+            }
+        )
+    }
 }
+
