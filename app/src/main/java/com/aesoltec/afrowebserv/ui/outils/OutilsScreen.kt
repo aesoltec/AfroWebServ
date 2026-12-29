@@ -18,6 +18,7 @@ import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.AccountTree
 import androidx.compose.material.icons.filled.ChevronRight
 import androidx.compose.material.icons.filled.CloudSync
 import androidx.compose.material.icons.filled.Code
@@ -68,6 +69,7 @@ fun OutilsScreen(
     onOpenSecurityAudit: () -> Unit = {},
     onOpenBackupsTerminal: () -> Unit = {},
     onOpenNetworkDiag: () -> Unit = {},
+    onOpenSubnetVlan: () -> Unit = {},
     onOpenScriptRunner: () -> Unit = {},
     onOpenFleetDeploy: () -> Unit = {},
     onOpenAppLockSettings: () -> Unit = {},
@@ -204,6 +206,17 @@ fun OutilsScreen(
                 icon = Icons.Default.Route,
                 testTag = "tool_network_diag",
                 onClick = onOpenNetworkDiag
+            )
+        }
+
+        item {
+            ToolCard(
+                title = "Calculateur VLAN & Sous-réseaux",
+                subtitle = "CIDR · Masque binaire · Découpage VLSM · Plan VLAN & export .rsc",
+                color = AfroGreenPrimary,
+                icon = Icons.Default.AccountTree,
+                testTag = "tool_subnet_vlan",
+                onClick = onOpenSubnetVlan
             )
         }
 

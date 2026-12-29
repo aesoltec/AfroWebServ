@@ -73,6 +73,13 @@ data class HotspotServerInfo(
     val disabled: Boolean = false
 )
 
+data class ConnectedClientNode(
+    val label: String,
+    val ip: String,
+    val mac: String = "",
+    val source: String = "DHCP"
+)
+
 data class RouterTelemetry(
     val reachable: Boolean = false,
     val latencyMs: Long = 0L,
@@ -84,6 +91,7 @@ data class RouterTelemetry(
     val dhcpLeaseCount: Int = 0,
     val pppActiveCount: Int = 0,
     val profiles: List<String> = listOf("default"),
+    val connectedNodes: List<ConnectedClientNode> = emptyList(),
     val errorMessage: String? = null
 )
 
@@ -237,6 +245,35 @@ class RouterOsApiClient(
             val leaseCount = countItems("/ip/dhcp-server/lease/print")
             val pppCount = countItems("/ppp/active/print")
             val profiles = getHotspotProfileNames()
+            val discoveredClients = linkedMapOf<String, ConnectedClientNode>()
+            if (activeCount > 0) {
+                getActiveUsers().forEach { u ->
+                    if (u.address.isNotBlank() && discoveredClients.size < 6) {
+                        discoveredClients[u.address] = ConnectedClientNode(
+                            label = u.user.ifBlank { u.address },
+                            ip = u.address,
+                            mac = u.macAddress,
+                            source = "Hotspot"
+                        )
+                    }
+                }
+            }
+            if (leaseCount > 0 && discoveredClients.size < 6) {
+                getDhcpLeases().forEach { lease ->
+                    if (lease.address.isNotBlank() &&
+                        !discoveredClients.containsKey(lease.address) &&
+                        (lease.status.equals("bound", ignoreCase = true) || lease.status.isBlank()) &&
+                        discoveredClients.size < 6
+                    ) {
+                        discoveredClients[lease.address] = ConnectedClientNode(
+                            label = lease.hostName.ifBlank { lease.address.substringAfterLast(".").let { "Client .$it" } },
+                            ip = lease.address,
+                            mac = lease.macAddress,
+                            source = "DHCP"
+                        )
+                    }
+                }
+            }
 
             RouterTelemetry(
                 reachable = true,
@@ -248,7 +285,8 @@ class RouterOsApiClient(
                 totalVouchersCount = userCount,
                 dhcpLeaseCount = leaseCount,
                 pppActiveCount = pppCount,
-                profiles = profiles.ifEmpty { listOf("default") }
+                profiles = profiles.ifEmpty { listOf("default") },
+                connectedNodes = discoveredClients.values.toList()
             )
         } catch (e: Exception) {
             RouterTelemetry(

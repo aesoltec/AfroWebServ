@@ -25,6 +25,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.AccountTree
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Bolt
 import androidx.compose.material.icons.filled.CheckCircle
@@ -97,6 +98,7 @@ import androidx.lifecycle.LifecycleEventObserver
 import com.aesoltec.afrowebserv.data.mikhmon.MikhmonSite
 import com.aesoltec.afrowebserv.data.mikhmon.VoucherTemplate
 import com.aesoltec.afrowebserv.data.network.DeviceIpInfo
+import com.aesoltec.afrowebserv.data.network.SnmpConfig
 import com.aesoltec.afrowebserv.data.routeros.RouterTelemetry
 import com.aesoltec.afrowebserv.data.server.LocalServerStatus
 import com.aesoltec.afrowebserv.ui.theme.AfroError
@@ -150,17 +152,36 @@ fun HomeScreen(
     onPrintExistingTickets: (String, VoucherTemplate) -> Unit,
     onClearBanner: () -> Unit,
     onRefreshLocalIp: () -> Unit = {},
+    onRunHeatmapProbe: () -> Unit = {},
+    onToggleHeatmapLive: () -> Unit = {},
+    onHeatmapVisibilityChanged: (Boolean) -> Unit = {},
+    onAddCustomHeatmapNode: (String, String) -> Unit = { _, _ -> },
+    onRemoveCustomHeatmapNode: (String) -> Unit = {},
+    onPollSnmpNow: () -> Unit = {},
+    onToggleSnmpLive: () -> Unit = {},
+    onSaveSnmpConfig: (SnmpConfig) -> Unit = {},
+    onOpenSubnetVlan: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val lifecycleOwner = LocalLifecycleOwner.current
     DisposableEffect(lifecycleOwner) {
         val observer = LifecycleEventObserver { _, event ->
-            if (event == Lifecycle.Event.ON_RESUME) {
-                onRefreshLocalIp()
+            when (event) {
+                Lifecycle.Event.ON_RESUME -> {
+                    onRefreshLocalIp()
+                    onHeatmapVisibilityChanged(true)
+                }
+                Lifecycle.Event.ON_PAUSE -> {
+                    onHeatmapVisibilityChanged(false)
+                }
+                else -> {}
             }
         }
         lifecycleOwner.lifecycle.addObserver(observer)
-        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+        onDispose {
+            onHeatmapVisibilityChanged(false)
+            lifecycleOwner.lifecycle.removeObserver(observer)
+        }
     }
 
     var showBackupDialog by remember { mutableStateOf(false) }
@@ -256,6 +277,41 @@ fun HomeScreen(
             }
         }
 
+        // 3b. Visual Ping Latency & Packet Loss Heatmap
+        item {
+            Box(modifier = Modifier.padding(horizontal = 16.dp)) {
+                PingHeatmapCard(
+                    nodes = uiState.heatmapNodes,
+                    isProbing = uiState.isHeatmapProbing,
+                    isLive = uiState.isHeatmapLive,
+                    lastUpdated = uiState.heatmapLastUpdated,
+                    onRunProbeNow = onRunHeatmapProbe,
+                    onToggleLive = onToggleHeatmapLive,
+                    onAddCustomNode = onAddCustomHeatmapNode,
+                    onRemoveCustomNode = onRemoveCustomHeatmapNode,
+                    onOpenNodeWeb = onOpenWebFig
+                )
+            }
+        }
+
+        // 3c. Real-Time SNMPv2c Router Health & Interface Error Rates
+        item {
+            Box(modifier = Modifier.padding(horizontal = 16.dp)) {
+                SnmpMonitorCard(
+                    config = uiState.snmpConfig,
+                    snapshot = uiState.snmpSnapshot,
+                    cpuHistory = uiState.snmpCpuHistory,
+                    memHistory = uiState.snmpMemHistory,
+                    isPolling = uiState.isSnmpPolling,
+                    isLive = uiState.isSnmpLive,
+                    defaultHost = selectedSite?.ip.orEmpty(),
+                    onPollNow = onPollSnmpNow,
+                    onToggleLive = onToggleSnmpLive,
+                    onSaveConfig = onSaveSnmpConfig
+                )
+            }
+        }
+
         // 4. Primary Quick Actions: Voucher Printing & Network Scanner
         item {
             Column(modifier = Modifier.padding(horizontal = 16.dp)) {
@@ -337,6 +393,14 @@ fun HomeScreen(
                         onClick = { onOpenWebFig(selectedSite?.ip ?: "192.168.88.1") }
                     )
                 }
+                Spacer(modifier = Modifier.height(10.dp))
+                CompactToolChip(
+                    title = "Calculateur VLAN & CIDR (VLSM / .rsc)",
+                    icon = Icons.Default.AccountTree,
+                    color = AfroGreenPrimary,
+                    modifier = Modifier.fillMaxWidth().testTag("btn_quick_subnet_vlan"),
+                    onClick = onOpenSubnetVlan
+                )
             }
         }
 

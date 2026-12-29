@@ -80,6 +80,7 @@ import com.aesoltec.afrowebserv.ui.more.PlusHubScreen
 import com.aesoltec.afrowebserv.ui.more.ServicesScreen
 import com.aesoltec.afrowebserv.data.security.AppLockManager
 import com.aesoltec.afrowebserv.ui.network.NetworkDiagnosticsScreen
+import com.aesoltec.afrowebserv.ui.network.SubnetVlanScreen
 import com.aesoltec.afrowebserv.ui.noc.BackupsTerminalScreen
 import com.aesoltec.afrowebserv.ui.noc.FleetDeployScreen
 import com.aesoltec.afrowebserv.ui.noc.ScriptRunnerScreen
@@ -108,6 +109,7 @@ import kotlinx.serialization.Serializable
 @Serializable data class SecurityAuditRoute(val siteId: String)
 @Serializable data class BackupsTerminalRoute(val siteId: String)
 @Serializable data class NetworkDiagRoute(val siteId: String)
+@Serializable object SubnetVlanRoute
 @Serializable data class ScriptRunnerRoute(val siteId: String)
 @Serializable object FleetDeployRoute
 @Serializable data class MoreDetailRoute(val page: String)
@@ -502,6 +504,15 @@ class MainActivity : ComponentActivity() {
                                     onSelectSite = { dashboardViewModel.selectSite(it) },
                                     onRefreshTelemetry = { dashboardViewModel.refreshTelemetry() },
                                     onRefreshLocalIp = { dashboardViewModel.refreshLocalNetworks() },
+                                    onRunHeatmapProbe = { dashboardViewModel.runHeatmapProbe() },
+                                    onToggleHeatmapLive = { dashboardViewModel.toggleHeatmapLive() },
+                                    onHeatmapVisibilityChanged = { dashboardViewModel.setHeatmapVisible(it) },
+                                    onAddCustomHeatmapNode = { label, host -> dashboardViewModel.addCustomHeatmapNode(label, host) },
+                                    onRemoveCustomHeatmapNode = { id -> dashboardViewModel.removeCustomHeatmapNode(id) },
+                                    onPollSnmpNow = { dashboardViewModel.pollSnmpNow() },
+                                    onToggleSnmpLive = { dashboardViewModel.toggleSnmpLive() },
+                                    onSaveSnmpConfig = { config -> dashboardViewModel.saveSnmpConfig(config) },
+                                    onOpenSubnetVlan = { navController.navigate(SubnetVlanRoute) },
                                     onDiscoverMndp = { dashboardViewModel.discoverMikroTikMndp() },
                                     onDismissMndpDialog = { dashboardViewModel.dismissMndpDialog() },
                                     onOpenAfroBox = { site ->
@@ -605,6 +616,7 @@ class MainActivity : ComponentActivity() {
                                             ?: MikhmonSite("default", "MikroTik", "192.168.88.1")
                                         navController.navigate(NetworkDiagRoute(site.id))
                                     },
+                                    onOpenSubnetVlan = { navController.navigate(SubnetVlanRoute) },
                                     onOpenScriptRunner = {
                                         val site = dashboardState.selectedSite
                                             ?: dashboardState.sites.firstOrNull()
@@ -768,6 +780,16 @@ class MainActivity : ComponentActivity() {
                                     onExportCsv = { csv, filename ->
                                         pendingExportData = csv
                                         createCsvDocLauncher.launch(filename)
+                                    }
+                                )
+                            }
+
+                            composable<SubnetVlanRoute> {
+                                SubnetVlanScreen(
+                                    onNavigateBack = { navController.popBackStack() },
+                                    onExportScript = { content, filename ->
+                                        pendingExportData = content
+                                        createExportDocLauncher.launch(filename)
                                     }
                                 )
                             }
