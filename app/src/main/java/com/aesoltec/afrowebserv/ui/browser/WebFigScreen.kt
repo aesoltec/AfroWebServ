@@ -444,7 +444,9 @@ fun WebFigScreen(
 
                             override fun onReceivedSslError(view: WebView?, handler: SslErrorHandler?, error: SslError?) {
                                 val host = error?.url?.let { Uri.parse(it).host } ?: ""
-                                if (handler != null) {
+                                if (isPrivateOrLocalHost(host)) {
+                                    handler?.proceed()
+                                } else if (handler != null) {
                                     sslDialogState = Pair(handler, host)
                                 }
                             }
@@ -452,7 +454,7 @@ fun WebFigScreen(
                             override fun onReceivedError(view: WebView?, request: WebResourceRequest?, error: WebResourceError?) {
                                 if (request?.isForMainFrame == true) {
                                     val reqUrl = request.url?.toString() ?: ""
-                                    val host = request.url?.host
+                                    val host = request.url?.host ?: ""
                                     if ((host == "127.0.0.1" || host == "localhost") && localhostRetries++ < 6) {
                                         if (!LocalMikhmonServer.status.value.isRunning) {
                                             LocalMikhmonServer.start(ctx.applicationContext)
@@ -462,15 +464,56 @@ fun WebFigScreen(
                                         }, 700)
                                         return
                                     }
-                                    view?.loadDataWithBaseURL(
-                                        null,
-                                        "<html><body style='font-family:sans-serif;padding:24px;background:#f3f7f5;color:#143025'>" +
-                                            "<h2>Page inaccessible</h2><p>Impossible de joindre l'équipement sur <code>$reqUrl</code>.</p>" +
-                                            "<p>Vérifiez votre connexion Wi-Fi au routeur MikroTik ou le statut du serveur local.</p></body></html>",
-                                        "text/html",
-                                        "UTF-8",
-                                        null
-                                    )
+
+                                    // Automatic fallback: If http:// failed on private host (port 80 closed), auto-try https://
+                                    if (reqUrl.startsWith("http://") && !reqUrl.startsWith("http://127.0.0.1") && isPrivateOrLocalHost(host)) {
+                                        val httpsFallback = "https://" + reqUrl.removePrefix("http://")
+                                        mainHandler.post {
+                                            urlText = httpsFallback
+                                            view?.loadUrl(httpsFallback)
+                                        }
+                                        return
+                                    }
+
+                                    val baseHost = host.ifEmpty { "routeur" }
+                                    val errorHtml = """
+                                        <!doctype html>
+                                        <html lang="fr">
+                                        <head>
+                                          <meta charset="utf-8">
+                                          <meta name="viewport" content="width=device-width, initial-scale=1">
+                                          <style>
+                                            body { font-family: -apple-system, system-ui, sans-serif; padding: 20px; background: #f4f8f6; color: #143025; }
+                                            .card { background: #fff; border-radius: 18px; padding: 22px; box-shadow: 0 4px 15px rgba(0,0,0,0.06); border: 1px solid #dbe6e0; max-width: 500px; margin: auto; }
+                                            h2 { color: #0B6E4F; margin-top: 0; font-size: 20px; }
+                                            p { line-height: 1.5; font-size: 14px; }
+                                            .btn { display: inline-block; padding: 10px 14px; margin: 6px 4px 6px 0; background: #0B6E4F; color: #fff; text-decoration: none; border-radius: 10px; font-weight: bold; font-size: 13px; }
+                                            .btn-alt { background: #3c8dbc; }
+                                            .btn-gold { background: #F2A900; color: #16352a; }
+                                            code { background: #e8f0ec; padding: 3px 6px; border-radius: 6px; font-family: monospace; font-size: 13px; }
+                                            .hint { font-size: 12px; color: #5b6f66; margin-top: 14px; border-top: 1px solid #e2ede7; padding-top: 10px; }
+                                          </style>
+                                        </head>
+                                        <body>
+                                          <div class="card">
+                                            <h2>Équipement non joignable</h2>
+                                            <p>Impossible d'établir la connexion web avec <code>$reqUrl</code>.</p>
+                                            <p>Essayez les ports et protocoles habituels des équipements MikroTik & antennes :</p>
+                                            <div>
+                                              <a class="btn" href="http://$baseHost/">HTTP (Port 80)</a>
+                                              <a class="btn" href="https://$baseHost/">HTTPS (Port 443 / SSL)</a>
+                                              <a class="btn btn-alt" href="http://$baseHost:8080/">Port 8080</a>
+                                              <a class="btn btn-alt" href="https://$baseHost:8443/">Port 8443 (SSL)</a>
+                                              <a class="btn btn-gold" href="http://$baseHost/webfig/">WebFig direct</a>
+                                            </div>
+                                            <div class="hint">
+                                              Vérifiez que votre téléphone est bien connecté au Wi-Fi du routeur et que l'IP <b>$baseHost</b> est dans votre sous-réseau.
+                                            </div>
+                                          </div>
+                                        </body>
+                                        </html>
+                                    """.trimIndent()
+                                    view?.loadDataWithBaseURL(null, errorHtml, "text/html", "UTF-8", null)
                                 }
                             }
                         }
@@ -502,6 +545,11 @@ fun WebFigScreen(
 
                         loadUrl(readyUrl)
                         webViewInstance = this
+                    }
+                },
+                update = { webView ->
+                    if (readyUrl != null && readyUrl != webView.url && urlText == readyUrl) {
+                        webView.loadUrl(readyUrl)
                     }
                 },
                 modifier = Modifier.weight(1f).fillMaxWidth()
@@ -549,6 +597,18 @@ fun WebFigScreen(
     }
 }
 
+private fun isPrivateOrLocalHost(host: String): Boolean {
+    if (host.isBlank()) return false
+    val h = host.lowercase(java.util.Locale.ROOT).trim()
+    if (h == "127.0.0.1" || h == "localhost" || h.endsWith(".local")) return true
+    if (h.startsWith("192.168.") || h.startsWith("10.") || h.startsWith("169.254.")) return true
+    if (h.startsWith("172.")) {
+        val second = h.substringAfter("172.").substringBefore(".").toIntOrNull()
+        if (second != null && second in 16..31) return true
+    }
+    return false
+}
+
 private suspend fun resolveBestWebUrl(context: Context, raw: String): String = withContext(Dispatchers.IO) {
     val trimmed = raw.trim().ifEmpty { "192.168.88.1" }
     val withoutScheme = trimmed.removePrefix("http://").removePrefix("https://")
@@ -567,9 +627,6 @@ private suspend fun resolveBestWebUrl(context: Context, raw: String): String = w
             }
         }
         val activeBase = LocalMikhmonServer.status.value.baseUrl
-        if (explicitPort == null || explicitPort == 80) {
-            return@withContext "$activeBase$pathSuffix"
-        }
         return@withContext "$activeBase$pathSuffix"
     }
 
@@ -577,16 +634,21 @@ private suspend fun resolveBestWebUrl(context: Context, raw: String): String = w
         return@withContext trimmed
     }
 
-    val candidates = listOf(
-        80 to "http://$trimmed",
-        443 to "https://$trimmed",
-        8080 to "http://$hostOnly:8080$pathSuffix",
-        8443 to "https://$hostOnly:8443$pathSuffix"
-    )
+    val candidates = if (explicitPort != null) {
+        listOf(explicitPort to "http://$hostOnly:$explicitPort$pathSuffix")
+    } else {
+        listOf(
+            80 to "http://$hostOnly$pathSuffix",
+            443 to "https://$hostOnly$pathSuffix",
+            8080 to "http://$hostOnly:8080$pathSuffix",
+            8443 to "https://$hostOnly:8443$pathSuffix"
+        )
+    }
+
     for ((port, url) in candidates) {
         try {
             Socket().use { s ->
-                s.connect(InetSocketAddress(hostOnly, port), 450)
+                s.connect(InetSocketAddress(hostOnly, port), 600)
                 return@withContext url
             }
         } catch (_: Exception) { }

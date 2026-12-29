@@ -1,26 +1,71 @@
 package com.aesoltec.afrowebserv.data.routeros
 
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import java.io.ByteArrayOutputStream
 import java.util.zip.ZipEntry
 import java.util.zip.ZipOutputStream
 
+enum class WifiDualBandMode(val label: String, val description: String) {
+    UNIFIED("SSID unifié (Roaming)", "Même nom réseau sur 2.4 GHz et 5 GHz"),
+    SEPARATE("SSID séparés (-2.4G / -5G)", "Deux noms distincts pour choisir la bande"),
+    STAFF_GUEST("Staff 5G sécurisé + Hotspot 2.4G", "2.4 GHz public Hotspot, 5 GHz privé WPA2")
+}
+
+enum class L2tpMode(val label: String) {
+    CLIENT("Client L2TP/IPsec (distant)"),
+    SERVER("Serveur L2TP/IPsec (local)")
+}
+
 data class WizardConfig(
+    // Connexion & Routeur cible
     val ip: String = "192.168.88.1",
+    val apiPort: Int = 8728,
     val user: String = "admin",
     val pass: String = "",
     val mac: String = "",
     val macPort: String = "ether2",
     val macIp: String = "192.168.88.1/24",
     val routerName: String = "AFRO-ZONE",
+    val isRosV7: Boolean = true,
+
+    // Interfaces & Bridge
     val wanPort: String = "ether1",
     val lanPorts: List<String> = listOf("ether2", "ether3", "ether4", "ether5"),
     val bridgeName: String = "bridge1",
     val routerIpWithMask: String = "10.10.10.1/24",
-    val gmtOffset: String = "+00:00",
-    val enableWifi: Boolean = true,
-    val wifiSsid: String = "WIFI-ZONE",
-    val wifiKey: String = "",
     val newAdminPass: String = "",
+
+    // Horloge & NTP (v6 & v7)
+    val gmtOffset: String = "+00:00",
+    val timeZoneName: String = "Africa/Abidjan",
+    val autoTimezone: Boolean = false,
+    val enableNtpClient: Boolean = true,
+    val ntpServers: String = "pool.ntp.org,time.google.com,time.cloudflare.com",
+    val enableNtpServer: Boolean = false,
+
+    // Serveur DHCP
+    val dhcpPoolStart: String = "10.10.10.10",
+    val dhcpPoolEnd: String = "10.10.10.250",
+    val dhcpLeaseTime: String = "1h",
+    val dhcpDnsServers: String = "10.10.10.1,8.8.8.8,1.1.1.1",
+    val dhcpDomain: String = "wifi.zone",
+    val dhcpAuthoritative: Boolean = true,
+
+    // Wi-Fi Double Bande (2.4 GHz & 5 GHz)
+    val enableWifi: Boolean = true,
+    val enableDualBand: Boolean = false,
+    val wifiMode: WifiDualBandMode = WifiDualBandMode.UNIFIED,
+    val wifiDriver: String = "auto", // "auto" | "wireless" | "wifi" | "wifiwave2"
+    val wifiSsid: String = "WIFI-ZONE",
+    val wifiSsid24: String = "WIFI-ZONE",
+    val wifiSsid5: String = "WIFI-ZONE-5G",
+    val wifiKey: String = "",
+    val wifiStaffKey: String = "",
+    val wifiSecurity: String = "wpa2-psk", // "none" | "wpa2-psk" | "wpa3-psk"
+    val wifiCountry: String = "ivory coast",
+
+    // Hotspot & 1er Utilisateur par défaut
     val enableHotspot: Boolean = true,
     val hotspotDns: String = "wifi.zone",
     val addressesPerMac: String = "2",
@@ -31,11 +76,50 @@ data class WizardConfig(
     val macAuth: Boolean = false,
     val httpsAuth: Boolean = false,
     val blockSharingTtl: Boolean = false,
-    val initialUser: String = "",
-    val initialPass: String = "",
+    val initialUser: String = "admin",
+    val initialPass: String = "1234",
+    val initialUserProfile: String = "default",
+    val initialUserUptime: String = "0",
     val rateLimit: String = "2M/5M",
     val sharedUsers: String = "1",
+
+    // Sécurité, FastTrack bypass, Walled Garden & API Mikhmon
     val secureFirewall: Boolean = true,
+    val fasttrackBypass: Boolean = true,
+    val walledGardenDomains: String = "",
+    val createMikhmonApiUser: Boolean = true,
+    val mikhmonApiUser: String = "mikhmon",
+    val mikhmonApiPass: String = "Mikhmon@2026",
+
+    // VPN : WireGuard (ROS v7)
+    val enableWireguard: Boolean = false,
+    val wireguardName: String = "wg-afro",
+    val wireguardPort: String = "13231",
+    val wireguardAddress: String = "10.200.200.2/24",
+    val wireguardPeerPublicKey: String = "",
+    val wireguardPeerEndpoint: String = "",
+    val wireguardPeerAllowedIps: String = "10.200.200.0/24",
+
+    // VPN : L2TP / IPsec
+    val enableL2tp: Boolean = false,
+    val l2tpMode: L2tpMode = L2tpMode.CLIENT,
+    val l2tpConnectTo: String = "",
+    val l2tpUser: String = "",
+    val l2tpPassword: String = "",
+    val l2tpIpsecSecret: String = "",
+
+    // VPN : ZeroTier (ROS v7 ARM/ARM64/x86)
+    val enableZeroTier: Boolean = false,
+    val zeroTierId: String = "",
+
+    // PPPoE & RADIUS
+    val enablePppoe: Boolean = false,
+    val pppoeService: String = "pppoe",
+    val enableRadius: Boolean = false,
+    val radiusIp: String = "",
+    val radiusSecret: String = "",
+
+    // Portail Captif
     val hotspotName: String = "AES WIFI ZONE",
     val slogan: String = "Internet rapide, simple et abordable",
     val ownerName: String = "",
@@ -44,77 +128,248 @@ data class WizardConfig(
     val loginTicket: Boolean = true,
     val loginUserPass: Boolean = true,
     val loginQr: Boolean = true,
-    val enablePppoe: Boolean = false,
-    val pppoeService: String = "pppoe",
-    val enableRadius: Boolean = false,
-    val radiusIp: String = "",
-    val radiusSecret: String = "",
-    val zeroTierId: String = "",
+
     val wipeExisting: Boolean = false
+)
+
+data class WizardApplyLog(
+    val stepTitle: String,
+    val success: Boolean,
+    val detail: String
 )
 
 object RouterOsWizardEngine {
 
+    val COMMON_TIMEZONES = listOf(
+        "Africa/Abidjan",
+        "Africa/Dakar",
+        "Africa/Bamako",
+        "Africa/Conakry",
+        "Africa/Lome",
+        "Africa/Cotonou",
+        "Africa/Ouagadougou",
+        "Africa/Niamey",
+        "Africa/Douala",
+        "Africa/Libreville",
+        "Africa/Kinshasa",
+        "Africa/Brazzaville",
+        "Africa/Lagos",
+        "Africa/Accra",
+        "Africa/Casablanca",
+        "Africa/Tunis",
+        "Africa/Algiers",
+        "Europe/Paris",
+        "UTC"
+    )
+
+    val DEFAULT_COUNTRIES = listOf(
+        "ivory coast", "senegal", "mali", "cameroon", "burkina faso",
+        "benin", "togo", "niger", "gabon", "france", "etsi", "no_country_set"
+    )
+
+    fun ipWithoutMask(ipWithMask: String): String {
+        val raw = ipWithMask.trim().substringBefore("/")
+        return if (raw.count { it == '.' } == 3) raw else "10.10.10.1"
+    }
+
+    fun maskLength(ipWithMask: String): Int {
+        val part = ipWithMask.trim().substringAfter("/", "24").toIntOrNull() ?: 24
+        return part.coerceIn(8, 30)
+    }
+
+    fun networkCidr(ipWithMask: String): String {
+        val ip = ipWithoutMask(ipWithMask)
+        val mask = maskLength(ipWithMask)
+        val octets = ip.split(".").map { it.toIntOrNull()?.coerceIn(0, 255) ?: 0 }
+        if (octets.size != 4) return "10.10.10.0/24"
+        val ipInt = (octets[0] shl 24) or (octets[1] shl 16) or (octets[2] shl 8) or octets[3]
+        val maskInt = if (mask == 0) 0 else (-1 shl (32 - mask))
+        val netInt = ipInt and maskInt
+        return "${(netInt ushr 24) and 0xFF}.${(netInt ushr 16) and 0xFF}.${(netInt ushr 8) and 0xFF}.${netInt and 0xFF}/$mask"
+    }
+
+    fun suggestPoolForCidr(ipWithMask: String): Pair<String, String> {
+        val ip = ipWithoutMask(ipWithMask)
+        val mask = maskLength(ipWithMask)
+        val prefix = ip.substringBeforeLast(".")
+        val lastOctet = ip.substringAfterLast(".").toIntOrNull() ?: 1
+        return if (mask >= 24) {
+            val start = if (lastOctet <= 10) "$prefix.10" else "$prefix.2"
+            val end = if (lastOctet >= 250) "$prefix.240" else "$prefix.250"
+            start to end
+        } else {
+            // Pour /23, /22, etc.
+            val octets = ip.split(".").map { it.toIntOrNull()?.coerceIn(0, 255) ?: 0 }
+            val third = octets.getOrElse(2) { 10 }
+            val span = (1 shl (24 - mask).coerceIn(1, 3)) - 1
+            "${octets[0]}.${octets[1]}.$third.10" to "${octets[0]}.${octets[1]}.${(third + span).coerceAtMost(254)}.250"
+        }
+    }
+
+    private fun rosEsc(value: String): String {
+        return value.replace("\\", "\\\\").replace("\"", "\\\"").replace("$", "\\$")
+    }
+
+    private fun htmlEsc(value: String): String {
+        return value
+            .replace("&", "&amp;")
+            .replace("<", "&lt;")
+            .replace(">", "&gt;")
+            .replace("\"", "&quot;")
+    }
+
     fun generateScript(c: WizardConfig): String {
         val sb = StringBuilder()
-        sb.append("# ====================================================\n")
-        sb.append("# MikroTik RouterOS Configuration Script\n")
-        sb.append("# Generated by AfroWebServ (AESOLTEC AFRIQUE)\n")
-        sb.append("# Target Router: ${c.routerName} | IP: ${c.routerIpWithMask}\n")
-        sb.append("# ====================================================\n\n")
+        val ipOnly = ipWithoutMask(c.routerIpWithMask)
+        val netCidr = networkCidr(c.routerIpWithMask)
+        val (defPoolStart, defPoolEnd) = suggestPoolForCidr(c.routerIpWithMask)
+        val poolStart = c.dhcpPoolStart.trim().ifBlank { defPoolStart }
+        val poolEnd = c.dhcpPoolEnd.trim().ifBlank { defPoolEnd }
+        val leaseTime = c.dhcpLeaseTime.trim().ifBlank { "1h" }
+        val dnsList = c.dhcpDnsServers.trim().ifBlank { "$ipOnly,8.8.8.8,1.1.1.1" }
+        val hotspotDns = c.hotspotDns.trim().ifBlank { "wifi.zone" }
+        val ssid24 = c.wifiSsid24.trim().ifBlank { c.wifiSsid.trim().ifBlank { "WIFI-ZONE" } }
+        val ssid5 = when {
+            !c.enableDualBand -> ssid24
+            c.wifiMode == WifiDualBandMode.UNIFIED -> ssid24
+            c.wifiSsid5.isNotBlank() -> c.wifiSsid5.trim()
+            else -> "$ssid24-5G"
+        }
+        val ntpList = c.ntpServers
+            .split(",", ";", " ")
+            .map { it.trim() }
+            .filter { it.isNotEmpty() }
+            .ifEmpty { listOf("pool.ntp.org", "time.google.com") }
+
+        sb.append("# ============================================================\n")
+        sb.append("# Script de configuration MikroTik RouterOS (v6 / v7)\n")
+        sb.append("# Généré par AfroWebServ — Expert Réseau AESOLTEC AFRIQUE\n")
+        sb.append("# Routeur cible : ${c.routerName} | LAN : ${c.routerIpWithMask}\n")
+        sb.append("# Architecture  : ${if (c.isRosV7) "RouterOS v7" else "RouterOS v6 / Compatible"}\n")
+        sb.append("# ============================================================\n\n")
 
         if (c.wipeExisting) {
-            sb.append("# --- NETTOYAGE PREALABLE ---\n")
-            sb.append("/ip hotspot remove [find]\n")
-            sb.append("/ip hotspot profile remove [find name!=default]\n")
-            sb.append("/ip hotspot user profile remove [find name!=default]\n")
-            sb.append("/ip dhcp-server remove [find]\n")
-            sb.append("/ip pool remove [find]\n\n")
+            sb.append("# --- 0. NETTOYAGE PRÉALABLE (PRUDENCE) ---\n")
+            sb.append(":do { /ip hotspot remove [find] } on-error={}\n")
+            sb.append(":do { /ip hotspot profile remove [find name!=default] } on-error={}\n")
+            sb.append(":do { /ip hotspot user profile remove [find name!=default] } on-error={}\n")
+            sb.append(":do { /ip dhcp-server remove [find] } on-error={}\n")
+            sb.append(":do { /ip dhcp-server network remove [find] } on-error={}\n")
+            sb.append(":do { /ip pool remove [find name=hs-pool] } on-error={}\n\n")
         }
 
-        sb.append("# 1. IDENTITE & SERVICES\n")
-        sb.append("/system identity set name=\"${c.routerName}\"\n")
-        sb.append("/ip service set api disabled=no port=8728\n")
+        // 1. IDENTITE & SERVICES
+        sb.append("# --- 1. IDENTITÉ & SERVICES D'ADMINISTRATION ---\n")
+        sb.append("/system identity set name=\"${rosEsc(c.routerName)}\"\n")
+        sb.append("/ip service set api disabled=no port=${c.apiPort}\n")
         sb.append("/ip service set winbox disabled=no port=8291\n")
         sb.append("/ip service set www disabled=no port=80\n")
         if (c.newAdminPass.isNotEmpty()) {
-            sb.append("/user set [find name=\"${c.user}\"] password=\"${c.newAdminPass}\"\n")
+            sb.append("/user set [find name=\"${rosEsc(c.user)}\"] password=\"${rosEsc(c.newAdminPass)}\"\n")
+        }
+        if (c.createMikhmonApiUser && c.mikhmonApiUser.isNotBlank() && c.mikhmonApiPass.isNotBlank()) {
+            sb.append(":do { /user add name=\"${rosEsc(c.mikhmonApiUser)}\" password=\"${rosEsc(c.mikhmonApiPass)}\" group=full comment=\"Compte API Mikhmon/AfroWebServ\" } on-error={ /user set [find name=\"${rosEsc(c.mikhmonApiUser)}\"] password=\"${rosEsc(c.mikhmonApiPass)}\" }\n")
         }
         sb.append("\n")
 
-        sb.append("# 2. PONT LOCAL & INTERFACES\n")
-        sb.append("/interface bridge add name=${c.bridgeName} comment=\"Pont local\"\n")
-        for (port in c.lanPorts) {
-            sb.append("/interface bridge port add bridge=${c.bridgeName} interface=$port\n")
+        // 2. HORLOGE, FUSEAU HORAIRE & NTP (COMPATIBLE v6 & v7)
+        sb.append("# --- 2. HORLOGE SYSTÈME & NTP (CLIENT / SERVEUR) ---\n")
+        if (c.autoTimezone) {
+            sb.append("/system clock set time-zone-autodetect=yes\n")
+        } else {
+            sb.append("/system clock set time-zone-autodetect=no time-zone-name=\"${rosEsc(c.timeZoneName)}\"\n")
+        }
+        if (c.enableNtpClient) {
+            val serversCsv = ntpList.joinToString(",")
+            sb.append("# Compatibilité automatique RouterOS v7 (servers) et v6 (primary-ntp)\n")
+            sb.append(":do { /system ntp client set enabled=yes servers=$serversCsv } on-error={ :do { /system ntp client set enabled=yes server-dns-names=$serversCsv } on-error={} }\n")
+        }
+        if (c.enableNtpServer) {
+            sb.append(":do { /system ntp server set enabled=yes broadcast=yes multicast=yes } on-error={}\n")
         }
         sb.append("\n")
 
-        sb.append("# 3. ADRESSAGE IP & DHCP\n")
-        val ipOnly = c.routerIpWithMask.substringBefore("/")
-        val prefix = ipOnly.substringBeforeLast(".")
-        val poolStart = "$prefix.10"
-        val poolEnd = "$prefix.250"
-
-        sb.append("/ip address add address=${c.routerIpWithMask} interface=${c.bridgeName} comment=\"IP LAN\"\n")
-        sb.append("/ip pool add name=hs-pool ranges=$poolStart-$poolEnd\n")
-        sb.append("/ip dhcp-server add name=dhcp-hs interface=${c.bridgeName} address-pool=hs-pool lease-time=1h disabled=no\n")
-        sb.append("/ip dhcp-server network add address=$prefix.0/24 gateway=$ipOnly dns-server=$ipOnly,8.8.8.8 comment=\"Reseau Hotspot\"\n")
-        sb.append("/ip dhcp-client add interface=${c.wanPort} disabled=no comment=\"Acces Internet WAN\"\n")
-        sb.append("/ip dns set allow-remote-requests=yes servers=8.8.8.8,1.1.1.1\n\n")
-
-        if (c.enableWifi) {
-            sb.append("# 4. WI-FI INTEGRE\n")
-            if (c.wifiKey.isEmpty()) {
-                sb.append("/interface wireless security-profiles set [find default=yes] mode=none\n")
-            } else {
-                sb.append("/interface wireless security-profiles set [find default=yes] mode=dynamic-keys authentication-types=wpa2-psk wpa2-pre-shared-key=\"${c.wifiKey}\"\n")
+        // 3. PONT LOCAL & INTERFACES
+        sb.append("# --- 3. PONT LOCAL (BRIDGE) & PORTS LAN ---\n")
+        sb.append(":do { /interface bridge add name=${c.bridgeName} protocol-mode=rstp comment=\"Pont local Hotspot\" } on-error={}\n")
+        for (port in c.lanPorts.distinct()) {
+            if (port != c.wanPort && port != c.bridgeName) {
+                sb.append(":do { /interface bridge port add bridge=${c.bridgeName} interface=$port } on-error={}\n")
             }
-            sb.append("/interface wireless set [find] mode=ap-bridge ssid=\"${c.wifiSsid}\" disabled=no\n")
-            sb.append("/interface bridge port add bridge=${c.bridgeName} interface=[find where default-name~\"wlan|wifi\"]\n\n")
+        }
+        sb.append("\n")
+
+        // 4. ADRESSAGE IP, DHCP SERVER & DNS
+        sb.append("# --- 4. ADRESSAGE IP, SERVEUR DHCP & DNS ---\n")
+        sb.append(":do { /ip dhcp-client add interface=${c.wanPort} disabled=no comment=\"Acces Internet WAN\" } on-error={}\n")
+        sb.append(":do { /ip address add address=${c.routerIpWithMask} interface=${c.bridgeName} comment=\"Passerelle LAN/Hotspot\" } on-error={}\n")
+        sb.append("/ip dns set allow-remote-requests=yes servers=8.8.8.8,1.1.1.1 cache-size=4096KiB\n")
+        if (c.enableHotspot && hotspotDns.isNotBlank()) {
+            sb.append(":do { /ip dns static add name=\"${rosEsc(hotspotDns)}\" address=$ipOnly comment=\"Portail captif Hotspot local\" } on-error={}\n")
+        }
+        sb.append(":do { /ip pool remove [find name=hs-pool] } on-error={}\n")
+        sb.append("/ip pool add name=hs-pool ranges=$poolStart-$poolEnd\n")
+        sb.append(":do { /ip dhcp-server add name=dhcp-hs interface=${c.bridgeName} address-pool=hs-pool lease-time=$leaseTime authoritative=${if (c.dhcpAuthoritative) "yes" else "after-2sec-delay"} disabled=no } on-error={ /ip dhcp-server set [find name=dhcp-hs] interface=${c.bridgeName} address-pool=hs-pool lease-time=$leaseTime disabled=no }\n")
+        val domainPart = if (c.dhcpDomain.isNotBlank()) " domain=\"${rosEsc(c.dhcpDomain)}\"" else ""
+        sb.append(":do { /ip dhcp-server network add address=$netCidr gateway=$ipOnly dns-server=$dnsList$domainPart comment=\"Reseau Hotspot DHCP\" } on-error={}\n\n")
+
+        // 5. WI-FI DOUBLE BANDE (2.4 GHz & 5 GHz)
+        if (c.enableWifi) {
+            sb.append("# --- 5. WI-FI ${if (c.enableDualBand) "DOUBLE BANDE (2.4 GHz & 5 GHz)" else "INTÉGRÉ"} ---\n")
+            sb.append("# Mode : ${c.wifiMode.label}\n")
+            val isOpen = c.wifiSecurity == "none" || c.wifiKey.isBlank()
+            val staffKey = c.wifiStaffKey.ifBlank { c.wifiKey.ifBlank { "Staff@2026!" } }
+            val useClassic = c.wifiDriver == "wireless" || (c.wifiDriver == "auto" && !c.isRosV7)
+
+            if (useClassic) {
+                // Classic /interface wireless
+                if (isOpen) {
+                    sb.append(":do { /interface wireless security-profiles set [find default=yes] mode=none } on-error={}\n")
+                } else {
+                    sb.append(":do { /interface wireless security-profiles set [find default=yes] mode=dynamic-keys authentication-types=wpa2-psk wpa2-pre-shared-key=\"${rosEsc(c.wifiKey)}\" } on-error={}\n")
+                }
+                if (c.enableDualBand && c.wifiMode == WifiDualBandMode.STAFF_GUEST) {
+                    sb.append(":do { /interface wireless security-profiles add name=sec-staff mode=dynamic-keys authentication-types=wpa2-psk wpa2-pre-shared-key=\"${rosEsc(staffKey)}\" } on-error={}\n")
+                }
+                sb.append(":do { /interface wireless set [find where band~\"2ghz\" or default-name=wlan1] mode=ap-bridge ssid=\"${rosEsc(ssid24)}\" country=\"${rosEsc(c.wifiCountry)}\" frequency=auto disabled=no } on-error={}\n")
+                if (c.enableDualBand) {
+                    val sec5 = if (c.wifiMode == WifiDualBandMode.STAFF_GUEST) " security-profile=sec-staff" else ""
+                    sb.append(":do { /interface wireless set [find where band~\"5ghz\" or default-name=wlan2] mode=ap-bridge ssid=\"${rosEsc(ssid5)}\" country=\"${rosEsc(c.wifiCountry)}\" frequency=auto$sec5 disabled=no } on-error={}\n")
+                }
+                sb.append(":foreach w in=[/interface wireless find] do={ :do { /interface bridge port add bridge=${c.bridgeName} interface=\$w } on-error={} }\n")
+            } else {
+                // ROS v7 /interface wifi (ou wifiwave2)
+                val wifiMenu = if (c.wifiDriver == "wifiwave2") "/interface wifiwave2" else "/interface wifi"
+                sb.append("# Pilote moderne RouterOS v7 ($wifiMenu)\n")
+                if (isOpen) {
+                    sb.append(":do { $wifiMenu set [find where default-name~\"wifi1|2g\" or channel.band~\"2g\"] configuration.mode=ap configuration.ssid=\"${rosEsc(ssid24)}\" configuration.country=\"${rosEsc(c.wifiCountry)}\" security.authentication-types=\"\" disabled=no } on-error={}\n")
+                } else {
+                    val authType = if (c.wifiSecurity == "wpa3-psk") "wpa2-psk,wpa3-psk" else "wpa2-psk"
+                    sb.append(":do { $wifiMenu set [find where default-name~\"wifi1|2g\" or channel.band~\"2g\"] configuration.mode=ap configuration.ssid=\"${rosEsc(ssid24)}\" configuration.country=\"${rosEsc(c.wifiCountry)}\" security.authentication-types=$authType security.passphrase=\"${rosEsc(c.wifiKey)}\" disabled=no } on-error={}\n")
+                }
+                if (c.enableDualBand) {
+                    if (c.wifiMode == WifiDualBandMode.STAFF_GUEST) {
+                        sb.append(":do { $wifiMenu set [find where default-name~\"wifi2|5g\" or channel.band~\"5g\"] configuration.mode=ap configuration.ssid=\"${rosEsc(ssid5)}\" configuration.country=\"${rosEsc(c.wifiCountry)}\" security.authentication-types=wpa2-psk security.passphrase=\"${rosEsc(staffKey)}\" disabled=no } on-error={}\n")
+                    } else if (isOpen) {
+                        sb.append(":do { $wifiMenu set [find where default-name~\"wifi2|5g\" or channel.band~\"5g\"] configuration.mode=ap configuration.ssid=\"${rosEsc(ssid5)}\" configuration.country=\"${rosEsc(c.wifiCountry)}\" security.authentication-types=\"\" disabled=no } on-error={}\n")
+                    } else {
+                        val authType = if (c.wifiSecurity == "wpa3-psk") "wpa2-psk,wpa3-psk" else "wpa2-psk"
+                        sb.append(":do { $wifiMenu set [find where default-name~\"wifi2|5g\" or channel.band~\"5g\"] configuration.mode=ap configuration.ssid=\"${rosEsc(ssid5)}\" configuration.country=\"${rosEsc(c.wifiCountry)}\" security.authentication-types=$authType security.passphrase=\"${rosEsc(c.wifiKey)}\" disabled=no } on-error={}\n")
+                    }
+                }
+                // Fallback classic wireless si v7 sans wifi-qcom
+                sb.append(":do { /interface wireless set [find where band~\"2ghz\" or default-name=wlan1] mode=ap-bridge ssid=\"${rosEsc(ssid24)}\" disabled=no } on-error={}\n")
+                if (c.enableDualBand) {
+                    sb.append(":do { /interface wireless set [find where band~\"5ghz\" or default-name=wlan2] mode=ap-bridge ssid=\"${rosEsc(ssid5)}\" disabled=no } on-error={}\n")
+                }
+                sb.append(":do { :foreach w in=[$wifiMenu find] do={ :do { /interface bridge port add bridge=${c.bridgeName} interface=\$w } on-error={} } } on-error={}\n")
+            }
+            sb.append("\n")
         }
 
+        // 6. SERVEUR HOTSPOT & 1ER UTILISATEUR
         if (c.enableHotspot) {
-            sb.append("# 5. SERVEUR HOTSPOT\n")
+            sb.append("# --- 6. SERVEUR HOTSPOT & PREMIER UTILISATEUR ---\n")
             val authMethods = mutableListOf<String>()
             if (c.httpChap) authMethods.add("http-chap")
             if (c.httpPap) authMethods.add("http-pap")
@@ -124,77 +379,450 @@ object RouterOsWizardEngine {
             if (c.httpsAuth) authMethods.add("https")
             val loginBy = if (authMethods.isEmpty()) "http-chap,cookie" else authMethods.joinToString(",")
 
-            sb.append("/ip hotspot profile add name=hsprof dns-name=\"${c.hotspotDns}\" hotspot-address=$ipOnly login-by=\"$loginBy\"\n")
-            sb.append("/ip hotspot add name=hs-server interface=${c.bridgeName} address-pool=hs-pool profile=hsprof addresses-per-mac=${c.addressesPerMac} disabled=no\n")
+            sb.append(":do { /ip hotspot profile add name=hsprof dns-name=\"${rosEsc(hotspotDns)}\" hotspot-address=$ipOnly html-directory=hotspot login-by=\"$loginBy\" } on-error={ /ip hotspot profile set [find name=hsprof] dns-name=\"${rosEsc(hotspotDns)}\" hotspot-address=$ipOnly login-by=\"$loginBy\" }\n")
+            sb.append(":do { /ip hotspot add name=hs-server interface=${c.bridgeName} address-pool=hs-pool profile=hsprof addresses-per-mac=${c.addressesPerMac} disabled=no } on-error={}\n")
 
             sb.append("/ip hotspot user profile set [find default=yes] shared-users=${c.sharedUsers}")
-            if (c.rateLimit.isNotEmpty()) {
-                sb.append(" rate-limit=\"${c.rateLimit}\"")
+            if (c.rateLimit.isNotBlank()) {
+                sb.append(" rate-limit=\"${rosEsc(c.rateLimit)}\"")
             }
             sb.append("\n")
 
-            if (c.initialUser.isNotEmpty()) {
-                sb.append("/ip hotspot user add name=\"${c.initialUser}\" password=\"${c.initialPass}\" profile=default comment=\"Utilisateur initial\"\n")
+            if (c.initialUser.isNotBlank()) {
+                val uptimeClause = if (c.initialUserUptime.isNotBlank() && c.initialUserUptime != "0") {
+                    " limit-uptime=${c.initialUserUptime.trim()}"
+                } else ""
+                sb.append(":do { /ip hotspot user add name=\"${rosEsc(c.initialUser)}\" password=\"${rosEsc(c.initialPass)}\" profile=\"${rosEsc(c.initialUserProfile.ifBlank { "default" })}\"$uptimeClause comment=\"Utilisateur Hotspot initial (Wizard)\" } on-error={ /ip hotspot user set [find name=\"${rosEsc(c.initialUser)}\"] password=\"${rosEsc(c.initialPass)}\" }\n")
+            }
+
+            if (c.walledGardenDomains.isNotBlank()) {
+                val domains = c.walledGardenDomains.split(",", "\n", ";").map { it.trim() }.filter { it.isNotEmpty() }
+                for (d in domains) {
+                    sb.append(":do { /ip hotspot walled-garden add dst-host=\"*${rosEsc(d)}*\" action=allow comment=\"Walled Garden\" } on-error={}\n")
+                }
             }
 
             if (c.blockSharingTtl) {
-                sb.append("# Anti-partage de connexion (TTL=1)\n")
+                sb.append("# Anti-partage de connexion Wi-Fi (TTL=1)\n")
                 sb.append("/ip firewall mangle add chain=postrouting out-interface=${c.bridgeName} action=change-ttl new-ttl=set:1 passthrough=yes comment=\"Anti-partage Hotspot\"\n")
             }
             sb.append("\n")
         }
 
-        sb.append("# 6. PARE-FEU & NAT\n")
+        // 7. VPNs : WIREGUARD, L2TP/IPSEC, ZEROTIER
+        if (c.enableWireguard) {
+            sb.append("# --- 7A. VPN WIREGUARD (RouterOS v7) ---\n")
+            val wgName = c.wireguardName.trim().ifBlank { "wg-afro" }
+            val wgPort = c.wireguardPort.trim().ifBlank { "13231" }
+            sb.append(":do { /interface wireguard add name=$wgName listen-port=$wgPort mtu=1420 comment=\"Tunnel WireGuard AfroWebServ\" } on-error={}\n")
+            if (c.wireguardAddress.isNotBlank()) {
+                sb.append(":do { /ip address add address=${c.wireguardAddress.trim()} interface=$wgName comment=\"IP WireGuard\" } on-error={}\n")
+            }
+            if (c.wireguardPeerPublicKey.isNotBlank()) {
+                val endpointPart = if (c.wireguardPeerEndpoint.isNotBlank()) {
+                    val host = c.wireguardPeerEndpoint.substringBefore(":").trim()
+                    val epPort = c.wireguardPeerEndpoint.substringAfter(":", wgPort).trim()
+                    " endpoint-address=$host endpoint-port=$epPort"
+                } else ""
+                val allowed = c.wireguardPeerAllowedIps.trim().ifBlank { "10.200.200.0/24" }
+                sb.append(":do { /interface wireguard peers add interface=$wgName public-key=\"${rosEsc(c.wireguardPeerPublicKey)}\" allowed-address=$allowed persistent-keepalive=25s$endpointPart comment=\"Peer WireGuard\" } on-error={}\n")
+            }
+            if (c.secureFirewall) {
+                sb.append("/ip firewall filter add chain=input protocol=udp dst-port=$wgPort action=accept comment=\"Autoriser WireGuard VPN\"\n")
+            }
+            sb.append("\n")
+        }
+
+        if (c.enableL2tp) {
+            sb.append("# --- 7B. VPN L2TP / IPsec (${c.l2tpMode.label}) ---\n")
+            val ipsecPart = if (c.l2tpIpsecSecret.isNotBlank()) {
+                " use-ipsec=yes ipsec-secret=\"${rosEsc(c.l2tpIpsecSecret)}\""
+            } else {
+                " use-ipsec=no"
+            }
+            if (c.l2tpMode == L2tpMode.CLIENT) {
+                sb.append(":do { /interface l2tp-client add name=l2tp-afro connect-to=\"${rosEsc(c.l2tpConnectTo)}\" user=\"${rosEsc(c.l2tpUser)}\" password=\"${rosEsc(c.l2tpPassword)}\"$ipsecPart disabled=no comment=\"Client L2TP/IPsec distant\" } on-error={}\n")
+            } else {
+                sb.append(":do { /ip pool add name=l2tp-pool ranges=10.250.250.10-10.250.250.50 } on-error={}\n")
+                sb.append(":do { /ppp profile add name=l2tp-prof local-address=10.250.250.1 remote-address=l2tp-pool dns-server=8.8.8.8 } on-error={}\n")
+                sb.append("/interface l2tp-server server set enabled=yes default-profile=l2tp-prof$ipsecPart authentication=mschap2\n")
+                if (c.l2tpUser.isNotBlank()) {
+                    sb.append(":do { /ppp secret add name=\"${rosEsc(c.l2tpUser)}\" password=\"${rosEsc(c.l2tpPassword)}\" service=l2tp profile=l2tp-prof comment=\"Acces admin L2TP\" } on-error={}\n")
+                }
+                if (c.secureFirewall) {
+                    sb.append("/ip firewall filter add chain=input protocol=udp dst-port=500,4500,1701 action=accept comment=\"Autoriser L2TP/IPsec\"\n")
+                    sb.append("/ip firewall filter add chain=input protocol=ipsec-esp action=accept comment=\"Autoriser IPsec ESP\"\n")
+                }
+            }
+            sb.append("\n")
+        }
+
+        if (c.enableZeroTier && c.zeroTierId.isNotBlank()) {
+            sb.append("# --- 7C. VPN ZEROTIER (RouterOS v7 ARM/ARM64/x86) ---\n")
+            sb.append(":do { /zerotier enable zt1 } on-error={}\n")
+            sb.append(":do { /zerotier interface add network=${c.zeroTierId.trim()} name=zt-afro instance=zt1 disabled=no allow-managed=yes allow-global=no comment=\"Accès distant ZeroTier\" } on-error={}\n\n")
+        }
+
+        // 8. PARE-FEU, NAT & FASTTRACK BYPASS
+        sb.append("# --- 8. PARE-FEU, NAT & FASTTRACK ---\n")
         sb.append("/ip firewall nat add chain=srcnat out-interface=${c.wanPort} action=masquerade comment=\"Masquerade Internet\"\n")
+        if (c.fasttrackBypass && c.enableHotspot) {
+            sb.append("# Bypass FastTrack pour garantir le comptage exact des tickets & queues Hotspot\n")
+            sb.append("/ip firewall mangle add chain=prerouting in-interface=${c.bridgeName} action=mark-connection new-connection-mark=hotspot-bypass passthrough=yes comment=\"Marquer trafic Hotspot (bypass FastTrack)\"\n")
+            sb.append("/ip firewall filter add chain=forward action=fasttrack-connection connection-state=established,related connection-mark=!hotspot-bypass comment=\"FastTrack hors Hotspot\"\n")
+        }
         if (c.secureFirewall) {
             sb.append("/ip firewall filter add chain=input connection-state=established,related action=accept comment=\"Autoriser connexions etablies\"\n")
-            sb.append("/ip firewall filter add chain=input in-interface=${c.bridgeName} action=accept comment=\"Autoriser administration depuis le pont local\"\n")
+            sb.append("/ip firewall filter add chain=input in-interface=${c.bridgeName} action=accept comment=\"Autoriser admin depuis le pont LAN\"\n")
             sb.append("/ip firewall filter add chain=input protocol=icmp action=accept comment=\"Autoriser ping\"\n")
-            sb.append("/ip firewall filter add chain=input in-interface=${c.wanPort} action=drop comment=\"Bloquer acces depuis WAN\"\n")
+            sb.append("/ip firewall filter add chain=input in-interface=${c.wanPort} action=drop comment=\"Bloquer acces non sollicites depuis WAN\"\n")
         }
         sb.append("\n")
 
+        // 9. PPPoE & RADIUS
         if (c.enablePppoe) {
-            sb.append("# 7. SERVEUR PPPoE\n")
-            sb.append("/ip pool add name=pppoe-pool ranges=$prefix.240-$prefix.254\n")
-            sb.append("/ppp profile add name=pppoe-prof local-address=$ipOnly remote-address=pppoe-pool dns-server=$ipOnly\n")
-            sb.append("/interface pppoe-server server add service-name=\"${c.pppoeService}\" interface=${c.bridgeName} default-profile=pppoe-prof disabled=no\n\n")
+            val prefix = ipOnly.substringBeforeLast(".")
+            sb.append("# --- 9. SERVEUR PPPoE ---\n")
+            sb.append(":do { /ip pool add name=pppoe-pool ranges=$prefix.240-$prefix.254 } on-error={}\n")
+            sb.append(":do { /ppp profile add name=pppoe-prof local-address=$ipOnly remote-address=pppoe-pool dns-server=$ipOnly } on-error={}\n")
+            sb.append(":do { /interface pppoe-server server add service-name=\"${rosEsc(c.pppoeService)}\" interface=${c.bridgeName} default-profile=pppoe-prof disabled=no } on-error={}\n\n")
         }
 
-        if (c.enableRadius && c.radiusIp.isNotEmpty()) {
-            sb.append("# 8. RADIUS\n")
-            sb.append("/radius add service=hotspot,login address=${c.radiusIp} secret=\"${c.radiusSecret}\" comment=\"Serveur RADIUS\"\n")
-            sb.append("/ip hotspot profile set [find name=hsprof] use-radius=yes\n\n")
+        if (c.enableRadius && c.radiusIp.isNotBlank()) {
+            sb.append("# --- 10. SERVEUR RADIUS ---\n")
+            sb.append(":do { /radius add service=hotspot,login address=${c.radiusIp.trim()} secret=\"${rosEsc(c.radiusSecret)}\" comment=\"Serveur RADIUS\" } on-error={}\n")
+            sb.append(":do { /ip hotspot profile set [find name=hsprof] use-radius=yes } on-error={}\n\n")
         }
 
-        if (c.zeroTierId.isNotEmpty()) {
-            sb.append("# 9. ZEROTIER VPN\n")
-            sb.append("/zerotier interface add network=${c.zeroTierId} name=zt1 disabled=no\n\n")
-        }
-
-        sb.append("# --- FIN DE CONFIGURATION ---\n")
+        sb.append("# --- FIN DE CONFIGURATION AFROWEBSERV ---\n")
         return sb.toString()
+    }
+
+    /**
+     * Applique la configuration directement via l'API binaire RouterOS (port 8728 ou personnalisé)
+     * avec un journal étape par étape compatible RouterOS v6 et v7.
+     */
+    suspend fun applyViaApi(
+        config: WizardConfig,
+        caps: RouterCapabilities?,
+        onStep: (WizardApplyLog) -> Unit
+    ): Boolean = withContext(Dispatchers.IO) {
+        val client = RouterOsApiClient(config.ip.trim(), config.apiPort)
+        val logged = client.connectAndLogin(config.user.trim(), config.pass)
+        if (!logged) {
+            withContext(Dispatchers.Main) {
+                onStep(WizardApplyLog("Connexion API", false, "Échec de connexion à ${config.ip}:${config.apiPort}"))
+            }
+            return@withContext false
+        }
+
+        var allOk = true
+        suspend fun runStep(title: String, words: List<String>, critical: Boolean = false) {
+            val (ok, msg) = client.executeRawSentence(words)
+            if (!ok && critical) allOk = false
+            withContext(Dispatchers.Main) {
+                onStep(
+                    WizardApplyLog(
+                        stepTitle = title,
+                        success = ok || msg.contains("already", true) || msg.contains("exists", true),
+                        detail = if (ok) "Appliqué" else msg
+                    )
+                )
+            }
+        }
+
+        try {
+            val ipOnly = ipWithoutMask(config.routerIpWithMask)
+            val netCidr = networkCidr(config.routerIpWithMask)
+            val (defStart, defEnd) = suggestPoolForCidr(config.routerIpWithMask)
+            val poolStart = config.dhcpPoolStart.trim().ifBlank { defStart }
+            val poolEnd = config.dhcpPoolEnd.trim().ifBlank { defEnd }
+            val isV7 = caps?.isRosV7 ?: config.isRosV7
+
+            // 1. Identity & Services
+            runStep("Identité routeur", listOf("/system/identity/set", "=name=${config.routerName}"), critical = true)
+
+            // 2. Clock & NTP
+            if (config.autoTimezone) {
+                runStep("Horloge (Auto TZ)", listOf("/system/clock/set", "=time-zone-autodetect=yes"))
+            } else {
+                runStep(
+                    "Fuseau horaire (${config.timeZoneName})",
+                    listOf("/system/clock/set", "=time-zone-autodetect=no", "=time-zone-name=${config.timeZoneName}")
+                )
+            }
+            if (config.enableNtpClient) {
+                val ntpServers = config.ntpServers.split(",", ";", " ").map { it.trim() }.filter { it.isNotEmpty() }.joinToString(",")
+                if (isV7) {
+                    runStep("NTP Client (v7)", listOf("/system/ntp/client/set", "=enabled=yes", "=servers=$ntpServers"))
+                } else {
+                    runStep("NTP Client (v6)", listOf("/system/ntp/client/set", "=enabled=yes", "=server-dns-names=$ntpServers"))
+                }
+            }
+            if (config.enableNtpServer) {
+                runStep("NTP Server", listOf("/system/ntp/server/set", "=enabled=yes", "=broadcast=yes"))
+            }
+
+            // 3. Mikhmon dedicated API user
+            if (config.createMikhmonApiUser && config.mikhmonApiUser.isNotBlank() && config.mikhmonApiPass.isNotBlank()) {
+                runStep(
+                    "Utilisateur API (${config.mikhmonApiUser})",
+                    listOf(
+                        "/user/add",
+                        "=name=${config.mikhmonApiUser}",
+                        "=password=${config.mikhmonApiPass}",
+                        "=group=full",
+                        "=comment=Compte API Mikhmon/AfroWebServ"
+                    )
+                )
+            }
+
+            // 4. Bridge & Ports
+            runStep(
+                "Bridge (${config.bridgeName})",
+                listOf("/interface/bridge/add", "=name=${config.bridgeName}", "=protocol-mode=rstp", "=comment=Pont local Hotspot")
+            )
+            for (p in config.lanPorts.distinct()) {
+                if (p != config.wanPort && p != config.bridgeName) {
+                    runStep(
+                        "Port LAN $p → ${config.bridgeName}",
+                        listOf("/interface/bridge/port/add", "=bridge=${config.bridgeName}", "=interface=$p")
+                    )
+                }
+            }
+
+            // 5. IP, DNS & DHCP
+            runStep(
+                "IP LAN (${config.routerIpWithMask})",
+                listOf("/ip/address/add", "=address=${config.routerIpWithMask}", "=interface=${config.bridgeName}", "=comment=Passerelle Hotspot")
+            )
+            runStep(
+                "DNS Cache",
+                listOf("/ip/dns/set", "=allow-remote-requests=yes", "=servers=8.8.8.8,1.1.1.1")
+            )
+            val hsDns = config.hotspotDns.trim().ifBlank { "wifi.zone" }
+            if (config.enableHotspot) {
+                runStep(
+                    "DNS Statique ($hsDns → $ipOnly)",
+                    listOf("/ip/dns/static/add", "=name=$hsDns", "=address=$ipOnly", "=comment=Portail Hotspot")
+                )
+            }
+            runStep(
+                "Pool DHCP ($poolStart-$poolEnd)",
+                listOf("/ip/pool/add", "=name=hs-pool", "=ranges=$poolStart-$poolEnd")
+            )
+            runStep(
+                "Serveur DHCP (dhcp-hs)",
+                listOf(
+                    "/ip/dhcp-server/add",
+                    "=name=dhcp-hs",
+                    "=interface=${config.bridgeName}",
+                    "=address-pool=hs-pool",
+                    "=lease-time=${config.dhcpLeaseTime.ifBlank { "1h" }}",
+                    "=disabled=no"
+                )
+            )
+            val dhcpNetWords = mutableListOf(
+                "/ip/dhcp-server/network/add",
+                "=address=$netCidr",
+                "=gateway=$ipOnly",
+                "=dns-server=${config.dhcpDnsServers.ifBlank { "$ipOnly,8.8.8.8" }}",
+                "=comment=Reseau Hotspot"
+            )
+            if (config.dhcpDomain.isNotBlank()) dhcpNetWords.add("=domain=${config.dhcpDomain}")
+            runStep("Réseau DHCP ($netCidr)", dhcpNetWords)
+
+            // 6. Dual-band Wi-Fi if detected
+            if (config.enableWifi && caps != null && caps.wifiInterfaces.isNotEmpty()) {
+                val ssid24 = config.wifiSsid24.ifBlank { config.wifiSsid.ifBlank { "WIFI-ZONE" } }
+                val ssid5 = when {
+                    !config.enableDualBand || config.wifiMode == WifiDualBandMode.UNIFIED -> ssid24
+                    else -> config.wifiSsid5.ifBlank { "$ssid24-5G" }
+                }
+                val isOpen = config.wifiSecurity == "none" || config.wifiKey.isBlank()
+                for (wi in caps.wifiInterfaces) {
+                    val targetSsid = if (wi.is5Ghz) ssid5 else ssid24
+                    val targetKey = if (wi.is5Ghz && config.wifiMode == WifiDualBandMode.STAFF_GUEST) {
+                        config.wifiStaffKey.ifBlank { config.wifiKey }
+                    } else config.wifiKey
+
+                    when (wi.driver) {
+                        "wifi", "wifiwave2" -> {
+                            val menu = if (wi.driver == "wifiwave2") "/interface/wifiwave2/set" else "/interface/wifi/set"
+                            val cmd = mutableListOf(
+                                menu,
+                                "=numbers=${wi.name}",
+                                "=configuration.mode=ap",
+                                "=configuration.ssid=$targetSsid",
+                                "=configuration.country=${config.wifiCountry}",
+                                "=disabled=no"
+                            )
+                            if (!isOpen && targetKey.isNotBlank()) {
+                                cmd.add("=security.authentication-types=${if (config.wifiSecurity == "wpa3-psk") "wpa2-psk,wpa3-psk" else "wpa2-psk"}")
+                                cmd.add("=security.passphrase=$targetKey")
+                            }
+                            runStep("Wi-Fi ${wi.name} ($targetSsid)", cmd)
+                        }
+                        else -> {
+                            val cmd = mutableListOf(
+                                "/interface/wireless/set",
+                                "=numbers=${wi.name}",
+                                "=mode=ap-bridge",
+                                "=ssid=$targetSsid",
+                                "=country=${config.wifiCountry}",
+                                "=disabled=no"
+                            )
+                            runStep("Wireless ${wi.name} ($targetSsid)", cmd)
+                        }
+                    }
+                }
+            }
+
+            // 7. Hotspot & First User
+            if (config.enableHotspot) {
+                val authMethods = mutableListOf<String>()
+                if (config.httpChap) authMethods.add("http-chap")
+                if (config.httpPap) authMethods.add("http-pap")
+                if (config.cookie) authMethods.add("cookie")
+                if (config.macCookie) authMethods.add("mac-cookie")
+                if (config.macAuth) authMethods.add("mac")
+                if (config.httpsAuth) authMethods.add("https")
+                val loginBy = if (authMethods.isEmpty()) "http-chap,cookie" else authMethods.joinToString(",")
+
+                runStep(
+                    "Profil Hotspot (hsprof)",
+                    listOf(
+                        "/ip/hotspot/profile/add",
+                        "=name=hsprof",
+                        "=dns-name=$hsDns",
+                        "=hotspot-address=$ipOnly",
+                        "=login-by=$loginBy"
+                    )
+                )
+                runStep(
+                    "Serveur Hotspot (hs-server)",
+                    listOf(
+                        "/ip/hotspot/add",
+                        "=name=hs-server",
+                        "=interface=${config.bridgeName}",
+                        "=address-pool=hs-pool",
+                        "=profile=hsprof",
+                        "=addresses-per-mac=${config.addressesPerMac}",
+                        "=disabled=no"
+                    )
+                )
+                if (config.initialUser.isNotBlank()) {
+                    val uWords = mutableListOf(
+                        "/ip/hotspot/user/add",
+                        "=name=${config.initialUser}",
+                        "=password=${config.initialPass}",
+                        "=profile=${config.initialUserProfile.ifBlank { "default" }}",
+                        "=comment=Utilisateur initial Wizard"
+                    )
+                    if (config.initialUserUptime.isNotBlank() && config.initialUserUptime != "0") {
+                        uWords.add("=limit-uptime=${config.initialUserUptime.trim()}")
+                    }
+                    runStep("1er utilisateur Hotspot (${config.initialUser})", uWords)
+                }
+            }
+
+            // 8. VPNs
+            if (config.enableWireguard && isV7) {
+                val wgName = config.wireguardName.ifBlank { "wg-afro" }
+                runStep(
+                    "Interface WireGuard ($wgName)",
+                    listOf("/interface/wireguard/add", "=name=$wgName", "=listen-port=${config.wireguardPort.ifBlank { "13231" }}")
+                )
+                if (config.wireguardAddress.isNotBlank()) {
+                    runStep(
+                        "IP WireGuard",
+                        listOf("/ip/address/add", "=address=${config.wireguardAddress}", "=interface=$wgName")
+                    )
+                }
+            }
+
+            if (config.enableL2tp && config.l2tpMode == L2tpMode.CLIENT && config.l2tpConnectTo.isNotBlank()) {
+                val cmd = mutableListOf(
+                    "/interface/l2tp-client/add",
+                    "=name=l2tp-afro",
+                    "=connect-to=${config.l2tpConnectTo}",
+                    "=user=${config.l2tpUser}",
+                    "=password=${config.l2tpPassword}",
+                    "=disabled=no"
+                )
+                if (config.l2tpIpsecSecret.isNotBlank()) {
+                    cmd.add("=use-ipsec=yes")
+                    cmd.add("=ipsec-secret=${config.l2tpIpsecSecret}")
+                }
+                runStep("Client L2TP/IPsec", cmd)
+            }
+
+            if (config.enableZeroTier && config.zeroTierId.isNotBlank() && isV7) {
+                runStep(
+                    "Interface ZeroTier",
+                    listOf(
+                        "/zerotier/interface/add",
+                        "=network=${config.zeroTierId.trim()}",
+                        "=name=zt-afro",
+                        "=instance=zt1",
+                        "=disabled=no"
+                    )
+                )
+            }
+
+            // 9. NAT & FastTrack bypass
+            runStep(
+                "NAT Masquerade (${config.wanPort})",
+                listOf("/ip/firewall/nat/add", "=chain=srcnat", "=out-interface=${config.wanPort}", "=action=masquerade", "=comment=Masquerade Internet")
+            )
+            if (config.fasttrackBypass && config.enableHotspot) {
+                runStep(
+                    "Bypass FastTrack Hotspot",
+                    listOf(
+                        "/ip/firewall/mangle/add",
+                        "=chain=prerouting",
+                        "=in-interface=${config.bridgeName}",
+                        "=action=mark-connection",
+                        "=new-connection-mark=hotspot-bypass",
+                        "=passthrough=yes",
+                        "=comment=Bypass FastTrack Hotspot"
+                    )
+                )
+            }
+
+            // 10. Optional new admin password last so we don't lock out our session
+            if (config.newAdminPass.isNotEmpty()) {
+                runStep(
+                    "Changement mot de passe admin",
+                    listOf("/user/set", "=numbers=${config.user}", "=password=${config.newAdminPass}")
+                )
+            }
+        } catch (e: Exception) {
+            allOk = false
+            withContext(Dispatchers.Main) {
+                onStep(WizardApplyLog("Erreur inattendue", false, e.message ?: "Échec"))
+            }
+        } finally {
+            client.close()
+        }
+        allOk
     }
 
     fun generateHotspotPortalZip(c: WizardConfig): ByteArray {
         val out = ByteArrayOutputStream()
         ZipOutputStream(out).use { zip ->
-            // login.html
             zip.putNextEntry(ZipEntry("login.html"))
             zip.write(buildLoginHtml(c).toByteArray(Charsets.UTF_8))
             zip.closeEntry()
 
-            // alogin.html
             zip.putNextEntry(ZipEntry("alogin.html"))
             zip.write(buildAloginHtml(c).toByteArray(Charsets.UTF_8))
             zip.closeEntry()
 
-            // status.html
             zip.putNextEntry(ZipEntry("status.html"))
             zip.write(buildStatusHtml(c).toByteArray(Charsets.UTF_8))
             zip.closeEntry()
 
-            // style.css
             zip.putNextEntry(ZipEntry("style.css"))
             zip.write(buildStyleCss().toByteArray(Charsets.UTF_8))
             zip.closeEntry()
@@ -205,8 +833,8 @@ object RouterOsWizardEngine {
     private fun buildLoginHtml(c: WizardConfig): String {
         val plansHtml = c.tariffPlans.lines().filter { it.isNotBlank() }.joinToString("\n") { line ->
             val parts = line.split("=")
-            val dur = parts[0].trim()
-            val price = parts.getOrNull(1)?.trim() ?: ""
+            val dur = htmlEsc(parts[0].trim())
+            val price = htmlEsc(parts.getOrNull(1)?.trim() ?: "")
             """<div class="plan-card"><span>$dur</span><strong>$price</strong></div>"""
         }
 
@@ -215,7 +843,7 @@ object RouterOsWizardEngine {
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>${c.hotspotName}</title>
+    <title>${htmlEsc(c.hotspotName)}</title>
     <link rel="stylesheet" href="style.css">
 </head>
 <body>
@@ -223,8 +851,8 @@ object RouterOsWizardEngine {
         <div class="card">
             <div class="logo">
                 <div class="badge">WIFI</div>
-                <h1>${c.hotspotName}</h1>
-                <p class="slogan">${c.slogan}</p>
+                <h1>${htmlEsc(c.hotspotName)}</h1>
+                <p class="slogan">${htmlEsc(c.slogan)}</p>
             </div>
 
             <form name="login" action="${"$"}(link-login-only)" method="post">
@@ -256,8 +884,8 @@ object RouterOsWizardEngine {
             </div>
 
             <div class="footer">
-                ${if (c.ownerName.isNotEmpty()) "<p>Gérant : <strong>${c.ownerName}</strong></p>" else ""}
-                ${if (c.ownerPhone.isNotEmpty()) "<p>Assistance : <strong>${c.ownerPhone}</strong></p>" else ""}
+                ${if (c.ownerName.isNotEmpty()) "<p>Gérant : <strong>${htmlEsc(c.ownerName)}</strong></p>" else ""}
+                ${if (c.ownerPhone.isNotEmpty()) "<p>Assistance : <strong>${htmlEsc(c.ownerPhone)}</strong></p>" else ""}
                 <p class="copy">Propulsé par AfroWebServ · AESOLTEC</p>
             </div>
         </div>
@@ -279,7 +907,7 @@ object RouterOsWizardEngine {
     <div class="container">
         <div class="card success">
             <h2>✓ Connexion réussie !</h2>
-            <p>Bienvenue sur <strong>${c.hotspotName}</strong></p>
+            <p>Bienvenue sur <strong>${htmlEsc(c.hotspotName)}</strong></p>
             <p>Redirection en cours vers Internet…</p>
             <a href="${"$"}(link-status)" class="btn">Accéder maintenant</a>
         </div>
@@ -293,7 +921,7 @@ object RouterOsWizardEngine {
 <html lang="fr">
 <head>
     <meta charset="UTF-8">
-    <title>État de connexion - ${c.hotspotName}</title>
+    <title>État de connexion - ${htmlEsc(c.hotspotName)}</title>
     <link rel="stylesheet" href="style.css">
 </head>
 <body>

@@ -131,6 +131,40 @@ data class PppActiveItem(
     val callerId: String = ""
 )
 
+data class WifiInterfaceInfo(
+    val name: String = "",
+    val band: String = "",
+    val is5Ghz: Boolean = false,
+    val driver: String = "wireless", // "wireless" | "wifi" | "wifiwave2"
+    val ssid: String = "",
+    val disabled: Boolean = false
+)
+
+data class RouterCapabilities(
+    val connected: Boolean = false,
+    val latencyMs: Long = 0L,
+    val systemResource: SystemResource = SystemResource(),
+    val isRosV7: Boolean = false,
+    val allInterfaces: List<String> = emptyList(),
+    val ethernetInterfaces: List<String> = emptyList(),
+    val bridgeInterfaces: List<String> = emptyList(),
+    val wifiInterfaces: List<WifiInterfaceInfo> = emptyList(),
+    val installedPackages: List<String> = emptyList(),
+    val hasWifi24: Boolean = false,
+    val hasWifi5: Boolean = false,
+    val hasDualBandWifi: Boolean = false,
+    val wifiDriver: String = "none", // "wireless" | "wifi" | "wifiwave2" | "none"
+    val hasWireguard: Boolean = false,
+    val hasZeroTierPackage: Boolean = false,
+    val zeroTierCompatibleArch: Boolean = false,
+    val currentTimeZone: String = "manual",
+    val currentDate: String = "",
+    val currentTime: String = "",
+    val existingHotspots: List<String> = emptyList(),
+    val existingDhcpServers: List<String> = emptyList(),
+    val errorMessage: String? = null
+)
+
 class RouterOsApiClient(
     private val host: String,
     private val port: Int = 8728,
@@ -217,6 +251,196 @@ class RouterOsApiClient(
         } finally {
             close()
         }
+    }
+
+    suspend fun inspectRouterCapabilities(user: String, pass: String): RouterCapabilities = withContext(Dispatchers.IO) {
+        val ok = connectAndLogin(user, pass)
+        if (!ok) {
+            close()
+            return@withContext RouterCapabilities(
+                connected = false,
+                errorMessage = "Impossible d'ouvrir l'API sur $host:$port. Vérifiez l'IP, le port API, le mot de passe ou activez /ip service api."
+            )
+        }
+        try {
+            val res = getSystemResource()
+            val isV7 = res.version.trim().startsWith("7.")
+            val ifaceDetails = getInterfaceDetails()
+            val allNames = ifaceDetails.map { it.name }.distinct()
+            val ethers = ifaceDetails
+                .filter { it.type == "ether" || it.name.startsWith("ether") || it.name.startsWith("sfp") }
+                .map { it.name }
+                .distinct()
+            val bridges = ifaceDetails
+                .filter { it.type == "bridge" || it.name.startsWith("bridge") }
+                .map { it.name }
+                .distinct()
+
+            // Installed packages
+            val pkgs = queryMaps("/system/package/print")
+                .filter { it["disabled"] != "true" }
+                .mapNotNull { it["name"]?.lowercase(Locale.ROOT) }
+                .distinct()
+
+            // Inspect Wi-Fi across wireless (v6/v7), wifi (v7.13+), wifiwave2 (v7.0-v7.12)
+            val wifiInfos = mutableListOf<WifiInterfaceInfo>()
+            var detectedDriver = "none"
+
+            val classicWireless = queryMaps("/interface/wireless/print")
+            if (classicWireless.isNotEmpty()) {
+                detectedDriver = "wireless"
+                for (m in classicWireless) {
+                    val name = m["name"] ?: continue
+                    val band = m["band"] ?: ""
+                    val is5 = band.contains("5ghz", ignoreCase = true) ||
+                        band.contains("5g", ignoreCase = true) ||
+                        name.contains("5g", ignoreCase = true) ||
+                        name == "wlan2"
+                    wifiInfos.add(
+                        WifiInterfaceInfo(
+                            name = name,
+                            band = band.ifBlank { if (is5) "5ghz" else "2ghz" },
+                            is5Ghz = is5,
+                            driver = "wireless",
+                            ssid = m["ssid"] ?: "",
+                            disabled = m["disabled"] == "true"
+                        )
+                    )
+                }
+            }
+
+            if (wifiInfos.isEmpty() && isV7) {
+                val wifiV7 = queryMaps("/interface/wifi/print")
+                if (wifiV7.isNotEmpty()) {
+                    detectedDriver = "wifi"
+                    for (m in wifiV7) {
+                        val name = m["name"] ?: continue
+                        val band = (m["configuration.channel.band"] ?: m["channel.band"] ?: m["default-name"] ?: "")
+                        val is5 = band.contains("5ghz", ignoreCase = true) ||
+                            band.contains("5g", ignoreCase = true) ||
+                            name.contains("5g", ignoreCase = true) ||
+                            name == "wifi1" && wifiV7.size > 1 && m["configuration.channel.band"]?.contains("5g", true) == true ||
+                            name == "wifi2"
+                        wifiInfos.add(
+                            WifiInterfaceInfo(
+                                name = name,
+                                band = band.ifBlank { if (is5) "5ghz-ax" else "2ghz-ax" },
+                                is5Ghz = is5,
+                                driver = "wifi",
+                                ssid = m["configuration.ssid"] ?: m["ssid"] ?: "",
+                                disabled = m["disabled"] == "true"
+                            )
+                        )
+                    }
+                }
+            }
+
+            if (wifiInfos.isEmpty() && isV7) {
+                val wave2 = queryMaps("/interface/wifiwave2/print")
+                if (wave2.isNotEmpty()) {
+                    detectedDriver = "wifiwave2"
+                    for (m in wave2) {
+                        val name = m["name"] ?: continue
+                        val band = (m["channel.band"] ?: m["configuration.channel.band"] ?: "")
+                        val is5 = band.contains("5ghz", ignoreCase = true) ||
+                            name.contains("5g", ignoreCase = true) ||
+                            name == "wifi2"
+                        wifiInfos.add(
+                            WifiInterfaceInfo(
+                                name = name,
+                                band = band.ifBlank { if (is5) "5ghz-ax" else "2ghz-ax" },
+                                is5Ghz = is5,
+                                driver = "wifiwave2",
+                                ssid = m["configuration.ssid"] ?: "",
+                                disabled = m["disabled"] == "true"
+                            )
+                        )
+                    }
+                }
+            }
+
+            // Fallback from /interface/print type if driver menu was restricted
+            if (wifiInfos.isEmpty()) {
+                val ifaceWifi = ifaceDetails.filter {
+                    it.type.contains("wlan", true) || it.type.contains("wifi", true) ||
+                        it.name.startsWith("wlan") || it.name.startsWith("wifi")
+                }
+                for (iw in ifaceWifi) {
+                    val is5 = iw.name.contains("5g", true) || iw.name == "wlan2" || iw.name == "wifi2"
+                    wifiInfos.add(
+                        WifiInterfaceInfo(
+                            name = iw.name,
+                            band = if (is5) "5ghz" else "2ghz",
+                            is5Ghz = is5,
+                            driver = if (isV7 && iw.name.startsWith("wifi")) "wifi" else "wireless",
+                            disabled = iw.disabled
+                        )
+                    )
+                }
+                if (wifiInfos.isNotEmpty()) {
+                    detectedDriver = wifiInfos.first().driver
+                }
+            }
+
+            val has24 = wifiInfos.any { !it.is5Ghz }
+            val has5 = wifiInfos.any { it.is5Ghz }
+
+            val clockMap = queryMaps("/system/clock/print").firstOrNull() ?: emptyMap()
+            val tz = clockMap["time-zone-name"] ?: "manual"
+            val date = clockMap["date"] ?: ""
+            val time = clockMap["time"] ?: ""
+
+            val existingHs = getHotspotServers().map { it.name }
+            val existingDhcp = queryMaps("/ip/dhcp-server/print").mapNotNull { it["name"] }
+
+            val archLower = res.architectureName.lowercase(Locale.ROOT)
+            val ztArch = archLower.contains("arm") || archLower.contains("x86")
+
+            RouterCapabilities(
+                connected = true,
+                latencyMs = lastConnectLatencyMs,
+                systemResource = res,
+                isRosV7 = isV7,
+                allInterfaces = allNames,
+                ethernetInterfaces = ethers.ifEmpty { allNames.filter { !it.startsWith("bridge") && !it.startsWith("lo") } },
+                bridgeInterfaces = bridges,
+                wifiInterfaces = wifiInfos,
+                installedPackages = pkgs,
+                hasWifi24 = has24,
+                hasWifi5 = has5,
+                hasDualBandWifi = has24 && has5,
+                wifiDriver = detectedDriver,
+                hasWireguard = isV7,
+                hasZeroTierPackage = pkgs.any { it.contains("zerotier") },
+                zeroTierCompatibleArch = isV7 && ztArch,
+                currentTimeZone = tz,
+                currentDate = date,
+                currentTime = time,
+                existingHotspots = existingHs,
+                existingDhcpServers = existingDhcp
+            )
+        } catch (e: Exception) {
+            RouterCapabilities(
+                connected = false,
+                errorMessage = e.message ?: "Erreur d'inspection du routeur"
+            )
+        } finally {
+            close()
+        }
+    }
+
+    suspend fun queryMaps(command: String): List<Map<String, String>> = withContext(Dispatchers.IO) {
+        val result = mutableListOf<Map<String, String>>()
+        try {
+            writeSentence(listOf(command))
+            val replies = readAllSentences()
+            for (s in replies) {
+                if (s.contains("!re")) {
+                    result.add(parseSentenceMap(s))
+                }
+            }
+        } catch (_: Exception) { }
+        result
     }
 
     suspend fun getSystemIdentity(): String = withContext(Dispatchers.IO) {

@@ -108,6 +108,7 @@ fun ScannerScreen(
     onOpenWeb: (String) -> Unit,
     onExportFile: (String, String) -> Unit,
     onAddRouterFromScanner: (ip: String, suggestedName: String) -> Unit = { _, _ -> },
+    onOpenWizard: ((ip: String, suggestedName: String) -> Unit)? = null,
     scannerViewModel: ScannerViewModel = viewModel(),
     modifier: Modifier = Modifier
 ) {
@@ -402,7 +403,9 @@ fun ScannerScreen(
                             onClick = {
                                 scannerViewModel.clearRePingText()
                                 selectedHostForAction = host
-                            }
+                            },
+                            onOpenWeb = onOpenWeb,
+                            onOpenWizard = onOpenWizard
                         )
                     }
                 }
@@ -480,20 +483,23 @@ fun ScannerScreen(
                         }
                     }
 
-                    if (host.isMikroTik || host.ports.contains(8728) || host.ports.contains(8291)) {
+                    // Web Interface Actions
+                    if (host.hasWeb) {
                         Button(
                             onClick = {
-                                val suggested = host.name.ifBlank { "MikroTik ${host.ip.substringAfterLast('.')}" }
                                 selectedHostForAction = null
-                                onAddRouterFromScanner(host.ip, suggested)
+                                onOpenWeb(host.bestWebUrl())
                             },
                             colors = ButtonDefaults.buttonColors(containerColor = AfroGreenPrimary),
                             shape = RoundedCornerShape(10.dp),
                             modifier = Modifier.fillMaxWidth().height(48.dp)
                         ) {
-                            Icon(Icons.Default.AddCircleOutline, contentDescription = null, modifier = Modifier.size(18.dp))
+                            Icon(Icons.Default.Language, contentDescription = null, modifier = Modifier.size(18.dp))
                             Spacer(modifier = Modifier.width(6.dp))
-                            Text("Ajouter au Tableau de bord")
+                            Text(
+                                if (host.isMikroTik) "Ouvrir WebFig (Interface Routeur)" else "Ouvrir l'interface Web",
+                                maxLines = 1
+                            )
                         }
                     }
 
@@ -511,7 +517,7 @@ fun ScannerScreen(
                         ) {
                             Icon(Icons.Default.Language, contentDescription = null, modifier = Modifier.size(16.dp))
                             Spacer(modifier = Modifier.width(4.dp))
-                            Text("HTTP", maxLines = 1)
+                            Text("HTTP :80", maxLines = 1)
                         }
                         OutlinedButton(
                             onClick = {
@@ -523,7 +529,52 @@ fun ScannerScreen(
                         ) {
                             Icon(Icons.Default.Lock, contentDescription = null, modifier = Modifier.size(16.dp))
                             Spacer(modifier = Modifier.width(4.dp))
-                            Text("HTTPS", maxLines = 1)
+                            Text("HTTPS :443", maxLines = 1)
+                        }
+                        if (host.ports.contains(8080) || host.ports.contains(8443)) {
+                            val altPort = if (host.ports.contains(8443)) 8443 else 8080
+                            val altScheme = if (altPort == 8443) "https" else "http"
+                            OutlinedButton(
+                                onClick = {
+                                    selectedHostForAction = null
+                                    onOpenWeb("$altScheme://${host.ip}:$altPort")
+                                },
+                                shape = RoundedCornerShape(10.dp),
+                                modifier = Modifier.weight(1f).height(48.dp)
+                            ) {
+                                Text(":$altPort", maxLines = 1)
+                            }
+                        }
+                    }
+
+                    if (host.isMikroTik || host.ports.contains(8728) || host.ports.contains(8291)) {
+                        if (onOpenWizard != null) {
+                            Button(
+                                onClick = {
+                                    val suggested = host.name.ifBlank { "MikroTik ${host.ip.substringAfterLast('.')}" }
+                                    selectedHostForAction = null
+                                    onOpenWizard(host.ip, suggested)
+                                },
+                                colors = ButtonDefaults.buttonColors(containerColor = AfroGreenPrimary),
+                                shape = RoundedCornerShape(10.dp),
+                                modifier = Modifier.fillMaxWidth().height(48.dp)
+                            ) {
+                                Text("🪄 Configurer avec le Wizard", fontWeight = FontWeight.Bold)
+                            }
+                        }
+
+                        OutlinedButton(
+                            onClick = {
+                                val suggested = host.name.ifBlank { "MikroTik ${host.ip.substringAfterLast('.')}" }
+                                selectedHostForAction = null
+                                onAddRouterFromScanner(host.ip, suggested)
+                            },
+                            shape = RoundedCornerShape(10.dp),
+                            modifier = Modifier.fillMaxWidth().height(48.dp)
+                        ) {
+                            Icon(Icons.Default.AddCircleOutline, contentDescription = null, modifier = Modifier.size(18.dp))
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text("Ajouter au Tableau de bord")
                         }
                     }
 
@@ -622,7 +673,9 @@ fun ScannerScreen(
 @Composable
 private fun ScannedHostCard(
     host: ScannedHost,
-    onClick: () -> Unit
+    onClick: () -> Unit,
+    onOpenWeb: (String) -> Unit = {},
+    onOpenWizard: ((ip: String, suggestedName: String) -> Unit)? = null
 ) {
     Card(
         shape = RoundedCornerShape(16.dp),
@@ -779,6 +832,44 @@ private fun ScannedHostCard(
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )
+            }
+
+            if (host.hasWeb || host.isMikroTik) {
+                Spacer(modifier = Modifier.height(10.dp))
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    if (host.hasWeb) {
+                        OutlinedButton(
+                            onClick = { onOpenWeb(host.bestWebUrl()) },
+                            modifier = Modifier.weight(1f).height(38.dp),
+                            shape = RoundedCornerShape(8.dp),
+                            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp)
+                        ) {
+                            Icon(Icons.Default.Language, contentDescription = null, modifier = Modifier.size(14.dp))
+                            Spacer(modifier = Modifier.width(4.dp))
+                            Text(
+                                if (host.isMikroTik) "WebFig" else "Ouvrir Web",
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.SemiBold
+                            )
+                        }
+                    }
+                    if (host.isMikroTik && onOpenWizard != null) {
+                        Button(
+                            onClick = {
+                                onOpenWizard(host.ip, host.name.ifBlank { "MikroTik ${host.ip.substringAfterLast('.')}" })
+                            },
+                            modifier = Modifier.weight(1f).height(38.dp),
+                            shape = RoundedCornerShape(8.dp),
+                            colors = ButtonDefaults.buttonColors(containerColor = AfroGreenPrimary),
+                            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp)
+                        ) {
+                            Text("🪄 Wizard", fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                        }
+                    }
+                }
             }
         }
     }

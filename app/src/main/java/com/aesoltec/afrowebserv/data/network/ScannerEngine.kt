@@ -70,6 +70,19 @@ data class ScannedHost(
         else String.format(Locale.ROOT, "%.0f ms", ms)
     }
 
+    val hasWeb: Boolean
+        get() = isMikroTik || web.isNotEmpty() || ports.any { it in listOf(80, 443, 8080, 8443) }
+
+    fun bestWebUrl(): String {
+        return when {
+            ports.contains(443) -> "https://$ip"
+            ports.contains(80) -> "http://$ip"
+            ports.contains(8080) -> "http://$ip:8080"
+            ports.contains(8443) -> "https://$ip:8443"
+            else -> "http://$ip"
+        }
+    }
+
     fun describe(): String {
         val sb = StringBuilder()
         sb.append(ip)

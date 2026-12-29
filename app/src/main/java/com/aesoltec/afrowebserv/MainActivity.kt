@@ -87,7 +87,7 @@ import kotlinx.serialization.Serializable
 @Serializable object HomeRoute
 @Serializable object OutilsRoute
 @Serializable object PlusRoute
-@Serializable object WizardRoute
+@Serializable data class WizardRoute(val initialIp: String = "", val initialName: String = "")
 @Serializable object ScannerRoute
 @Serializable object AntennesRoute
 @Serializable object ServerManagerRoute
@@ -475,7 +475,7 @@ class MainActivity : ComponentActivity() {
                                         navController.navigate(ScannerRoute)
                                     },
                                     onOpenWizard = {
-                                        navController.navigate(WizardRoute)
+                                        navController.navigate(WizardRoute())
                                     },
                                     onOpenHealth = { site ->
                                         navController.navigate(RouterHealthRoute(site.id))
@@ -529,7 +529,7 @@ class MainActivity : ComponentActivity() {
                             composable<OutilsRoute> {
                                 OutilsScreen(
                                     onOpenServerManager = { navController.navigate(ServerManagerRoute) },
-                                    onOpenWizard = { navController.navigate(WizardRoute) },
+                                    onOpenWizard = { navController.navigate(WizardRoute()) },
                                     onOpenWebFig = {
                                         val target = dashboardState.selectedSite?.ip ?: "192.168.88.1"
                                         navController.navigate(WebFigRoute(target))
@@ -563,9 +563,16 @@ class MainActivity : ComponentActivity() {
                                 )
                             }
 
-                            composable<WizardRoute> {
+                            composable<WizardRoute> { backStackEntry ->
+                                val route = backStackEntry.toRoute<WizardRoute>()
                                 WizardScreen(
+                                    initialIp = route.initialIp,
+                                    initialName = route.initialName,
                                     onNavigateBack = { navController.popBackStack() },
+                                    onExportScriptRsc = { rscText ->
+                                        pendingExportData = rscText
+                                        createExportDocLauncher.launch("config-mikrotik.rsc")
+                                    },
                                     onExportPortalZip = { zipBytes ->
                                         pendingExportZip = zipBytes
                                         createZipDocLauncher.launch("pages-hotspot.zip")
@@ -580,6 +587,9 @@ class MainActivity : ComponentActivity() {
                                     onExportFile = { data, filename ->
                                         pendingExportData = data
                                         createExportDocLauncher.launch(filename)
+                                    },
+                                    onOpenWizard = { ip, name ->
+                                        navController.navigate(WizardRoute(initialIp = ip, initialName = name))
                                     },
                                     onAddRouterFromScanner = { ip, suggestedName ->
                                         val site = MikhmonSite(

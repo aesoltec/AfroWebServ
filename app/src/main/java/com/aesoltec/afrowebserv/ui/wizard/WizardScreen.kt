@@ -1,10 +1,12 @@
 package com.aesoltec.afrowebserv.ui.wizard
 
 import android.content.Context
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
@@ -18,31 +20,30 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.automirrored.filled.ArrowForward
+import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Code
 import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.Download
-import androidx.compose.material.icons.filled.NetworkCheck
+import androidx.compose.material.icons.filled.Error
 import androidx.compose.material.icons.filled.PlayArrow
-import androidx.compose.material.icons.filled.Search
+import androidx.compose.material.icons.filled.Router
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
-import androidx.compose.material3.Checkbox
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.FilterChip
-import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -52,35 +53,40 @@ import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.ClipboardManager
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.AnnotatedString
-import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.aesoltec.afrowebserv.data.mikhmon.MikhmonRepository
 import com.aesoltec.afrowebserv.data.network.DiscoveredRouter
 import com.aesoltec.afrowebserv.data.network.MndpDiscovery
 import com.aesoltec.afrowebserv.data.network.NetsUtil
+import com.aesoltec.afrowebserv.data.routeros.RouterCapabilities
 import com.aesoltec.afrowebserv.data.routeros.RouterOsApiClient
 import com.aesoltec.afrowebserv.data.routeros.RouterOsWizardEngine
+import com.aesoltec.afrowebserv.data.routeros.WizardApplyLog
 import com.aesoltec.afrowebserv.data.routeros.WizardConfig
 import com.aesoltec.afrowebserv.ui.theme.AfroBackground
-import com.aesoltec.afrowebserv.ui.theme.AfroErrorContainer
-import com.aesoltec.afrowebserv.ui.theme.AfroGoldDark
+import com.aesoltec.afrowebserv.ui.theme.AfroError
 import com.aesoltec.afrowebserv.ui.theme.AfroGreenContainer
 import com.aesoltec.afrowebserv.ui.theme.AfroGreenPrimary
 import com.aesoltec.afrowebserv.ui.theme.AfroOutline
+import com.aesoltec.afrowebserv.ui.theme.AfroSuccess
 import com.aesoltec.afrowebserv.ui.theme.AfroSuccessContainer
 import com.aesoltec.afrowebserv.ui.theme.AfroTextInk
 import com.aesoltec.afrowebserv.ui.theme.AfroTextMuted
@@ -90,21 +96,32 @@ import kotlinx.coroutines.launch
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
 fun WizardScreen(
+    initialIp: String = "",
+    initialName: String = "",
     onNavigateBack: () -> Unit,
     onExportPortalZip: (ByteArray) -> Unit,
+    onExportScriptRsc: (String) -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
     val prefs = remember { context.getSharedPreferences("wizard_prefs", Context.MODE_PRIVATE) }
+    val savedSites = remember { MikhmonRepository(context).getSites() }
+
     var config by remember {
+        val defaultIp = initialIp.ifBlank { prefs.getString("ip", "192.168.88.1") ?: "192.168.88.1" }
+        val defaultName = initialName.ifBlank { prefs.getString("routerName", "AFRO-ZONE") ?: "AFRO-ZONE" }
+        val defaultLan = prefs.getString("routerIpWithMask", "10.10.10.1/24") ?: "10.10.10.1/24"
+        val (pStart, pEnd) = RouterOsWizardEngine.suggestPoolForCidr(defaultLan)
         mutableStateOf(
             WizardConfig(
-                ip = prefs.getString("ip", "192.168.88.1") ?: "192.168.88.1",
+                ip = defaultIp,
                 user = prefs.getString("user", "admin") ?: "admin",
-                routerName = prefs.getString("routerName", "AFRO-ZONE") ?: "AFRO-ZONE",
+                routerName = defaultName,
                 wanPort = prefs.getString("wanPort", "ether1") ?: "ether1",
                 bridgeName = prefs.getString("bridgeName", "bridge1") ?: "bridge1",
-                routerIpWithMask = prefs.getString("routerIpWithMask", "10.10.10.1/24") ?: "10.10.10.1/24",
+                routerIpWithMask = defaultLan,
+                dhcpPoolStart = pStart,
+                dhcpPoolEnd = pEnd,
                 hotspotDns = prefs.getString("hotspotDns", "wifi.zone") ?: "wifi.zone",
                 hotspotName = prefs.getString("hotspotName", "AES WIFI ZONE") ?: "AES WIFI ZONE",
                 slogan = prefs.getString("slogan", "Internet rapide, simple et abordable") ?: "Internet rapide, simple et abordable",
@@ -116,7 +133,21 @@ fun WizardScreen(
         )
     }
 
-    // Persist non-secret fields cleanly
+    // 0 = Sélection & Connexion Routeur, 1 = Configuration Expert, 2 = Déploiement & Export
+    var currentStep by remember { mutableIntStateOf(0) }
+    val scrollState = rememberScrollState()
+
+    // Scroll back to top smoothly when changing step
+    LaunchedEffect(currentStep) {
+        scrollState.scrollTo(0)
+    }
+
+    // Handle Android back button across steps
+    BackHandler(enabled = currentStep > 0) {
+        currentStep -= 1
+    }
+
+    // Persist non-secret fields
     LaunchedEffect(
         config.ip, config.user, config.routerName, config.wanPort, config.bridgeName,
         config.routerIpWithMask, config.hotspotDns, config.hotspotName, config.slogan,
@@ -143,17 +174,17 @@ fun WizardScreen(
 
     var isDiscoveringMndp by remember { mutableStateOf(false) }
     var discoveredRouters by remember { mutableStateOf<List<DiscoveredRouter>>(emptyList()) }
-    var showMndpDialog by remember { mutableStateOf(false) }
 
-    var isDiagnosing by remember { mutableStateOf(false) }
-    var diagSuccess by remember { mutableStateOf<Boolean?>(null) }
-    var diagMessage by remember { mutableStateOf<String?>(null) }
+    var isInspecting by remember { mutableStateOf(false) }
+    var capabilities by remember { mutableStateOf<RouterCapabilities?>(null) }
+    var inspectError by remember { mutableStateOf<String?>(null) }
     var availableInterfaces by remember {
-        mutableStateOf(listOf("ether1", "ether2", "ether3", "ether4", "ether5", "wlan1"))
+        mutableStateOf(listOf("ether1", "ether2", "ether3", "ether4", "ether5"))
     }
 
     var isApplying by remember { mutableStateOf(false) }
-    var applyStatusMsg by remember { mutableStateOf<String?>(null) }
+    var applyFinishedSuccess by remember { mutableStateOf<Boolean?>(null) }
+    val applyLogs = remember { mutableStateListOf<WizardApplyLog>() }
     var generatedScriptText by remember { mutableStateOf<String?>(null) }
 
     Scaffold(
@@ -161,14 +192,32 @@ fun WizardScreen(
         topBar = {
             TopAppBar(
                 title = {
-                    Text(
-                        "Assistant MikroTik",
-                        style = MaterialTheme.typography.titleLarge,
-                        color = Color.White
-                    )
+                    Column {
+                        Text(
+                            "Assistant MikroTik Pro",
+                            style = MaterialTheme.typography.titleLarge,
+                            color = Color.White,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                        Text(
+                            when (currentStep) {
+                                0 -> "Étape 1/3 · Sélection & Connexion"
+                                1 -> "Étape 2/3 · Configuration Réseau"
+                                else -> "Étape 3/3 · Déploiement & Export"
+                            },
+                            style = MaterialTheme.typography.labelMedium,
+                            color = Color.White.copy(alpha = 0.85f)
+                        )
+                    }
                 },
                 navigationIcon = {
-                    IconButton(onClick = onNavigateBack, modifier = Modifier.testTag("btn_wizard_back")) {
+                    IconButton(
+                        onClick = {
+                            if (currentStep > 0) currentStep -= 1 else onNavigateBack()
+                        },
+                        modifier = Modifier.testTag("btn_wizard_back")
+                    ) {
                         Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Retour")
                     }
                 },
@@ -185,492 +234,318 @@ fun WizardScreen(
             modifier = Modifier
                 .fillMaxSize()
                 .padding(innerPadding)
-                .verticalScroll(rememberScrollState())
-                .padding(16.dp),
-            verticalArrangement = Arrangement.spacedBy(16.dp)
         ) {
-            // Section 1: Connexion & Diagnostic
-            WizardSectionCard(title = "1. Connexion & Diagnostic API") {
-                OutlinedTextField(
-                    value = config.ip,
-                    onValueChange = { config = config.copy(ip = it) },
-                    label = { Text("Adresse IP du routeur") },
-                    textStyle = TextStyle(fontFamily = JetBrainsMonoFontFamily, fontSize = 14.sp),
-                    singleLine = true,
-                    modifier = Modifier.fillMaxWidth().testTag("input_wizard_ip")
-                )
-                Spacer(modifier = Modifier.height(8.dp))
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    OutlinedTextField(
-                        value = config.user,
-                        onValueChange = { config = config.copy(user = it) },
-                        label = { Text("Utilisateur") },
-                        singleLine = true,
-                        modifier = Modifier.weight(1f).testTag("input_wizard_user")
-                    )
-                    OutlinedTextField(
-                        value = config.pass,
-                        onValueChange = { config = config.copy(pass = it) },
-                        label = { Text("Mot de passe") },
-                        visualTransformation = PasswordVisualTransformation(),
-                        singleLine = true,
-                        modifier = Modifier.weight(1f).testTag("input_wizard_pass")
-                    )
+            // Stepper Bar
+            WizardStepperHeader(
+                currentStep = currentStep,
+                canJumpToConfig = capabilities?.connected == true || currentStep >= 1,
+                onStepSelected = { target ->
+                    if (target == 0 || capabilities?.connected == true || currentStep >= 1) {
+                        currentStep = target
+                    }
                 }
-                Spacer(modifier = Modifier.height(10.dp))
+            )
 
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    Button(
-                        onClick = {
-                            isDiscoveringMndp = true
-                            scope.launch {
-                                val bcasts = NetsUtil.getLocalNetworks().map { it.broadcast } + listOf("255.255.255.255")
-                                discoveredRouters = MndpDiscovery.discover(bcasts)
-                                isDiscoveringMndp = false
-                                showMndpDialog = true
+            // Body Content
+            Column(
+                modifier = Modifier
+                    .weight(1f)
+                    .verticalScroll(scrollState)
+                    .padding(16.dp),
+                verticalArrangement = Arrangement.spacedBy(14.dp)
+            ) {
+                when (currentStep) {
+                    0 -> {
+                        WizardRouterSelectionStep(
+                            config = config,
+                            savedSites = savedSites,
+                            discoveredRouters = discoveredRouters,
+                            isDiscoveringMndp = isDiscoveringMndp,
+                            isInspecting = isInspecting,
+                            capabilities = capabilities,
+                            inspectError = inspectError,
+                            onConfigChange = {
+                                config = it
+                                inspectError = null
+                            },
+                            onRunMndpScan = {
+                                isDiscoveringMndp = true
+                                scope.launch {
+                                    val bcasts = NetsUtil.getLocalNetworks().map { it.broadcast } + listOf("255.255.255.255")
+                                    discoveredRouters = MndpDiscovery.discover(bcasts)
+                                    isDiscoveringMndp = false
+                                }
+                            },
+                            onConnectAndInspect = {
+                                isInspecting = true
+                                inspectError = null
+                                scope.launch {
+                                    val client = RouterOsApiClient(config.ip.trim(), config.apiPort)
+                                    val caps = client.inspectRouterCapabilities(config.user.trim(), config.pass)
+                                    if (caps.connected) {
+                                        capabilities = caps
+                                        availableInterfaces = caps.ethernetInterfaces.ifEmpty { caps.allInterfaces }
+                                        val suggestedLan = availableInterfaces.filter {
+                                            it != config.wanPort && !it.startsWith("bridge") && !it.startsWith("wlan") && !it.startsWith("wifi")
+                                        }
+                                        val tz = if (caps.currentTimeZone.isNotBlank() && caps.currentTimeZone != "manual") {
+                                            caps.currentTimeZone
+                                        } else config.timeZoneName
+                                        config = config.copy(
+                                            routerName = caps.systemResource.identity.ifBlank { config.routerName },
+                                            isRosV7 = caps.isRosV7,
+                                            lanPorts = suggestedLan.ifEmpty { config.lanPorts },
+                                            enableWifi = caps.wifiInterfaces.isNotEmpty(),
+                                            enableDualBand = caps.hasDualBandWifi,
+                                            wifiDriver = if (caps.wifiDriver != "none") caps.wifiDriver else config.wifiDriver,
+                                            timeZoneName = tz,
+                                            enableZeroTier = caps.hasZeroTierPackage && config.zeroTierId.isNotBlank()
+                                        )
+                                    } else {
+                                        capabilities = null
+                                        inspectError = caps.errorMessage
+                                    }
+                                    isInspecting = false
+                                }
+                            },
+                            onContinueToConfig = { currentStep = 1 },
+                            onSkipOfflineMode = { currentStep = 1 }
+                        )
+                    }
+
+                    1 -> {
+                        // Connected router compact banner
+                        Surface(
+                            color = if (capabilities?.connected == true) AfroSuccessContainer else AfroGreenContainer,
+                            shape = RoundedCornerShape(12.dp),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clickable { currentStep = 0 }
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(12.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Icon(Icons.Default.Router, contentDescription = null, tint = AfroGreenPrimary, modifier = Modifier.size(20.dp))
+                                Spacer(modifier = Modifier.width(8.dp))
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(
+                                        if (capabilities?.connected == true) {
+                                            "${capabilities!!.systemResource.identity} (${config.ip})"
+                                        } else {
+                                            "Mode hors-ligne · Cible : ${config.routerName}"
+                                        },
+                                        fontWeight = FontWeight.Bold,
+                                        fontSize = 13.sp,
+                                        color = AfroTextInk
+                                    )
+                                    Text(
+                                        if (capabilities?.connected == true) {
+                                            "ROS ${capabilities!!.systemResource.version} · ${if (capabilities!!.hasDualBandWifi) "Double bande" else "Standard"}"
+                                        } else {
+                                            "Touchez pour sélectionner / connecter un routeur"
+                                        },
+                                        fontSize = 11.sp,
+                                        color = AfroTextMuted
+                                    )
+                                }
+                                Text("Changer", fontSize = 12.sp, fontWeight = FontWeight.Bold, color = AfroGreenPrimary)
                             }
-                        },
-                        modifier = Modifier.weight(1f).height(48.dp).testTag("btn_wizard_mndp"),
-                        colors = ButtonDefaults.buttonColors(containerColor = AfroGreenPrimary),
-                        shape = RoundedCornerShape(12.dp)
-                    ) {
-                        if (isDiscoveringMndp) {
-                            CircularProgressIndicator(color = Color.White, modifier = Modifier.size(18.dp), strokeWidth = 2.dp)
-                        } else {
-                            Icon(Icons.Default.Search, contentDescription = null, modifier = Modifier.size(18.dp))
+                        }
+
+                        WizardIdentityClockSection(config = config, onChange = { config = it })
+                        WizardNetworkDhcpSection(config = config, availableInterfaces = availableInterfaces, onChange = { config = it })
+                        WizardWifiDualBandSection(config = config, caps = capabilities, onChange = { config = it })
+                        WizardHotspotSection(config = config, onChange = { config = it })
+                        WizardVpnSection(config = config, caps = capabilities, onChange = { config = it })
+                        WizardSecurityApiSection(config = config, onChange = { config = it })
+                        WizardPortalSection(config = config, onChange = { config = it })
+
+                        Button(
+                            onClick = { currentStep = 2 },
+                            colors = ButtonDefaults.buttonColors(containerColor = AfroGreenPrimary),
+                            shape = RoundedCornerShape(12.dp),
+                            modifier = Modifier.fillMaxWidth().height(50.dp).testTag("btn_wizard_to_deploy")
+                        ) {
+                            Text("Vérifier & Déployer", fontWeight = FontWeight.Bold, fontSize = 15.sp)
                             Spacer(modifier = Modifier.width(6.dp))
-                            Text("MNDP", maxLines = 1)
+                            Icon(Icons.AutoMirrored.Filled.ArrowForward, contentDescription = null, modifier = Modifier.size(18.dp))
                         }
                     }
 
-                    OutlinedButton(
-                        onClick = {
-                            isDiagnosing = true
-                            diagMessage = null
-                            scope.launch {
-                                val client = RouterOsApiClient(config.ip.trim())
-                                val ok = client.connectAndLogin(config.user.trim(), config.pass)
-                                if (ok) {
-                                    val res = client.getSystemResource()
-                                    val ifaces = client.getInterfaces()
-                                    if (ifaces.isNotEmpty()) {
-                                        availableInterfaces = ifaces.distinct()
-                                        val suggestedLan = ifaces.filter { it != config.wanPort && !it.startsWith("bridge") }
-                                        if (suggestedLan.isNotEmpty()) {
-                                            config = config.copy(lanPorts = suggestedLan)
+                    2 -> {
+                        // Summary Card
+                        WizardSectionCard(
+                            title = "Résumé avant déploiement",
+                            subtitle = "Vérifiez vos paramètres clés avant d'appliquer ou d'exporter"
+                        ) {
+                            FlowRow(
+                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                verticalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                SummaryBadge("Identité : ${config.routerName}")
+                                SummaryBadge(if (config.isRosV7) "RouterOS v7" else "RouterOS v6")
+                                SummaryBadge("LAN : ${config.routerIpWithMask}")
+                                SummaryBadge("DHCP : ${config.dhcpPoolStart}–${config.dhcpPoolEnd}")
+                                if (config.enableNtpClient) SummaryBadge("NTP : Actif (${config.timeZoneName})")
+                                if (config.enableWifi) SummaryBadge(if (config.enableDualBand) "Wi-Fi 2.4+5G" else "Wi-Fi ${config.wifiSsid24}")
+                                if (config.enableHotspot) SummaryBadge("DNS : ${config.hotspotDns}")
+                                if (config.enableHotspot && config.initialUser.isNotBlank()) SummaryBadge("User : ${config.initialUser}")
+                                if (config.enableWireguard) SummaryBadge("WireGuard ✓")
+                                if (config.enableL2tp) SummaryBadge("L2TP/IPsec ✓")
+                                if (config.enableZeroTier) SummaryBadge("ZeroTier ✓")
+                                if (config.fasttrackBypass) SummaryBadge("FastTrack Bypass ✓")
+                            }
+                        }
+
+                        // Action Buttons Card
+                        Card(
+                            shape = RoundedCornerShape(16.dp),
+                            colors = CardDefaults.cardColors(containerColor = Color.White),
+                            border = BorderStroke(1.dp, AfroOutline),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Column(
+                                modifier = Modifier.padding(16.dp),
+                                verticalArrangement = Arrangement.spacedBy(10.dp)
+                            ) {
+                                Button(
+                                    onClick = {
+                                        isApplying = true
+                                        applyFinishedSuccess = null
+                                        applyLogs.clear()
+                                        scope.launch {
+                                            val ok = RouterOsWizardEngine.applyViaApi(
+                                                config = config,
+                                                caps = capabilities,
+                                                onStep = { log -> applyLogs.add(log) }
+                                            )
+                                            applyFinishedSuccess = ok
+                                            isApplying = false
+                                        }
+                                    },
+                                    enabled = !isApplying,
+                                    colors = ButtonDefaults.buttonColors(containerColor = AfroGreenPrimary),
+                                    shape = RoundedCornerShape(12.dp),
+                                    modifier = Modifier.fillMaxWidth().height(50.dp).testTag("btn_wizard_apply_live")
+                                ) {
+                                    if (isApplying) {
+                                        CircularProgressIndicator(color = Color.White, modifier = Modifier.size(18.dp), strokeWidth = 2.dp)
+                                        Spacer(modifier = Modifier.width(8.dp))
+                                        Text("Application en cours sur ${config.ip}…")
+                                    } else {
+                                        Icon(Icons.Default.PlayArrow, contentDescription = null, modifier = Modifier.size(20.dp))
+                                        Spacer(modifier = Modifier.width(6.dp))
+                                        Text("Appliquer en direct via API (${config.ip})", fontWeight = FontWeight.Bold)
+                                    }
+                                }
+
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                ) {
+                                    OutlinedButton(
+                                        onClick = { generatedScriptText = RouterOsWizardEngine.generateScript(config) },
+                                        shape = RoundedCornerShape(12.dp),
+                                        modifier = Modifier.weight(1f).height(48.dp).testTag("btn_wizard_view_rsc")
+                                    ) {
+                                        Icon(Icons.Default.Code, contentDescription = null, modifier = Modifier.size(18.dp))
+                                        Spacer(modifier = Modifier.width(6.dp))
+                                        Text("Voir .rsc", maxLines = 1)
+                                    }
+                                    OutlinedButton(
+                                        onClick = {
+                                            val script = RouterOsWizardEngine.generateScript(config)
+                                            onExportScriptRsc(script)
+                                        },
+                                        shape = RoundedCornerShape(12.dp),
+                                        modifier = Modifier.weight(1f).height(48.dp).testTag("btn_wizard_export_rsc")
+                                    ) {
+                                        Icon(Icons.Default.Download, contentDescription = null, modifier = Modifier.size(18.dp))
+                                        Spacer(modifier = Modifier.width(6.dp))
+                                        Text("Exporter .rsc", maxLines = 1)
+                                    }
+                                }
+
+                                OutlinedButton(
+                                    onClick = {
+                                        val zipBytes = RouterOsWizardEngine.generateHotspotPortalZip(config)
+                                        onExportPortalZip(zipBytes)
+                                    },
+                                    shape = RoundedCornerShape(12.dp),
+                                    modifier = Modifier.fillMaxWidth().height(48.dp).testTag("btn_wizard_export_zip")
+                                ) {
+                                    Icon(Icons.Default.Download, contentDescription = null, modifier = Modifier.size(18.dp))
+                                    Spacer(modifier = Modifier.width(6.dp))
+                                    Text("Exporter le portail captif (pages-hotspot.zip)")
+                                }
+                            }
+                        }
+
+                        // Live API Execution Log
+                        if (applyLogs.isNotEmpty()) {
+                            WizardSectionCard(
+                                title = "Journal d'application en direct",
+                                subtitle = when (applyFinishedSuccess) {
+                                    true -> "Configuration appliquée avec succès sur ${config.ip}."
+                                    false -> "Certaines étapes ont rencontré un avertissement ou une erreur."
+                                    null -> "Exécution des commandes RouterOS…"
+                                }
+                            ) {
+                                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                    applyLogs.forEach { log ->
+                                        Row(
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                            modifier = Modifier.fillMaxWidth()
+                                        ) {
+                                            Icon(
+                                                imageVector = if (log.success) Icons.Default.CheckCircle else Icons.Default.Error,
+                                                contentDescription = null,
+                                                tint = if (log.success) AfroSuccess else AfroError,
+                                                modifier = Modifier.size(16.dp)
+                                            )
+                                            Column(modifier = Modifier.weight(1f)) {
+                                                Text(log.stepTitle, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = AfroTextInk)
+                                                if (!log.success || log.detail != "Appliqué") {
+                                                    Text(log.detail, fontSize = 11.sp, color = AfroTextMuted)
+                                                }
+                                            }
                                         }
                                     }
-                                    diagSuccess = true
-                                    diagMessage = "✓ ${res.identity} (${res.boardName} · ROS ${res.version}) · ${ifaces.size} interfaces détectées"
-                                } else {
-                                    diagSuccess = false
-                                    diagMessage = "Impossible d'ouvrir l'API sur ${config.ip.trim()}:8728. Vérifiez le mot de passe ou activez /ip service api."
                                 }
-                                client.close()
-                                isDiagnosing = false
                             }
-                        },
-                        enabled = !isDiagnosing,
-                        shape = RoundedCornerShape(12.dp),
-                        modifier = Modifier.weight(1f).height(48.dp).testTag("btn_wizard_diagnose")
-                    ) {
-                        if (isDiagnosing) {
-                            CircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.dp)
-                        } else {
-                            Icon(Icons.Default.NetworkCheck, contentDescription = null, modifier = Modifier.size(18.dp))
-                            Spacer(modifier = Modifier.width(6.dp))
-                            Text("Tester API", maxLines = 1)
                         }
                     }
                 }
-
-                if (diagMessage != null) {
-                    Spacer(modifier = Modifier.height(10.dp))
-                    Surface(
-                        color = if (diagSuccess == true) AfroSuccessContainer else AfroErrorContainer,
-                        shape = RoundedCornerShape(10.dp),
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        Text(
-                            text = diagMessage ?: "",
-                            style = MaterialTheme.typography.labelMedium,
-                            color = AfroTextInk,
-                            modifier = Modifier.padding(10.dp)
-                        )
-                    }
-                }
-            }
-
-            // Section 2: Réseau & Interfaces
-            WizardSectionCard(title = "2. Réseau, Pont LAN & Wi-Fi") {
-                OutlinedTextField(
-                    value = config.routerName,
-                    onValueChange = { config = config.copy(routerName = it) },
-                    label = { Text("Nom du routeur (Identity)") },
-                    singleLine = true,
-                    modifier = Modifier.fillMaxWidth().testTag("input_wizard_router_name")
-                )
-                Spacer(modifier = Modifier.height(8.dp))
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    OutlinedTextField(
-                        value = config.wanPort,
-                        onValueChange = { config = config.copy(wanPort = it) },
-                        label = { Text("Port WAN (Internet)") },
-                        singleLine = true,
-                        modifier = Modifier.weight(1f)
-                    )
-                    OutlinedTextField(
-                        value = config.bridgeName,
-                        onValueChange = { config = config.copy(bridgeName = it) },
-                        label = { Text("Nom du pont LAN") },
-                        singleLine = true,
-                        modifier = Modifier.weight(1f)
-                    )
-                }
-                Spacer(modifier = Modifier.height(10.dp))
-                Text(
-                    "Ports inclus dans le pont LAN :",
-                    style = MaterialTheme.typography.labelMedium,
-                    color = AfroTextMuted
-                )
-                Spacer(modifier = Modifier.height(6.dp))
-                FlowRow(
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalArrangement = Arrangement.spacedBy(6.dp)
-                ) {
-                    availableInterfaces.filter { it != config.wanPort }.forEach { iface ->
-                        val selected = config.lanPorts.contains(iface)
-                        FilterChip(
-                            selected = selected,
-                            onClick = {
-                                val next = if (selected) config.lanPorts - iface else config.lanPorts + iface
-                                config = config.copy(lanPorts = next)
-                            },
-                            label = { Text(iface, fontFamily = JetBrainsMonoFontFamily, fontSize = 12.sp) },
-                            colors = FilterChipDefaults.filterChipColors(
-                                selectedContainerColor = AfroGreenContainer,
-                                selectedLabelColor = AfroGreenPrimary
-                            )
-                        )
-                    }
-                }
-
-                Spacer(modifier = Modifier.height(10.dp))
-                OutlinedTextField(
-                    value = config.routerIpWithMask,
-                    onValueChange = { config = config.copy(routerIpWithMask = it) },
-                    label = { Text("Adresse IP locale / Masque") },
-                    textStyle = TextStyle(fontFamily = JetBrainsMonoFontFamily, fontSize = 14.sp),
-                    singleLine = true,
-                    modifier = Modifier.fillMaxWidth()
-                )
-                Spacer(modifier = Modifier.height(8.dp))
-                WizardCheckboxRow(
-                    text = "Activer le Wi-Fi intégré du routeur",
-                    checked = config.enableWifi,
-                    onCheckedChange = { config = config.copy(enableWifi = it) }
-                )
-                if (config.enableWifi) {
-                    Spacer(modifier = Modifier.height(8.dp))
-                    OutlinedTextField(
-                        value = config.wifiSsid,
-                        onValueChange = { config = config.copy(wifiSsid = it) },
-                        label = { Text("Nom du réseau Wi-Fi (SSID)") },
-                        singleLine = true,
-                        modifier = Modifier.fillMaxWidth()
-                    )
-                    Spacer(modifier = Modifier.height(8.dp))
-                    OutlinedTextField(
-                        value = config.wifiKey,
-                        onValueChange = { config = config.copy(wifiKey = it) },
-                        label = { Text("Clé WPA2 (laisser vide pour réseau ouvert Hotspot)") },
-                        singleLine = true,
-                        modifier = Modifier.fillMaxWidth()
-                    )
-                }
-            }
-
-            // Section 3: Serveur Hotspot
-            WizardSectionCard(title = "3. Serveur Hotspot") {
-                WizardCheckboxRow(
-                    text = "Créer le serveur Hotspot sur le pont local",
-                    checked = config.enableHotspot,
-                    onCheckedChange = { config = config.copy(enableHotspot = it) }
-                )
-                if (config.enableHotspot) {
-                    Spacer(modifier = Modifier.height(8.dp))
-                    OutlinedTextField(
-                        value = config.hotspotDns,
-                        onValueChange = { config = config.copy(hotspotDns = it) },
-                        label = { Text("Nom DNS du portail captif") },
-                        placeholder = { Text("wifi.zone") },
-                        singleLine = true,
-                        modifier = Modifier.fillMaxWidth()
-                    )
-                    Spacer(modifier = Modifier.height(8.dp))
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        OutlinedTextField(
-                            value = config.rateLimit,
-                            onValueChange = { config = config.copy(rateLimit = it) },
-                            label = { Text("Débit (ex. 2M/5M)") },
-                            singleLine = true,
-                            modifier = Modifier.weight(1f)
-                        )
-                        OutlinedTextField(
-                            value = config.sharedUsers,
-                            onValueChange = { config = config.copy(sharedUsers = it) },
-                            label = { Text("Appareils / ticket") },
-                            singleLine = true,
-                            modifier = Modifier.weight(1f)
-                        )
-                    }
-                    Spacer(modifier = Modifier.height(8.dp))
-                    WizardCheckboxRow("Authentification HTTP CHAP", config.httpChap) { config = config.copy(httpChap = it) }
-                    WizardCheckboxRow("Authentification HTTP PAP (QR codes)", config.httpPap) { config = config.copy(httpPap = it) }
-                    WizardCheckboxRow("Cookies de session", config.cookie) { config = config.copy(cookie = it) }
-                    WizardCheckboxRow("Anti-partage de connexion (TTL=1)", config.blockSharingTtl) { config = config.copy(blockSharingTtl = it) }
-                    WizardCheckboxRow("Pare-feu de protection avancé", config.secureFirewall) { config = config.copy(secureFirewall = it) }
-                }
-            }
-
-            // Section 4: Portail Captif
-            WizardSectionCard(title = "4. Pages de Connexion (Portail)") {
-                OutlinedTextField(
-                    value = config.hotspotName,
-                    onValueChange = { config = config.copy(hotspotName = it) },
-                    label = { Text("Nom affiché sur le portail") },
-                    singleLine = true,
-                    modifier = Modifier.fillMaxWidth()
-                )
-                Spacer(modifier = Modifier.height(8.dp))
-                OutlinedTextField(
-                    value = config.slogan,
-                    onValueChange = { config = config.copy(slogan = it) },
-                    label = { Text("Slogan") },
-                    singleLine = true,
-                    modifier = Modifier.fillMaxWidth()
-                )
-                Spacer(modifier = Modifier.height(8.dp))
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    OutlinedTextField(
-                        value = config.ownerName,
-                        onValueChange = { config = config.copy(ownerName = it) },
-                        label = { Text("Nom du gérant") },
-                        singleLine = true,
-                        modifier = Modifier.weight(1f)
-                    )
-                    OutlinedTextField(
-                        value = config.ownerPhone,
-                        onValueChange = { config = config.copy(ownerPhone = it) },
-                        label = { Text("Téléphone") },
-                        singleLine = true,
-                        modifier = Modifier.weight(1f)
-                    )
-                }
-                Spacer(modifier = Modifier.height(8.dp))
-                OutlinedTextField(
-                    value = config.tariffPlans,
-                    onValueChange = { config = config.copy(tariffPlans = it) },
-                    label = { Text("Forfaits (durée = prix)") },
-                    minLines = 3,
-                    modifier = Modifier.fillMaxWidth()
-                )
-            }
-
-            // Section 5: PPPoE & RADIUS
-            WizardSectionCard(title = "5. PPPoE & Services Avancés") {
-                WizardCheckboxRow("Créer un serveur PPPoE", config.enablePppoe) { config = config.copy(enablePppoe = it) }
-                if (config.enablePppoe) {
-                    Spacer(modifier = Modifier.height(8.dp))
-                    OutlinedTextField(
-                        value = config.pppoeService,
-                        onValueChange = { config = config.copy(pppoeService = it) },
-                        label = { Text("Nom du service PPPoE") },
-                        singleLine = true,
-                        modifier = Modifier.fillMaxWidth()
-                    )
-                }
-                WizardCheckboxRow("Authentification RADIUS externe", config.enableRadius) { config = config.copy(enableRadius = it) }
-                if (config.enableRadius) {
-                    Spacer(modifier = Modifier.height(8.dp))
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        OutlinedTextField(
-                            value = config.radiusIp,
-                            onValueChange = { config = config.copy(radiusIp = it) },
-                            label = { Text("IP RADIUS") },
-                            singleLine = true,
-                            modifier = Modifier.weight(1f)
-                        )
-                        OutlinedTextField(
-                            value = config.radiusSecret,
-                            onValueChange = { config = config.copy(radiusSecret = it) },
-                            label = { Text("Secret") },
-                            visualTransformation = PasswordVisualTransformation(),
-                            singleLine = true,
-                            modifier = Modifier.weight(1f)
-                        )
-                    }
-                }
-            }
-
-            // Section 6: Appliquer & Exporter
-            WizardSectionCard(title = "6. Appliquer et Exporter") {
-                WizardCheckboxRow(
-                    text = "Effacer la config Hotspot existante (.rsc Wipe)",
-                    checked = config.wipeExisting,
-                    onCheckedChange = { config = config.copy(wipeExisting = it) }
-                )
-                Spacer(modifier = Modifier.height(12.dp))
-
-                Button(
-                    onClick = { generatedScriptText = RouterOsWizardEngine.generateScript(config) },
-                    modifier = Modifier.fillMaxWidth().height(48.dp).testTag("btn_view_script"),
-                    colors = ButtonDefaults.buttonColors(containerColor = AfroGreenPrimary),
-                    shape = RoundedCornerShape(12.dp)
-                ) {
-                    Icon(Icons.Default.Code, contentDescription = null, modifier = Modifier.size(18.dp))
-                    Spacer(modifier = Modifier.width(8.dp))
-                    Text("Voir le script RouterOS (.rsc)")
-                }
-
-                Spacer(modifier = Modifier.height(8.dp))
-
-                OutlinedButton(
-                    onClick = { onExportPortalZip(RouterOsWizardEngine.generateHotspotPortalZip(config)) },
-                    shape = RoundedCornerShape(12.dp),
-                    modifier = Modifier.fillMaxWidth().height(48.dp).testTag("btn_export_portal_zip")
-                ) {
-                    Icon(Icons.Default.Download, contentDescription = null, modifier = Modifier.size(18.dp))
-                    Spacer(modifier = Modifier.width(8.dp))
-                    Text("Exporter les pages captif (ZIP)")
-                }
-
-                Spacer(modifier = Modifier.height(8.dp))
-
-                Button(
-                    onClick = {
-                        isApplying = true
-                        scope.launch {
-                            val client = RouterOsApiClient(config.ip.trim())
-                            val ok = client.connectAndLogin(config.user.trim(), config.pass)
-                            if (ok) {
-                                val log = mutableListOf<String>()
-                                val (idOk, idMsg) = client.executeRawSentence(
-                                    listOf("/system/identity/set", "=name=${config.routerName}")
-                                )
-                                log.add("Identité (${config.routerName}) : ${if (idOk) "OK" else idMsg}")
-
-                                val (dnsOk, dnsMsg) = client.executeRawSentence(
-                                    listOf("/ip/dns/set", "=allow-remote-requests=yes", "=servers=8.8.8.8,1.1.1.1")
-                                )
-                                log.add("DNS : ${if (dnsOk) "OK" else dnsMsg}")
-
-                                val (natOk, natMsg) = client.executeRawSentence(
-                                    listOf(
-                                        "/ip/firewall/nat/add",
-                                        "=chain=srcnat",
-                                        "=out-interface=${config.wanPort}",
-                                        "=action=masquerade",
-                                        "=comment=AfroWebServ NAT"
-                                    )
-                                )
-                                log.add("NAT Masquerade (${config.wanPort}) : ${if (natOk) "OK" else natMsg}")
-
-                                applyStatusMsg = "Connexion API établie sur ${config.ip} :\n\n" +
-                                    log.joinToString("\n• ", prefix = "• ") +
-                                    "\n\nPour appliquer la création complète du pont, du DHCP et du Hotspot d'un coup, copiez le script .rsc dans le terminal WebFig/WinBox."
-                            } else {
-                                applyStatusMsg = "Échec de connexion API à ${config.ip}:8728. Vérifiez le Wi-Fi et l'activation du service API."
-                            }
-                            client.close()
-                            isApplying = false
-                        }
-                    },
-                    enabled = !isApplying,
-                    modifier = Modifier.fillMaxWidth().height(48.dp).testTag("btn_apply_to_router"),
-                    colors = ButtonDefaults.buttonColors(containerColor = AfroGoldDark),
-                    shape = RoundedCornerShape(12.dp)
-                ) {
-                    if (isApplying) {
-                        CircularProgressIndicator(color = Color.White, modifier = Modifier.size(18.dp), strokeWidth = 2.dp)
-                        Spacer(modifier = Modifier.width(8.dp))
-                        Text("Envoi via API…")
-                    } else {
-                        Icon(Icons.Default.PlayArrow, contentDescription = null, modifier = Modifier.size(18.dp))
-                        Spacer(modifier = Modifier.width(8.dp))
-                        Text("Appliquer paramètres de base (API)")
-                    }
-                }
+                Spacer(modifier = Modifier.height(16.dp))
             }
         }
     }
 
-    if (showMndpDialog) {
-        AlertDialog(
-            onDismissRequest = { showMndpDialog = false },
-            title = { Text("Routeurs découverts (MNDP)") },
-            text = {
-                if (discoveredRouters.isEmpty()) {
-                    Text("Aucun routeur MikroTik détecté. Vérifiez que votre Wi-Fi est relié au routeur.")
-                } else {
-                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        for (r in discoveredRouters) {
-                            Card(
-                                colors = CardDefaults.cardColors(containerColor = AfroBackground),
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .clickable {
-                                        config = config.copy(ip = r.ip, mac = r.mac, routerName = r.identity)
-                                        showMndpDialog = false
-                                    }
-                            ) {
-                                Column(modifier = Modifier.padding(12.dp)) {
-                                    Text(r.identity, fontWeight = FontWeight.Bold, color = AfroGreenPrimary)
-                                    Text("IP : ${r.ip} · MAC : ${r.mac}", fontFamily = JetBrainsMonoFontFamily, fontSize = 12.sp)
-                                    if (r.boardName.isNotEmpty()) {
-                                        Text("${r.boardName} (ROS ${r.version})", style = MaterialTheme.typography.labelMedium, color = AfroTextMuted)
-                                    }
-                                }
-                            }
-                        }
-                    }
-                }
-            },
-            confirmButton = {
-                TextButton(onClick = { showMndpDialog = false }) { Text("Fermer") }
-            }
-        )
-    }
-
-    if (generatedScriptText != null) {
+    // Script (.rsc) Preview Dialog
+    generatedScriptText?.let { script ->
         AlertDialog(
             onDismissRequest = { generatedScriptText = null },
             title = { Text("Script RouterOS (.rsc)") },
             text = {
-                Column(
-                    modifier = Modifier
-                        .height(340.dp)
-                        .verticalScroll(rememberScrollState())
-                        .background(Color(0xFF1A2420), RoundedCornerShape(10.dp))
-                        .padding(12.dp)
-                ) {
+                Column(modifier = Modifier.heightIn(max = 380.dp).verticalScroll(rememberScrollState())) {
                     Text(
-                        text = generatedScriptText ?: "",
-                        color = Color(0xFF76E0AA),
+                        text = script,
                         fontFamily = JetBrainsMonoFontFamily,
-                        fontSize = 11.sp,
-                        lineHeight = 16.sp
+                        fontSize = 10.sp,
+                        lineHeight = 14.sp,
+                        color = AfroTextInk
                     )
                 }
             },
             confirmButton = {
                 Button(
                     onClick = {
-                        generatedScriptText?.let { clipboardManager.setText(AnnotatedString(it)) }
-                    }
+                        clipboardManager.setText(AnnotatedString(script))
+                        generatedScriptText = null
+                    },
+                    colors = ButtonDefaults.buttonColors(containerColor = AfroGreenPrimary)
                 ) {
                     Icon(Icons.Default.ContentCopy, contentDescription = null, modifier = Modifier.size(16.dp))
                     Spacer(modifier = Modifier.width(6.dp))
@@ -678,62 +553,92 @@ fun WizardScreen(
                 }
             },
             dismissButton = {
-                TextButton(onClick = { generatedScriptText = null }) { Text("Fermer") }
-            }
-        )
-    }
-
-    if (applyStatusMsg != null) {
-        AlertDialog(
-            onDismissRequest = { applyStatusMsg = null },
-            title = { Text("Résultat API RouterOS") },
-            text = { Text(applyStatusMsg ?: "", style = MaterialTheme.typography.bodyMedium) },
-            confirmButton = {
-                TextButton(onClick = { applyStatusMsg = null }) { Text("OK") }
+                TextButton(onClick = {
+                    onExportScriptRsc(script)
+                    generatedScriptText = null
+                }) {
+                    Text("Exporter .rsc")
+                }
             }
         )
     }
 }
 
 @Composable
-fun WizardSectionCard(
-    title: String,
-    content: @Composable () -> Unit
+private fun WizardStepperHeader(
+    currentStep: Int,
+    canJumpToConfig: Boolean,
+    onStepSelected: (Int) -> Unit
 ) {
-    Card(
-        shape = RoundedCornerShape(18.dp),
-        colors = CardDefaults.cardColors(containerColor = Color.White),
-        border = BorderStroke(1.dp, AfroOutline),
+    val steps = listOf("Routeur", "Config", "Déployer")
+    Surface(
+        color = Color.White,
+        shadowElevation = 2.dp,
         modifier = Modifier.fillMaxWidth()
     ) {
-        Column(modifier = Modifier.padding(16.dp)) {
-            Text(
-                text = title,
-                style = MaterialTheme.typography.titleMedium,
-                color = AfroGreenPrimary
-            )
-            Spacer(modifier = Modifier.height(12.dp))
-            content()
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 16.dp, vertical = 10.dp),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            steps.forEachIndexed { idx, label ->
+                val active = currentStep == idx
+                val done = currentStep > idx
+                val clickable = idx == 0 || canJumpToConfig
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(12.dp))
+                        .clickable(enabled = clickable) { onStepSelected(idx) }
+                        .padding(horizontal = 6.dp, vertical = 4.dp)
+                ) {
+                    Box(
+                        contentAlignment = Alignment.Center,
+                        modifier = Modifier
+                            .size(24.dp)
+                            .clip(CircleShape)
+                            .background(
+                                when {
+                                    active -> AfroGreenPrimary
+                                    done -> AfroSuccess
+                                    else -> AfroOutline
+                                }
+                            )
+                    ) {
+                        Text(
+                            text = if (done) "✓" else "${idx + 1}",
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = if (active || done) Color.White else AfroTextMuted
+                        )
+                    }
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Text(
+                        text = label,
+                        fontSize = 13.sp,
+                        fontWeight = if (active) FontWeight.Bold else FontWeight.Medium,
+                        color = if (active) AfroGreenPrimary else if (done) AfroTextInk else AfroTextMuted
+                    )
+                }
+            }
         }
     }
 }
 
 @Composable
-fun WizardCheckboxRow(
-    text: String,
-    checked: Boolean,
-    onCheckedChange: (Boolean) -> Unit
-) {
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .heightIn(min = 48.dp)
-            .clickable { onCheckedChange(!checked) }
-            .padding(vertical = 2.dp),
-        verticalAlignment = Alignment.CenterVertically
+private fun SummaryBadge(text: String) {
+    Surface(
+        color = AfroGreenContainer,
+        shape = RoundedCornerShape(8.dp)
     ) {
-        Checkbox(checked = checked, onCheckedChange = onCheckedChange)
-        Spacer(modifier = Modifier.width(6.dp))
-        Text(text = text, style = MaterialTheme.typography.bodyMedium, color = AfroTextInk)
+        Text(
+            text = text,
+            fontSize = 11.sp,
+            fontWeight = FontWeight.SemiBold,
+            color = AfroGreenPrimary,
+            modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
+        )
     }
 }
