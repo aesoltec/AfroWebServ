@@ -501,6 +501,7 @@ class MainActivity : ComponentActivity() {
                                     },
                                     onSelectSite = { dashboardViewModel.selectSite(it) },
                                     onRefreshTelemetry = { dashboardViewModel.refreshTelemetry() },
+                                    onRefreshLocalIp = { dashboardViewModel.refreshLocalNetworks() },
                                     onDiscoverMndp = { dashboardViewModel.discoverMikroTikMndp() },
                                     onDismissMndpDialog = { dashboardViewModel.dismissMndpDialog() },
                                     onOpenAfroBox = { site ->

@@ -7,6 +7,7 @@ import com.aesoltec.afrowebserv.data.mikhmon.MikhmonRepository
 import com.aesoltec.afrowebserv.data.mikhmon.MikhmonSite
 import com.aesoltec.afrowebserv.data.mikhmon.VoucherPrinter
 import com.aesoltec.afrowebserv.data.mikhmon.VoucherTemplate
+import com.aesoltec.afrowebserv.data.network.DeviceIpInfo
 import com.aesoltec.afrowebserv.data.network.DiscoveredRouter
 import com.aesoltec.afrowebserv.data.network.MndpDiscovery
 import com.aesoltec.afrowebserv.data.network.NetsUtil
@@ -34,6 +35,7 @@ data class DashboardUiState(
     val telemetry: RouterTelemetry? = null,
     val isRefreshing: Boolean = false,
     val localNetworks: List<NetworkInfo> = emptyList(),
+    val deviceIpInfo: DeviceIpInfo? = null,
     val lastSyncedAt: String = "",
     val isDiscoveringMndp: Boolean = false,
     val discoveredRouters: List<DiscoveredRouter> = emptyList(),
@@ -79,16 +81,24 @@ class DashboardViewModel(application: Application) : AndroidViewModel(applicatio
         } catch (_: Exception) { }
     }
 
+    fun refreshLocalNetworks() {
+        val nets = NetsUtil.getLocalNetworks()
+        val deviceIp = NetsUtil.getDeviceIpInfo()
+        _uiState.update { it.copy(localNetworks = nets, deviceIpInfo = deviceIp) }
+    }
+
     fun loadSitesAndRefresh() {
         val sites = repository.getSites()
         val savedId = repository.getSelectedSiteId()
         val selected = sites.firstOrNull { it.id == savedId } ?: sites.firstOrNull()
         val nets = NetsUtil.getLocalNetworks()
+        val deviceIp = NetsUtil.getDeviceIpInfo()
         _uiState.update {
             it.copy(
                 sites = sites,
                 selectedSite = selected,
-                localNetworks = nets
+                localNetworks = nets,
+                deviceIpInfo = deviceIp
             )
         }
         refreshTelemetry()
@@ -101,9 +111,12 @@ class DashboardViewModel(application: Application) : AndroidViewModel(applicatio
     }
 
     fun refreshTelemetry() {
-        val site = _uiState.value.selectedSite ?: return
         val nets = NetsUtil.getLocalNetworks()
-        _uiState.update { it.copy(isRefreshing = true, localNetworks = nets) }
+        val deviceIp = NetsUtil.getDeviceIpInfo()
+        val site = _uiState.value.selectedSite
+        _uiState.update { it.copy(localNetworks = nets, deviceIpInfo = deviceIp) }
+        if (site == null) return
+        _uiState.update { it.copy(isRefreshing = true) }
         viewModelScope.launch {
             val client = RouterOsApiClient(site.ip, site.port)
             val telemetry = client.fetchFullTelemetry(site.user, site.pass)

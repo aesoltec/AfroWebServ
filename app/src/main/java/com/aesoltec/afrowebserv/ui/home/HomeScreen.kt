@@ -71,6 +71,7 @@ import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -83,6 +84,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalLifecycleOwner
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontWeight
@@ -90,8 +92,11 @@ import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
 import com.aesoltec.afrowebserv.data.mikhmon.MikhmonSite
 import com.aesoltec.afrowebserv.data.mikhmon.VoucherTemplate
+import com.aesoltec.afrowebserv.data.network.DeviceIpInfo
 import com.aesoltec.afrowebserv.data.routeros.RouterTelemetry
 import com.aesoltec.afrowebserv.data.server.LocalServerStatus
 import com.aesoltec.afrowebserv.ui.theme.AfroError
@@ -144,8 +149,20 @@ fun HomeScreen(
     onGenerateAndPrintBatch: (String, Int, String, String, String, VoucherTemplate, Boolean) -> Unit,
     onPrintExistingTickets: (String, VoucherTemplate) -> Unit,
     onClearBanner: () -> Unit,
+    onRefreshLocalIp: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
+    val lifecycleOwner = LocalLifecycleOwner.current
+    DisposableEffect(lifecycleOwner) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME) {
+                onRefreshLocalIp()
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+    }
+
     var showBackupDialog by remember { mutableStateOf(false) }
     var showRestoreDialog by remember { mutableStateOf(false) }
     var editingSite by remember { mutableStateOf<MikhmonSite?>(null) }
@@ -170,11 +187,13 @@ fun HomeScreen(
                 selectedSite = selectedSite,
                 telemetry = telemetry,
                 localServerStatus = localServerStatus,
+                deviceIpInfo = uiState.deviceIpInfo,
                 isRefreshing = uiState.isRefreshing,
                 isDiscoveringMndp = uiState.isDiscoveringMndp,
                 lastSyncedAt = uiState.lastSyncedAt,
                 onSelectSite = onSelectSite,
                 onRefresh = onRefreshTelemetry,
+                onRefreshLocalIp = onRefreshLocalIp,
                 onDiscoverMndp = onDiscoverMndp,
                 onToggleServer = onToggleLocalServer,
                 onOpenLocalWeb = { onOpenLocalWeb(localServerStatus.baseUrl) },
@@ -641,11 +660,13 @@ private fun DashboardHeroHeader(
     selectedSite: MikhmonSite?,
     telemetry: RouterTelemetry?,
     localServerStatus: LocalServerStatus,
+    deviceIpInfo: DeviceIpInfo?,
     isRefreshing: Boolean,
     isDiscoveringMndp: Boolean,
     lastSyncedAt: String,
     onSelectSite: (MikhmonSite) -> Unit,
     onRefresh: () -> Unit,
+    onRefreshLocalIp: () -> Unit,
     onDiscoverMndp: () -> Unit,
     onToggleServer: (Boolean) -> Unit,
     onOpenLocalWeb: () -> Unit,
@@ -798,6 +819,105 @@ private fun DashboardHeroHeader(
             }
 
             Spacer(modifier = Modifier.height(8.dp))
+
+            // Device Own IP Address Card (one-tap copy & refresh)
+            Surface(
+                color = Color.White.copy(alpha = 0.14f),
+                shape = RoundedCornerShape(14.dp),
+                border = BorderStroke(1.dp, Color.White.copy(alpha = 0.22f)),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clickable {
+                        onRefreshLocalIp()
+                        if (deviceIpInfo != null) {
+                            Toast.makeText(
+                                context,
+                                "IP actualisée : ${deviceIpInfo.ip} (${deviceIpInfo.connectionType})",
+                                Toast.LENGTH_SHORT
+                            ).show()
+                        } else {
+                            Toast.makeText(context, "Aucune adresse IP détectée", Toast.LENGTH_SHORT).show()
+                        }
+                    }
+                    .testTag("device_ip_card")
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier.padding(start = 12.dp, end = 4.dp, top = 2.dp, bottom = 2.dp)
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.Devices,
+                        contentDescription = "Adresse IP de l'appareil",
+                        tint = Color(0xFF8CFFBE),
+                        modifier = Modifier.size(20.dp)
+                    )
+                    Spacer(modifier = Modifier.width(10.dp))
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = if (deviceIpInfo != null) {
+                                "IP de l'appareil · ${deviceIpInfo.connectionType} (${deviceIpInfo.interfaceName})"
+                            } else {
+                                "IP de l'appareil · Hors ligne"
+                            },
+                            color = Color.White.copy(alpha = 0.85f),
+                            style = MaterialTheme.typography.labelSmall,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Text(
+                                text = deviceIpInfo?.ip ?: "Non connecté",
+                                fontFamily = JetBrainsMonoFontFamily,
+                                fontSize = 15.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = Color.White,
+                                modifier = Modifier.testTag("device_ip_value")
+                            )
+                            if (deviceIpInfo?.vpnIp != null && deviceIpInfo.vpnIp != deviceIpInfo.ip) {
+                                Surface(
+                                    color = Color.Black.copy(alpha = 0.25f),
+                                    shape = RoundedCornerShape(6.dp)
+                                ) {
+                                    Text(
+                                        text = "VPN ${deviceIpInfo.vpnIp}",
+                                        fontFamily = JetBrainsMonoFontFamily,
+                                        fontSize = 10.sp,
+                                        color = Color(0xFFFFE082),
+                                        modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                                    )
+                                }
+                            }
+                        }
+                    }
+                    if (deviceIpInfo != null) {
+                        IconButton(
+                            onClick = {
+                                clipboard.setText(AnnotatedString(deviceIpInfo.ip))
+                                Toast.makeText(
+                                    context,
+                                    "IP appareil copiée : ${deviceIpInfo.ip}",
+                                    Toast.LENGTH_SHORT
+                                ).show()
+                            },
+                            modifier = Modifier.testTag("btn_copy_device_ip")
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.ContentCopy,
+                                contentDescription = "Copier l'adresse IP de l'appareil",
+                                tint = Color.White,
+                                modifier = Modifier.size(18.dp)
+                            )
+                        }
+                    } else {
+                        Spacer(modifier = Modifier.height(48.dp))
+                    }
+                }
+            }
+
+            Spacer(modifier = Modifier.height(10.dp))
 
             Button(
                 onClick = { onToggleServer(!localServerStatus.isRunning) },

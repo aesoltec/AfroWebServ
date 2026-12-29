@@ -14,6 +14,14 @@ data class NetworkInfo(
     val interfaceName: String
 )
 
+data class DeviceIpInfo(
+    val ip: String,
+    val interfaceName: String,
+    val connectionType: String,
+    val subnet: String = "",
+    val vpnIp: String? = null
+)
+
 object NetsUtil {
     fun getLocalNetworks(): List<NetworkInfo> {
         val list = mutableListOf<NetworkInfo>()
@@ -61,6 +69,63 @@ object NetsUtil {
             }
         } catch (_: Exception) { }
         return list.sortedBy { if (it.interfaceName.startsWith("wlan") || it.interfaceName.startsWith("eth")) 0 else if (it.isVpn) 2 else 1 }
+    }
+
+    fun getDeviceIpInfo(): DeviceIpInfo? {
+        val localNets = getLocalNetworks()
+        val primaryLan = localNets.firstOrNull { !it.isVpn && !it.ip.startsWith("127.") }
+        val vpnNet = localNets.firstOrNull { it.isVpn && !it.ip.startsWith("127.") }
+
+        if (primaryLan != null) {
+            return DeviceIpInfo(
+                ip = primaryLan.ip,
+                interfaceName = primaryLan.interfaceName,
+                connectionType = classifyInterface(primaryLan.interfaceName),
+                subnet = primaryLan.subnet,
+                vpnIp = vpnNet?.ip
+            )
+        }
+
+        // Fallback to mobile cellular IPv4 when offline from Wi-Fi/LAN
+        try {
+            for (ni in Collections.list(NetworkInterface.getNetworkInterfaces())) {
+                val name = ni.name ?: ""
+                if (!ni.isUp || ni.isLoopback) continue
+                val isMobile = name.startsWith("rmnet") || name.startsWith("ccmni") ||
+                    name.startsWith("wwan") || name.startsWith("pdp")
+                if (!isMobile) continue
+                for (ia in ni.interfaceAddresses) {
+                    val addr = ia.address
+                    if (addr is Inet4Address && !addr.isLoopbackAddress) {
+                        val ip = addr.hostAddress ?: continue
+                        return DeviceIpInfo(
+                            ip = ip,
+                            interfaceName = name,
+                            connectionType = "Mobile",
+                            vpnIp = vpnNet?.ip
+                        )
+                    }
+                }
+            }
+        } catch (_: Exception) { }
+
+        if (vpnNet != null) {
+            return DeviceIpInfo(
+                ip = vpnNet.ip,
+                interfaceName = vpnNet.interfaceName,
+                connectionType = "VPN",
+                subnet = vpnNet.subnet
+            )
+        }
+        return null
+    }
+
+    private fun classifyInterface(name: String): String = when {
+        name.startsWith("ap") || name.startsWith("swlan") || name.startsWith("softap") -> "Hotspot"
+        name.startsWith("wlan") || name.startsWith("wl") -> "Wi-Fi"
+        name.startsWith("eth") || name.startsWith("en") || name.startsWith("usb") || name.startsWith("rndis") -> "Ethernet"
+        name.startsWith("tun") || name.startsWith("wg") || name.startsWith("zt") || name.startsWith("ppp") -> "VPN"
+        else -> "LAN"
     }
 
     fun getPrimaryWifiNetwork(): NetworkInfo? {
