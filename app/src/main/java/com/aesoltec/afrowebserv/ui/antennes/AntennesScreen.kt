@@ -20,6 +20,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.filled.GraphicEq
 import androidx.compose.material.icons.filled.List
 import androidx.compose.material.icons.filled.Router
 import androidx.compose.material.icons.filled.Search
@@ -72,6 +73,7 @@ import kotlinx.coroutines.launch
 fun AntennesScreen(
     onNavigateBack: () -> Unit,
     onOpenWeb: (String) -> Unit,
+    onOpenAlignmentDiagnostics: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
@@ -223,6 +225,20 @@ fun AntennesScreen(
                         Spacer(modifier = Modifier.width(8.dp))
                         Text("Alignement Radio Live (Signal / SNR / CCQ)", fontWeight = FontWeight.Bold, fontSize = 14.sp)
                     }
+                }
+            }
+
+            // Action 4: Diagnostic Signal, Bip Acoustique & Journal d'Alignement
+            item {
+                Button(
+                    onClick = onOpenAlignmentDiagnostics,
+                    colors = ButtonDefaults.buttonColors(containerColor = AfroGoldSecondary),
+                    shape = RoundedCornerShape(16.dp),
+                    modifier = Modifier.fillMaxWidth().height(56.dp).testTag("btn_open_alignment_diagnostics")
+                ) {
+                    Icon(Icons.Default.GraphicEq, contentDescription = null, modifier = Modifier.size(20.dp))
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Text("Diagnostic Signal, Bip Audio & Journal", fontWeight = FontWeight.Bold, fontSize = 14.sp)
                 }
             }
 

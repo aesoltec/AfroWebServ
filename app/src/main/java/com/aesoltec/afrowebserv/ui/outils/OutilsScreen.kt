@@ -24,6 +24,7 @@ import androidx.compose.material.icons.filled.CloudSync
 import androidx.compose.material.icons.filled.Code
 import androidx.compose.material.icons.filled.Dns
 import androidx.compose.material.icons.filled.Fingerprint
+import androidx.compose.material.icons.filled.GraphicEq
 import androidx.compose.material.icons.filled.Language
 import androidx.compose.material.icons.filled.Radar
 import androidx.compose.material.icons.filled.Route
@@ -66,6 +67,7 @@ fun OutilsScreen(
     onOpenHealth: () -> Unit,
     onOpenScanner: () -> Unit,
     onOpenAntennes: () -> Unit,
+    onOpenAntennaAlignment: () -> Unit = {},
     onOpenSecurityAudit: () -> Unit = {},
     onOpenBackupsTerminal: () -> Unit = {},
     onOpenNetworkDiag: () -> Unit = {},
@@ -173,6 +175,17 @@ fun OutilsScreen(
                 icon = Icons.Default.Wifi,
                 testTag = "tool_antennes",
                 onClick = onOpenAntennes
+            )
+        }
+
+        item {
+            ToolCard(
+                title = "Alignement Antenne & Bip Audio",
+                subtitle = "Jauge dBm temps réel · Retour acoustique · Journal d'alignement & CSV/JSON",
+                color = AfroGreenPrimary,
+                icon = Icons.Default.GraphicEq,
+                testTag = "tool_antenna_alignment",
+                onClick = onOpenAntennaAlignment
             )
         }
 

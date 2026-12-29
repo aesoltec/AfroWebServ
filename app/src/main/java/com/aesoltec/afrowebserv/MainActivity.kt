@@ -65,6 +65,7 @@ import com.aesoltec.afrowebserv.data.server.LocalMikhmonServer
 import com.aesoltec.afrowebserv.data.server.LocalServerService
 import com.aesoltec.afrowebserv.data.vault.VaultCrypto
 import com.aesoltec.afrowebserv.ui.afrobox.AfroBoxScreen
+import com.aesoltec.afrowebserv.ui.antennes.AntennaAlignmentScreen
 import com.aesoltec.afrowebserv.ui.antennes.AntennesScreen
 import com.aesoltec.afrowebserv.ui.browser.WebFigScreen
 import com.aesoltec.afrowebserv.ui.health.RouterHealthScreen
@@ -102,6 +103,7 @@ import kotlinx.serialization.Serializable
 @Serializable data class WizardRoute(val initialIp: String = "", val initialName: String = "")
 @Serializable object ScannerRoute
 @Serializable object AntennesRoute
+@Serializable data class AntennaAlignmentRoute(val siteId: String = "")
 @Serializable object ServerManagerRoute
 @Serializable data class WebFigRoute(val url: String)
 @Serializable data class AfroBoxRoute(val siteId: String)
@@ -598,6 +600,10 @@ class MainActivity : ComponentActivity() {
                                     },
                                     onOpenScanner = { navController.navigate(ScannerRoute) },
                                     onOpenAntennes = { navController.navigate(AntennesRoute) },
+                                    onOpenAntennaAlignment = {
+                                        val siteId = dashboardState.selectedSite?.id.orEmpty()
+                                        navController.navigate(AntennaAlignmentRoute(siteId))
+                                    },
                                     onOpenSecurityAudit = {
                                         val site = dashboardState.selectedSite
                                             ?: dashboardState.sites.firstOrNull()
@@ -687,7 +693,27 @@ class MainActivity : ComponentActivity() {
                             composable<AntennesRoute> {
                                 AntennesScreen(
                                     onNavigateBack = { navController.popBackStack() },
-                                    onOpenWeb = { url -> navController.navigate(WebFigRoute(url)) }
+                                    onOpenWeb = { url -> navController.navigate(WebFigRoute(url)) },
+                                    onOpenAlignmentDiagnostics = {
+                                        val siteId = dashboardState.selectedSite?.id.orEmpty()
+                                        navController.navigate(AntennaAlignmentRoute(siteId))
+                                    }
+                                )
+                            }
+
+                            composable<AntennaAlignmentRoute> { backStackEntry ->
+                                val route = backStackEntry.toRoute<AntennaAlignmentRoute>()
+                                AntennaAlignmentScreen(
+                                    initialSiteId = route.siteId,
+                                    onNavigateBack = { navController.popBackStack() },
+                                    onExportCsv = { csv, filename ->
+                                        pendingExportData = csv
+                                        createCsvDocLauncher.launch(filename)
+                                    },
+                                    onExportJson = { json, filename ->
+                                        pendingExportData = json
+                                        createJsonDocLauncher.launch(filename)
+                                    }
                                 )
                             }
 
