@@ -254,6 +254,152 @@ Les fonctionnalités actuelles couvrent déjà Mikhmon local, l’API RouterOS, 
 ### `ARCH-05` — Prochaines améliorations d'architecture & qualité identifiées
 - **Tests Robolectric & unitaires manquants** : Ajouter une suite dédiée dans `app/src/test/` pour `FieldMetricDao` (Room in-memory), `RouterExpertAdvisor` (règles de corrélation CPU/DHCP/PPPoE/NAT), `KeystorePrefsCrypto` et `AppLockManager` (PBKDF2 + verrouillage temporaire).
 - **Finalisation conformité & taille APK (`PLAY-02` / `PLAY-03`)** : Auditer les segments ELF 16 Ko de `libphp.so` (`arm64-v8a`), statuer sur `libmactelnet.so` (~4,4 Mo inutilisés) et activer R8 (`isMinifyEnabled = true` / `isShrinkResources = true`) sur `release` après validation des règles ProGuard.
+- **Évolution schéma Room** : Passer `exportSchema = true` dans `FieldLogDatabase` (avec dossier `schemas/`) avant la montée en charge des journaux terrain en production.
+
+### `INNOV-10` — Fiche Site & Transfert Chiffré `.afrosite` / QR Entre Techniciens
+- **Valeur terrain** : Quand un technicien passe la main à un collègue sur un site distant sans couverture Internet, il doit transmettre l'IP, le port `api-ssl`, l'empreinte TLS épinglée, les identifiants du routeur et les notes de pointage antenne sans envoyer de mot de passe en clair par SMS/chat.
+- **Pistes techniques** :
+  - Génération d'un bundle `.afrosite` chiffré via `VaultCrypto` (ou QR code sans secret contenant IP, port, `useTls`, empreinte SHA-256 TOFU, azimut de référence et VLANs).
+  - Import direct dans `MikhmonRepository` avec pré-épinglage automatique dans `RouterTlsConfig` pour éliminer toute erreur de saisie sur pylône.
+
+### `INNOV-11` — Corrélation Visuelle RF ↔ Latence / Pertes sur l'Oscilloscope & Snapshot PNG
+- **Valeur terrain** : Lors d'un alignement PtP/CPE, un bon RSSI ne garantit pas un lien sain en cas d'interférence (bruit, radar DFS, micro-coupures). Afficher en direct des marqueurs de latence/perte ICMP sur la courbe `RealTimeSignalStrengthChart` permet de repérer immédiatement les canaux pollués et de joindre une capture PNG au PV d'intervention.
+- **Pistes techniques** :
+  - Ajouter une série optionnelle `rttMs` / `packetLost` dans `RadioSamplePoint` alimentée en parallèle par `PingHeatmapEngine`.
+  - Rendre un export bitmap/PNG de la carte oscilloscope dans `cacheDir` partageable via `FileProvider` ou archivable dans `FieldLogDatabase`.
+
+### `INNOV-12` — Assistant 1-Clic d'Activation `api-ssl` (TLS 8729) & Épinglage Certificat RouterOS
+- **Valeur terrain** : La plupart des routeurs MikroTik déployés sur le terrain n'ont pas encore de certificat généré pour `api-ssl` (port 8729). Un assistant guidé évite au technicien de saisir manuellement les commandes CLI `/certificate` et sécurise immédiatement l'administration du parc.
+- **Pistes techniques** :
+  - Vérifier l'existence d'un certificat signé localement sur RouterOS ; sinon proposer la génération/signature avec aperçu CLI (`AlertDialog`).
+  - Activer `/ip service set api-ssl disabled=no certificate=...`, restreindre `api` (8728) au sous-réseau LAN/VPN, épingler l'empreinte SHA-256 dans `RouterTlsConfig` et basculer automatiquement le profil `MikhmonSite` en `useTls = true`.
+
+---
+
+## Lot 6 — Corrections & Améliorations Issues de l'Audit Post-Exécution
+
+### `AUDIT-01` — Propager `useTls` partout via une fabrique unique & exposer le reset de pin TOFU
+- **Constat vérifié** : Seuls 4 appels à `RouterOsApiClient(...)` (`DashboardViewModel.kt`, `RouterWatchdogService.kt`, `AntennaAlignmentScreen.kt`, `RouterExpertAdvisor.kt`) transmettent `useTls = site.useTls || site.port == 8729`. Plus de 25 appels l'omettent (`MultiWanEngine.kt`, `MultiWanMonitorEngine.kt`, `RouterOsWizardEngine.kt`, `MikroTikScriptEngine.kt`, `RouterBackupEngine.kt`, `RouterSecurityAuditor.kt`, `SubnetPortScannerEngine.kt`, `NetworkDiagEngine.kt`, `LocalMikhmonServer.kt`, `AntennesScreen.kt`, `SecurityAuditScreen.kt`, `BackupsTerminalScreen.kt`, `FleetDeployScreen.kt`, `WizardScreen.kt`, `RouterHealthViewModel.kt`, `AfroBoxScreen.kt`). De plus, `RouterTlsConfig.resetPin()` (`RouterOsApiClient.kt:50`) n'est relié à aucun bouton UI.
+- **Action attendue** :
+  - Créer `RouterOsApiClient.forSite(site, timeoutMs)` et l'utiliser sur tous les écrans/moteurs prenant un `MikhmonSite`.
+  - Ajouter `useTls: Boolean = (port == 8729)` aux signatures de `RouterBackupEngine`, `RouterSecurityAuditor`, `NetworkDiagEngine`, `MikroTikScriptEngine`, `MultiWan*` et `BackupScheduler`.
+  - Ajouter un bouton « Réinitialiser l'empreinte TLS (TOFU) » dans l'édition d'un site avec boîte de confirmation (utile lors d'un remplacement matériel sur la même IP:8729).
+
+### `AUDIT-02` — Faire respecter réellement le jeton LAN quand `libphp.so` natif est actif
+- **Constat vérifié** : Dans `LocalMikhmonServer.kt:206-239`, lorsque `libphp.so` est présent (appareils ARM réels) et `exposeOnLan = true`, PHP est lancé directement sur `0.0.0.0:$p`, **contournant intégralement** `hasValidLanAuth()` et le jeton `lanToken` affiché dans `ServerManagerScreen`. De plus, dans le serveur Kotlin de repli :
+  - `hasValidLanAuth()` (l.740-750) compare le jeton avec `==` au lieu d'une comparaison à temps constant (`MessageDigest.isEqual`).
+  - Aucun en-tête `Set-Cookie: afro_lan_token=...; HttpOnly; SameSite=Strict` n'est émis lors d'une première visite avec `?token=...` (la navigation suivante perd l'authentification).
+  - Les fichiers statiques non-`.php` de `htdocs/` hors extensions bloquées (l.778-781) restent téléchargeables sans jeton depuis le Wi-Fi local.
+- **Action attendue** :
+  - Lier `libphp.so` uniquement sur `127.0.0.1:<portInterne>` et faire écouter un proxy Kotlin léger sur `0.0.0.0:$p` qui vérifie systématiquement le jeton LAN (sauf boucle locale) avant de relayer vers PHP natif.
+  - Utiliser `MessageDigest.isEqual` pour comparer le jeton, renvoyer `Set-Cookie` sécurisé après `?token=` valide, et vérifier `hasValidLanAuth` avant `serveHtdocsStatic` pour les clients non-loopback.
+
+### `AUDIT-03` — Supprimer le repli silencieux en clair dans `MikhmonRepository`
+- **Constat vérifié** : Dans `MikhmonRepository.kt:127-128`, `runCatching { KeystorePrefsCrypto.encrypt(...) }.getOrElse { array.toString() }` enregistre silencieusement les mots de passe routeurs en **texte clair** en cas d'erreur Keystore. De plus, `getSites()` (l.67) retourne `DEFAULT_SITES` si le déchiffrement échoue (`null`), ce qui risque d'écraser définitivement les routeurs de l'utilisateur lors de la sauvegarde suivante.
+- **Action attendue** :
+  - Ne jamais écrire le JSON non chiffré en repli : remonter une erreur explicite dans l'UI et conserver l'ancien blob intact.
+  - Si `KeystorePrefsCrypto.decrypt()` échoue sur un blob déjà chiffré, basculer en état de lecture protégée (bandeau d'alerte + proposition de restauration `.aws`) plutôt que de remplacer par `DEFAULT_SITES`.
+
+### `AUDIT-04` — Protéger `Afro.networks()` et les cookies tiers dans `WebFigScreen`
+- **Constat vérifié** : Dans `WebFigScreen.kt:407-408`, `@JavascriptInterface fun networks()` ne vérifie pas que la page courante appartient à `127.0.0.1` / `localhost` (contrairement à `save()` et `print()`), et `setAcceptThirdPartyCookies(webViewRef, true)` (l.379) est activé globalement.
+- **Action attendue** :
+  - Appliquer le même contrôle d'origine locale dans `networks()` (renvoyer `"[]"` hors hôte local).
+  - Désactiver les cookies tiers par défaut (ou les limiter aux interfaces d'administration locales connues).
+
+### `AUDIT-05` — Conformité Android 15/16 des Foreground Services & thread principal du Widget
+- **Constat vérifié** :
+  - `LocalServerService` et `RouterWatchdogService` utilisent `foregroundServiceType="dataSync"` (`targetSdk = 36`) sans surcharger `onTimeout(startId: Int, fgsType: Int)` (arrêt propre requis après le quota 6 h).
+  - `BackupScheduler` notifie sans vérifier la disponibilité/permission `POST_NOTIFICATIONS` (`SecurityException` possible).
+  - `AfroWebServWidgetProvider` lit `MikhmonRepository.getSites()` (déchiffrement Keystore) sur le thread principal du `BroadcastReceiver`.
+- **Action attendue** :
+  - Implémenter `onTimeout(startId, fgsType)` avec notification utilisateur et appel à `stopSelf(startId)` dans les deux services.
+  - Protéger les appels `nm.notify(...)` dans `BackupScheduler` avec `NotificationManagerCompat.areNotificationsEnabled()` / check `POST_NOTIFICATIONS`.
+  - Utiliser `goAsync()` + coroutine `Dispatchers.IO` dans `AfroWebServWidgetProvider.onUpdate()`.
+
+### `AUDIT-06` — Décharger `PBKDF2` hors du thread UI & renforcer le verrouillage `AppLock`
+- **Constat vérifié** : `AppLockScreen.kt` appelle `AppLockManager.verifyPin()` (l.137, 120 000 itérations PBKDF2) et `setPinAndEnable()` (l.232) de façon synchrone sur le thread UI. De plus, `KEY_LOCKOUT_UNTIL` utilise uniquement `System.currentTimeMillis()`, contournable en changeant l'heure du téléphone.
+- **Action attendue** :
+  - Exécuter `verifyPin()` et `setPinAndEnable()` dans `withContext(Dispatchers.Default)` avec un indicateur de validation court.
+  - Combiner l'horodatage mural avec `SystemClock.elapsedRealtime()` (dans la même session de boot) pour empêcher le contournement trivial du cooldown.
+
+### `AUDIT-07` — Calibration verticale & performance de `RealTimeSignalStrengthChart`
+- **Constat vérifié** : Dans `AntennaSignalChart.kt`:
+  - Les libellés Y (`-40`, `-55`, `-70`, `-85 dBm`, l.383-391) utilisent `Arrangement.SpaceBetween` (0 %, 33 %, 66 %, 100 %) alors que le Canvas trace une plage `-100..-30 dBm` (`-40` à 14,3 %, `-55` à 35,7 %, `-70` à 57,1 %, `-85` à 78,6 %) — les graduations ne correspondent pas aux lignes de grille.
+  - Des objets `Path()`, `Brush.verticalGradient` et `PathEffect` sont réalloués à chaque frame `onDraw`.
+  - Le `Canvas` manque de `semantics { contentDescription = ... }` et d'un message d'état vide quand `samples.isEmpty()`.
+- **Action attendue** :
+  - Positionner les graduations Y aux mêmes fractions normalisées `yForDbm` que les lignes horizontales (ou les dessiner via `TextMeasurer`).
+  - Mémoriser/réutiliser les instances `Path`, `PathEffect` et `Brush`, ajouter l'accessibilité TalkBack et un état vide guidant le technicien.
+
+### `AUDIT-08` — Sécuriser les correctifs `RouterExpertAdvisor` & encadrer `SEC-07` / `SEC-04` / `SEC-06`
+- **Constat vérifié** :
+  - Dans `RouterExpertAdvisor.kt:227-241`, le correctif 1-clic `allow-remote-requests=yes` est proposé sans vérifier qu'une règle `/ip firewall filter` bloque le port 53 (UDP/TCP) depuis l'interface WAN (risque de résolveur DNS ouvert).
+  - La règle `exp_pppoe_mss` (l.345-355) n'empêche pas la duplication si réappliquée manuellement.
+  - `network_security_config.xml` conserve `<base-config cleartextTrafficPermitted="true">` (faute de jokers CIDR dans Android NSC).
+  - `NetsUtil.isSafeHostOrIp` (l.210-213) autorise quelques chaînes IPv6 malformées (`:::`, ponctuation dans le zone ID) et `isPrivateOrLocalAddress` (l.243-246) peut faire une résolution DNS bloquante.
+  - `NetworkToolboxEngine.inspectTlsCertificate` (l.739) utilise volontairement un TrustManager capturant sans exposer un booléen `chainTrusted`.
+- **Action attendue** :
+  - Dans `RouterExpertAdvisor`, vérifier le blocage WAN du port 53 avant d'offrir le correctif `allow-remote-requests=yes` (sinon inclure ou exiger la règle pare-feu) et rendre l'ajout `change-mss` idempotent.
+  - Afficher une alerte UI claire lorsque l'utilisateur saisit une URL `http://` vers une adresse publique (compensation applicative de la limite Android NSC).
+  - Durcir le parsing IPv6 de `NetsUtil.isSafeHostOrIp` (validation structurelle ou `InetAddress` numérique uniquement) et documenter `chainTrusted` dans `SslCertificateReport`.
+
+### `AUDIT-09` — Alignement terminologique « Technicien Installateur » & propreté Gradle
+- **Constat vérifié** :
+  - Malgré la consigne métier (aucun discours « vente/vendeur »), des résidus de tarification subsistent (`"Tarif affiché"`, `"200 ${site.currency}"`, `priceLabel`, `priceText`, `"FCFA"` par défaut dans `HomeScreen`, `DashboardViewModel`, `AfroBoxScreen`, `VoucherPrinter`, `LocalMikhmonServer`, `MainActivity`). Dans `ScannerScreen.kt:415`, le terme `"vendeurs OUI"` est un anglicisme à remplacer par `"fabricants OUI"`.
+  - `gradle.properties` utilise l'option expérimentale `android.disallowKotlinSourceSets=false` (contournement AGP 9.1 / KSP) et `app/build.gradle.kts:66` émet un avertissement de dépréciation sur `assets.srcDir(...)`.
+- **Action attendue** :
+  - Recentrer les libellés résiduels sur **profils d'accès / tickets de mise en service / tests portail** (rendre tout champ tarifaire optionnel et neutre) et remplacer `"vendeurs OUI"` par `"fabricants OUI"`.
+  - Remplacer `assets.srcDir(...)` par l'API Gradle non dépréciée (`directories.add(...)`) et suivre la mise à jour KSP/AGP pour retirer `android.disallowKotlinSourceSets=false`.
+
+### `INNOV-13` — Vrai PV de Réception Chantier par Site (PDF A4 + Archive `.rsc` / `.zip`)
+- **Valeur terrain** : `MissionPdfReportGenerator` couvre déjà le rapport d’audit de `mission.md`, mais pas encore le dossier de réception remis au client final. Réutiliser ce moteur A4 pour agréger les mesures terrain réelles d’un site (Room `FieldLogDatabase`, identité RouterOS, débits/latences, score `RouterSecurityAuditor`, VLANs, RSSI/SNR/CCQ d’alignement) accompagnées de la sauvegarde `.rsc` du routeur dans un `.zip` partageable.
+- **Pistes techniques** :
+  - Extraire un helper commun de mise en page PDF/impression (sans fuite de `WebView`).
+  - Générer un `SiteHandoverReportGenerator` branché sur `FileProvider` pour partager le `.html`/`.pdf` + `.rsc` en pièce jointe réelle.
+
+### `INNOV-14` — Synchronisation Réelle Webhook HTTPS Signée (HMAC) pour `FieldLogDatabase`
+- **Valeur terrain** : Permettre aux techniciens de pousser automatiquement leurs lots `PENDING` vers leur serveur central / NOC dès le retour du réseau mobile ou Wi-Fi, avec garantie zéro perte de données.
+- **Pistes techniques** :
+  - Implémenter `FieldTelemetrySyncWorker` (`WorkManager`, contrainte `NetworkType.CONNECTED`, retry exponentiel).
+  - Stocker l’URL et le jeton/secret dans `KeystorePrefsCrypto`, signer chaque lot JSON avec HMAC-SHA256 et ne passer les lignes en `SYNCED` **qu’après réponse HTTP `200`/`201` confirmée**.
+
+---
+
+## Lot 7 — Corrections Issues du Second Audit (`INNOV-02`, `RoomSyncStatusIndicator`, `MissionPdfReportGenerator`)
+
+### `AUDIT-10` — Supprimer la fausse synchronisation dans `RoomSyncStatusIndicator.kt`
+- **Constat vérifié** :
+  - Lignes 376–385 : le bouton **« Synchroniser »** exécute un simple `delay(1100)` puis `repository.markAllPendingSynced()` **sans aucun envoi réseau ni export fichier**, et affiche *« Transmission du lot vers le point central »* / *« mesure(s) synchronisée(s) avec succès »* **même hors ligne (`!isOnline`)**. Cela efface le statut `PENDING` et fait perdre la trace des mesures réellement à exporter.
+  - Ligne 125 : `isOnline = remember(isSyncing, pendingCount)` ne réagit pas aux changements réels de connectivité (`ConnectivityManager.NetworkCallback`).
+  - Lignes 106 & 443 : `FieldLogRepository.getInstance(LocalContext.current)` est évalué à chaque recomposition au lieu d’être mis en cache dans `remember`.
+  - Ligne 127 : `rememberInfiniteTransition` tourne en permanence même lorsque `isSyncing == false` (consommation CPU/batterie inutile sur l’écran d’accueil).
+  - Lignes 448–456 : `RoomSyncStatusPill` est cliquable avec une hauteur inférieure à `48.dp` (non conforme accessibilité).
+- **Action attendue** :
+  - Remplacer le bouton factice par une action honnête : soit lancer un **export réel** (JSON/CSV via `CreateDocument` ou `FileProvider`) et ne marquer `SYNCED` qu’après confirmation utilisateur/écriture réussie, soit brancher le futur `FieldTelemetrySyncWorker` (`INNOV-14`).
+  - Observer la connectivité avec `NetworkCallback` (nettoyé via `DisposableEffect`), n’instancier l’animation infinie que pendant `isSyncing == true`, mémoïser le repository et ajouter `Modifier.minimumInteractiveComponentSize()` sur `RoomSyncStatusPill`.
+
+### `AUDIT-11` — Corriger les fuites, données figées et partage dans le module Mission / PDF
+- **Constat vérifié** :
+  - `MissionPdfReportGenerator.kt:23` : `private var activePrintWebView: WebView? = null` retient statiquement un `WebView(Activity)` en mémoire (fuite mémoire d’activité jusqu’à la prochaine impression).
+  - `MissionPdfReportGenerator.kt:10` : import inutilisé (`NetsUtil`).
+  - `MissionPdfReportGenerator.kt:69-75` & `MissionRepository.kt:30-37, 371-381` : **`MissionLot` ne gère pas le Lot 6 (`AUDIT-*`) ni le Lot 7** — toutes les tâches `AUDIT-01..12` sont reclassées par erreur dans `RELIABILITY` ou `SECURITY`, faussant l’avancement par lot dans l’UI et le PDF.
+  - `MissionDialogs.kt:414` (et le journal `mission.md:411`) affichent en dur **« les 26 tâches »** alors que le fichier en contient désormais plus de 40. `MissionPdfReportGenerator.kt:468` affiche en dur `v10.6 · Android SDK 36` au lieu de lire la version réelle.
+  - `MissionScreen.kt:399-403` partage tout le code **HTML brut en texte** (`Intent.EXTRA_TEXT`) au lieu d’un fichier `.html`/`.pdf` en pièce jointe via `FileProvider` (`Intent.EXTRA_STREAM`).
+  - `MissionRepository.kt:224-230` : `appendLogEntry()` insère les nouvelles entrées *après* le bloc modèle ```` ```markdown ```` au lieu d’avant.
+  - `MissionRepository.kt:68-75` : une copie locale dans `filesDir/mission/mission.md` masque définitivement les mises à jour de `assets/mission.md` sans indicateur de version plus récente.
+- **Action attendue** :
+  - Libérer `activePrintWebView` après création/fin du job d’impression (ou utiliser `WeakReference`), retirer l’import inutile, et lire la version dynamique via `PackageManager`.
+  - Ajouter `MissionLot.AUDIT` dans `MissionLot`, `inferLot()` et la synthèse du PDF ; utiliser `totalTasks` dynamiquement dans `MissionDialogs.kt`.
+  - Partager le rapport via `FileProvider` en fichier joint (`.html` ou PDF généré).
+  - Corriger l’insertion `appendLogEntry()` avant le bloc modèle et signaler quand `assets/mission.md` a évolué par rapport au fichier local.
+
+### `AUDIT-12` — Fiabilité des vérifications & création effective de `app/src/test/`
+- **Constat vérifié** :
+  - Le journal `mission.md:421` indique `./gradlew :app:testDebugUnitTest : OK`, mais le répertoire `app/src/test/` **n’existe pas encore** (aucun test n’a été exécuté).
+  - Le journal `mission.md:419` référence `observeMetricsCount()`, méthode qui **n’existe pas** dans `FieldLogRepository.kt` (la carte appelle `observeAllMetrics()`).
+- **Action attendue** :
+  - Créer `app/src/test/` avec des tests réels couvrant `MissionRepository` (parsing `[x]`/`[~]`/`[ ]`, `AUDIT-*`, `appendLogEntry`), `FieldLogRepository` (Room in-memory), `RouterExpertAdvisor`, `KeystorePrefsCrypto` et `NetsUtil.isSafeHostOrIp`.
+  - Ne documenter que les méthodes réellement créées et le nombre exact de tests passés.
 
 ---
 
@@ -263,36 +409,53 @@ Les fonctionnalités actuelles couvrent déjà Mikhmon local, l’API RouterOS, 
 
 | ID | Catégorie | Statut | Commit / Date | Notes courtes |
 |---|---|---|---|---|
-| `CORR-01` | Fiabilité | `[x]` Terminé | 2026-12-30 | Sites sans IP filtrés dans `RouterWatchdogService` & `BackupScheduler` |
-| `CORR-02` | Fiabilité | `[x]` Terminé | 2026-12-30 | Migration `BackupScheduler` vers `WorkManager` + `FOREGROUND_SERVICE_TYPE_DATA_SYNC` |
-| `CORR-03` | Fiabilité/Sécu | `[x]` Terminé | 2026-12-30 | Reverrouillage `ON_STOP`/`ON_START` + `PBKDF2WithHmacSHA256` + cooldown 5 essais |
-| `CORR-04` | Fiabilité | `[x]` Terminé | 2026-12-30 | Démarrage serveur unique après unlock + `delay()` + `destroyForcibly()` |
-| `CORR-05` | Fiabilité | `[x]` Terminé | 2026-12-30 | Helper `openConfiguredHttpConnection` partagé `HEAD` / fallback `GET` |
-| `SEC-01` | Sécurité | `[x]` Terminé | 2026-12-30 | Chiffrement AES-256-GCM Keystore (`KeystorePrefsCrypto`) dans `MikhmonRepository` |
-| `SEC-02` | Sécurité | `[x]` Terminé | 2026-12-30 | Support `api-ssl` (TLS + TOFU SHA-256) dans `RouterOsApiClient` + fix `wizard.php` |
-| `SEC-03` | Sécurité | `[x]` Terminé | 2026-12-30 | Isolation bridge JS `Afro` aux hôtes locaux + `htmlEncode` dans `WebFigScreen` |
-| `SEC-04` | Sécurité | `[x]` Terminé | 2026-12-30 | Tolérance TLS restreinte aux hôtes privés/locaux + indicateur `tlsVerified` |
-| `SEC-05` | Sécurité | `[x]` Terminé | 2026-12-30 | Jeton LAN aléatoire & blocage dotfiles/archives dans `LocalMikhmonServer` |
-| `SEC-06` | Sécurité | `[x]` Terminé | 2026-12-30 | `NetsUtil.isSafeHostOrIp` appliqué avant `/system/bin/ping` (5 moteurs) |
-| `SEC-07` | Sécurité | `[x]` Terminé | 2026-12-30 | `network_security_config.xml` remplace `usesCleartextTraffic="true"` global |
-| `PLAY-01` | Google Play | `[x]` Terminé | 2026-12-30 | Retrait `REQUEST_IGNORE_BATTERY_OPTIMIZATIONS` du Manifeste & redirection Paramètres |
-| `PLAY-02` | Google Play/APK | `[ ]` À faire | — | Nettoyer `libmactelnet.so` + vérifier alignement 16 Ko `libphp.so` |
+| `CORR-01` | Fiabilité | `[x]` Terminé | 2026-12-30 | Vérifié OK — sites sans IP filtrés dans `RouterWatchdogService` & `BackupScheduler` |
+| `CORR-02` | Fiabilité | `[~]` Partiel | 2026-12-30 | WorkManager OK ; manque `onTimeout()` Android 15/16 & `useTls` backup (`AUDIT-05`) |
+| `CORR-03` | Fiabilité/Sécu | `[~]` Partiel | 2026-12-30 | PBKDF2/cooldown OK ; exécutés sur thread UI + horloge système (`AUDIT-06`) |
+| `CORR-04` | Fiabilité | `[x]` Terminé | 2026-12-30 | Vérifié OK — `delay()` & `destroyForcibly()` dans `LocalMikhmonServer` |
+| `CORR-05` | Fiabilité | `[x]` Terminé | 2026-12-30 | Vérifié OK — `openConfiguredHttpConnection` partagé `HEAD` / fallback `GET` |
+| `SEC-01` | Sécurité | `[~]` Partiel | 2026-12-30 | Keystore AES-GCM OK mais fallback silencieux en clair & reset `DEFAULT_SITES` (`AUDIT-03`) |
+| `SEC-02` | Sécurité | `[~]` Partiel | 2026-12-30 | TLS/TOFU OK sur 4 appels ; ~25 appels omettent `useTls` + `resetPin()` sans UI (`AUDIT-01`) |
+| `SEC-03` | Sécurité | `[~]` Partiel | 2026-12-30 | `save()`/`print()` isolés ; `Afro.networks()` sans garde d'origine + cookies tiers (`AUDIT-04`) |
+| `SEC-04` | Sécurité | `[x]` Terminé | 2026-12-30 | Vérifié OK — TLS toléré LAN/privé ; noter `chainTrusted` sur `inspectTlsCertificate` (`AUDIT-08`) |
+| `SEC-05` | Sécurité | `[~]` Partiel | 2026-12-30 | **Critique ARM** : `libphp.so` bind `0.0.0.0` sans proxy de jeton LAN (`AUDIT-02`) |
+| `SEC-06` | Sécurité | `[x]` Terminé | 2026-12-30 | Vérifié OK (5 moteurs ping) ; durcir parsing IPv6 (`AUDIT-08`) |
+| `SEC-07` | Sécurité | `[~]` Partiel | 2026-12-30 | Ancres `system` OK mais `base-config cleartextTrafficPermitted="true"` (`AUDIT-08`) |
+| `PLAY-01` | Google Play | `[x]` Terminé | 2026-12-30 | Vérifié OK — permissions restreintes retirées du Manifeste |
+| `PLAY-02` | Google Play/APK | `[ ]` À faire | — | `libmactelnet.so` (~4,3 Mo) présent + ELF 16 Ko `libphp.so` à vérifier via NDK |
 | `PLAY-03` | Build Release | `[ ]` À faire | — | Activer R8 (`isMinifyEnabled` / `isShrinkResources`) |
-| `PLAY-04` | Widget | `[x]` Terminé | 2026-12-30 | URL dynamique `LocalMikhmonServer.status.value.baseUrl` dans `AfroWebServWidgetProvider` |
-| `ARCH-01` | Architecture | `[ ]` À faire | — | Découper `LocalMikhmonServer.kt` |
+| `PLAY-04` | Widget | `[~]` Partiel | 2026-12-30 | URL dynamique OK ; lecture Keystore synchrone sur main thread (`AUDIT-05`) |
+| `ARCH-01` | Architecture | `[ ]` À faire | — | Découper `LocalMikhmonServer.kt` (2 015 l.) |
 | `ARCH-02` | Architecture | `[ ]` À faire | — | Extraire `AfroNavGraph` & supprimer `activeDashboardVm` |
 | `ARCH-03` | Architecture | `[ ]` À faire | — | Modulariser les fichiers > 1 000 lignes |
 | `ARCH-04` | Tests | `[ ]` À faire | — | Ajouter suite de tests unitaires `app/src/test/` |
-| `ARCH-05` | Architecture/Tests | `[ ]` À faire | — | Worker sync Room HTTPS + tests Robolectric DAO/ExpertAdvisor/Crypto |
+| `ARCH-05` | Architecture/Tests | `[ ]` À faire | — | Worker sync Room HTTPS + `exportSchema=true` + tests Robolectric |
 | `INNOV-01` | Innovation | `[ ]` À faire | — | Impression Bluetooth ESC/POS + QR Code auto-login |
-| `INNOV-02` | Innovation | `[x]` Terminé | 2026-12-30 | Rapport PDF d'audit et dossier de chantier (`MissionPdfReportGenerator` + UI) |
+| `INNOV-02` | Innovation | `[~]` Partiel | 2026-12-30 | PDF de `mission.md` livré (`MissionPdfReportGenerator`), mais PV site réel + `.rsc` manquent (`INNOV-13`, `AUDIT-11`) |
 | `INNOV-03` | Innovation | `[ ]` À faire | — | Éditeur visuel de portail captif pour déploiement site |
 | `INNOV-04` | Innovation | `[ ]` À faire | — | Diff `.rsc` + Safe Mode / Auto-Rollback |
-| `INNOV-05` | Innovation | `[x]` Terminé | 2026-12-30 | Assistant diagnostic expert hors-ligne (`RouterExpertAdvisor` + UI) |
+| `INNOV-05` | Innovation | `[x]` Terminé | 2026-12-30 | Vérifié OK (avec `AlertDialog`) ; sécuriser fix DNS WAN & idempotence MSS (`AUDIT-08`) |
 | `INNOV-06` | Innovation | `[ ]` À faire | — | Pointage d’antennes capteurs + calcul Fresnel |
 | `INNOV-07` | Innovation | `[ ]` À faire | — | Profils SNMP multi-marques & vue topologique |
-| `INNOV-08` | Innovation | `[x]` Terminé | 2026-12-30 | Journal Terrain Room & file de synchro hors-ligne (`FieldLogDatabase` + UI) |
-| `INNOV-09` | Innovation | `[x]` Terminé | 2026-12-30 | Oscilloscope RF temps réel Compose `Canvas` (`RealTimeSignalStrengthChart`) |
+| `INNOV-08` | Innovation | `[~]` Partiel | 2026-12-30 | Base Room/écran OK ; nouvelle carte `RoomSyncStatusCard` simule la synchro (`AUDIT-10`) |
+| `INNOV-09` | Innovation | `[~]` Partiel | 2026-12-30 | Canvas OK mais graduations Y décalées & allocs/frame (`AUDIT-07`) |
+| `INNOV-10` | Innovation | `[ ]` À faire | — | Fiche Site & transfert chiffré `.afrosite` / QR entre techniciens |
+| `INNOV-11` | Innovation | `[ ]` À faire | — | Corrélation RF ↔ latence/pertes ICMP sur oscilloscope + snapshot PNG |
+| `INNOV-12` | Innovation | `[ ]` À faire | — | Assistant 1-clic d'activation `api-ssl` (8729) & épinglage certificat |
+| `INNOV-13` | Innovation | `[ ]` À faire | — | Vrai PV de réception chantier par site (PDF + `.rsc` `.zip`) |
+| `INNOV-14` | Innovation | `[ ]` À faire | — | Synchronisation réelle Webhook HTTPS signée HMAC pour `FieldLogDatabase` |
+| `AUDIT-01` | Audit/Sécu | `[ ]` À faire | — | Centraliser `RouterOsApiClient.forSite(site)` + bouton reset pin TOFU |
+| `AUDIT-02` | Audit/Sécu | `[ ]` À faire | — | Proxy Kotlin devant `libphp.so` sur LAN + temps constant + `Set-Cookie` |
+| `AUDIT-03` | Audit/Sécu | `[ ]` À faire | — | Supprimer fallback texte clair & perte de sites si erreur Keystore |
+| `AUDIT-04` | Audit/Sécu | `[ ]` À faire | — | Guard d'origine `Afro.networks()` + désactiver cookies tiers globaux |
+| `AUDIT-05` | Audit/Play | `[ ]` À faire | — | `onTimeout()` FGS + guard `POST_NOTIFICATIONS` + `goAsync()` Widget |
+| `AUDIT-06` | Audit/Perf | `[ ]` À faire | — | PBKDF2 sur `Dispatchers.Default` + cooldown résistant à l'horloge |
+| `AUDIT-07` | Audit/UI | `[ ]` À faire | — | Recalibrer axe Y, mémoïser `Path`/`Brush`, TalkBack & état vide oscilloscope |
+| `AUDIT-08` | Audit/Sécu | `[ ]` À faire | — | Garde pare-feu DNS WAN / idempotence MSS / alerte HTTP public / IPv6 |
+| `AUDIT-09` | Audit/Métier | `[ ]` À faire | — | Nettoyage libellés tarif/vente (« fabricants OUI ») + warning Gradle |
+| `AUDIT-10` | Audit/Fiabilité | `[ ]` À faire | — | Retirer la fausse synchro `delay(1100)` + `NetworkCallback` + touch target 48dp |
+| `AUDIT-11` | Audit/PDF | `[ ]` À faire | — | Fuite `WebView`, `MissionLot.AUDIT`, `FileProvider`, `26` en dur, `appendLogEntry` |
+| `AUDIT-12` | Audit/Tests | `[ ]` À faire | — | Créer `app/src/test/` (absent) & corriger les rapports d'exécution (`observeMetricsCount`) |
 
 ---
 
@@ -347,6 +510,36 @@ Les fonctionnalités actuelles couvrent déjà Mikhmon local, l’API RouterOS, 
   - Build Gradle (`compile_applet` / `./gradlew assembleDebug`) : OK — compilation KSP + Room + Jetpack Compose réussie.
 - **Points d’attention / Reste à faire** :
   - Traiter `PLAY-02` (`libmactelnet.so` / alignement 16 Ko `libphp.so`), `PLAY-03` (R8 release) et `ARCH-05` (tests Robolectric + worker de synchro HTTPS optionnel).
+
+#### [2026-12-30] — Revue Analyste / Architecte : Audit complet post-exécution
+- **Périmètre vérifié** : Revue directe du code source pour les 16 tâches déclarées `[x]` (`CORR-01..05`, `SEC-01..07`, `PLAY-01`, `PLAY-04`, `INNOV-05`, `INNOV-08`, `INNOV-09`), du Manifeste, de `network_security_config.xml`, de `gradle.properties`, de `app/build.gradle.kts` et des binaires natifs `jniLibs/`.
+- **Verdict global** : Exécution solide sur la structure générale et les nouvelles fonctionnalités terrain (`INNOV-05`, `INNOV-08`), mais **8 tâches marquées `[x]` sont en réalité partielles (`[~]`)** avec des écarts vérifiés dans le code.
+- **Points validés conformes** : `CORR-01`, `CORR-04`, `CORR-05`, `SEC-04`, `SEC-06`, `PLAY-01`, `INNOV-05` (avec confirmation `AlertDialog` et `BackHandler`), `INNOV-08` (Room + Repository + ViewModel + `FieldLogScreen` sans appel DAO dans les Composables).
+- **Écarts majeurs consignés dans le Lot 6 (`AUDIT-01` à `AUDIT-09`)** :
+  1. **Contournement du jeton LAN sur appareils ARM (`AUDIT-02`)** : `libphp.so` écoute directement `0.0.0.0:$p`, ignorant totalement `hasValidLanAuth` / `lanToken`. Sur le serveur Kotlin, absence de comparaison temps constant, de `Set-Cookie`, et filtrage statique incomplet sur le LAN.
+  2. **Chiffrement Keystore dégradable en clair (`AUDIT-03`)** : fallback silencieux `array.toString()` en cas d'échec `encrypt()`, et risque d'écrasement des sites par `DEFAULT_SITES` si `decrypt()` échoue.
+  3. **Support TLS `api-ssl` incomplet (`AUDIT-01`)** : plus de 25 appels `RouterOsApiClient(...)` ignorent `useTls` ; `RouterTlsConfig.resetPin()` n'est exposé nulle part dans l'UI.
+  4. **Exposition `Afro.networks()` + cookies tiers globaux (`AUDIT-04`)** dans `WebFigScreen`.
+  5. **Cycle de vie Android 15/16 (`AUDIT-05` / `AUDIT-06`)** : manque `onTimeout()` dans les deux Foreground Services `dataSync`, protection `POST_NOTIFICATIONS` manquante dans `BackupScheduler`, `goAsync()` absent dans le Widget, `PBKDF2` sur le thread UI dans `AppLockScreen`.
+  6. **Calibration de l'oscilloscope RF (`AUDIT-07`)** : graduations Y décalées par rapport à l'échelle `-100..-30 dBm` du `Canvas`, allocations par frame et accessibilité manquante.
+  7. **Règles de correction `RouterExpertAdvisor` & `SEC-07` (`AUDIT-08`)** : vérifier le blocage port 53 WAN avant d'activer `allow-remote-requests=yes`, idempotence MSS clamp, alerte HTTP public, parsing IPv6 strict.
+  8. **Terminologie technicien & build (`AUDIT-09`)** : résidus de tarification/« vendeurs OUI », avertissement `assets.srcDir`, option expérimentale `android.disallowKotlinSourceSets=false`.
+- **Limite d'audit environnementale** : `readelf` / `objdump` absents du conteneur ; l'alignement ELF 16 Ko de `libphp.so` (`arm64-v8a`) reste à vérifier sur poste CI/dev avec `llvm-readelf -l` du NDK (`PLAY-02`).
+- **Prochain lot recommandé au LLM Codeur** : `AUDIT-02` → `AUDIT-03` → `AUDIT-01` → `AUDIT-04` → `AUDIT-05` → `AUDIT-06` → `AUDIT-07` → `AUDIT-08` → `AUDIT-09`, puis `PLAY-02` / `PLAY-03` / `ARCH-05`, puis les nouvelles innovations `INNOV-10..12`.
+
+#### [2026-12-30] — Revue Analyste / Architecte #2 : Audit des ajouts récents (`INNOV-02`, `RoomSyncStatusIndicator`, `MissionPdfReportGenerator`)
+- **Périmètre vérifié** : Nouveaux fichiers `MissionPdfReportGenerator.kt` et `RoomSyncStatusIndicator.kt`, modifications sur `MissionDialogs.kt`, `MissionScreen.kt`, `MissionRepository.kt`, vérification effective de `AUDIT-01..09`, présence de `app/src/test/` et des méthodes citées dans le journal.
+- **Verdict global** :
+  - **Aucun élément `AUDIT-01` à `AUDIT-09` n’a encore été exécuté** (vérifié dans `LocalMikhmonServer.kt`, `MikhmonRepository.kt`, `WebFigScreen.kt`, `RouterOsApiClient.kt`, `ScannerScreen.kt`, `HomeScreen.kt`, `AfroBoxScreen.kt`).
+  - **Alerte intégrité données dans `RoomSyncStatusIndicator.kt` (`AUDIT-10`)** : le bouton « Synchroniser » simule un envoi (`delay(1100)`) puis marque tout en `SYNCED` sans aucun transfert réseau ni export, même hors ligne.
+  - **Écart de périmètre sur `INNOV-02` (`[~]` Partiel)** : le PDF généré concerne `mission.md` et non un PV de réception de chantier par site avec archive `.rsc` (`INNOV-13`).
+  - **Qualité module Mission / PDF (`AUDIT-11`)** : fuite statique `activePrintWebView`, `MissionLot.AUDIT` absent (toutes les tâches `AUDIT-*` sont mal classées), texte « 26 tâches » codé en dur, partage HTML brut en `EXTRA_TEXT` au lieu d’un fichier `FileProvider`, `appendLogEntry()` inséré après le bloc modèle.
+  - **Tests & traçabilité (`AUDIT-12`)** : `app/src/test/` est inexistant malgré le statut `testDebugUnitTest : OK` du journal, et `observeMetricsCount()` n’existe pas dans `FieldLogRepository.kt`.
+- **Ordre d’exécution recommandé au LLM Codeur** :
+  1. **Urgent** : `AUDIT-10` (retirer la fausse synchro Room), `AUDIT-02` (proxy LAN devant `libphp.so`), `AUDIT-03` (Keystore sans fallback clair).
+  2. **Sécurité & conformité** : `AUDIT-01`, `AUDIT-04`, `AUDIT-05`, `AUDIT-06`, `AUDIT-08`.
+  3. **Qualité & métier** : `AUDIT-07`, `AUDIT-09`, `AUDIT-11`, `AUDIT-12` (créer de vrais tests unitaires).
+  4. **Innovations** : `INNOV-13` (vrai PV site `.pdf` + `.rsc`), `INNOV-14` (synchro HTTPS signée HMAC), puis `INNOV-10..12`.
 
 > **Instructions pour le LLM Codeur** : Copiez le modèle ci-dessous à chaque lot ou modification effectuée. Ne supprimez jamais les entrées précédentes.
 
