@@ -185,6 +185,9 @@ object NetworkDiagEngine {
         mac: String,
         interfaceName: String
     ): Pair<Boolean, String> = withContext(Dispatchers.IO) {
+        if (host.isBlank()) {
+            return@withContext false to "Aucun routeur MikroTik configuré (IP vide)."
+        }
         val cleanMac = normalizeMac(mac)
         if (!isValidMac(cleanMac)) {
             return@withContext false to "Adresse MAC invalide ($mac)"
@@ -208,6 +211,73 @@ object NetworkDiagEngine {
         }
     }
 
+    suspend fun discoverLocalArpDevices(context: Context): List<WolDevice> = withContext(Dispatchers.IO) {
+        val ouiMap = hashMapOf<String, String>()
+        runCatching {
+            context.assets.open("oui.txt").bufferedReader().useLines { lines ->
+                lines.forEach { line ->
+                    val tab = line.indexOf('\t')
+                    if (tab > 0) {
+                        ouiMap[line.substring(0, tab).uppercase(Locale.ROOT)] = line.substring(tab + 1).trim()
+                    }
+                }
+            }
+        }
+        fun lookupVendor(mac: String): String {
+            val hex = mac.uppercase(Locale.ROOT).filter { it in '0'..'9' || it in 'A'..'F' }
+            return if (hex.length >= 6) ouiMap[hex.substring(0, 6)].orEmpty() else ""
+        }
+
+        val devices = linkedMapOf<String, WolDevice>()
+        val macRegex = Regex("""([0-9a-fA-F]{2}:){5}[0-9a-fA-F]{2}""")
+        runCatching {
+            val proc = ProcessBuilder("/system/bin/ip", "neigh", "show").redirectErrorStream(true).start()
+            val lines = BufferedReader(InputStreamReader(proc.inputStream)).use { it.readLines() }
+            proc.waitFor()
+            lines.forEach { line ->
+                val parts = line.trim().split(Regex("\\s+"))
+                val ip = parts.firstOrNull().orEmpty()
+                val rawMac = macRegex.find(line)?.value.orEmpty()
+                val mac = normalizeMac(rawMac)
+                if (ip.count { it == '.' } == 3 && !ip.startsWith("127.") && isValidMac(mac)) {
+                    val vendor = lookupVendor(mac)
+                    val label = if (vendor.isNotBlank()) "$vendor ($ip)" else "Hôte LAN ($ip)"
+                    devices[mac] = WolDevice(
+                        id = "lan_${mac.replace(":", "")}",
+                        name = label,
+                        mac = mac,
+                        ip = ip,
+                        broadcastIp = computeSubnetBroadcast(ip)
+                    )
+                }
+            }
+        }
+        runCatching {
+            val f = java.io.File("/proc/net/arp")
+            if (f.canRead()) {
+                f.readLines().drop(1).forEach { line ->
+                    val cols = line.trim().split(Regex("\\s+"))
+                    if (cols.size >= 4) {
+                        val ip = cols[0]
+                        val mac = normalizeMac(cols[3])
+                        if (ip.count { it == '.' } == 3 && mac != "00:00:00:00:00:00" && isValidMac(mac) && mac !in devices) {
+                            val vendor = lookupVendor(mac)
+                            val label = if (vendor.isNotBlank()) "$vendor ($ip)" else "Hôte ARP ($ip)"
+                            devices[mac] = WolDevice(
+                                id = "arp_${mac.replace(":", "")}",
+                                name = label,
+                                mac = mac,
+                                ip = ip,
+                                broadcastIp = computeSubnetBroadcast(ip)
+                            )
+                        }
+                    }
+                }
+            }
+        }
+        devices.values.toList()
+    }
+
     /**
      * Queries DHCP leases and ARP entries from MikroTik to suggest Wake-on-LAN targets.
      */
@@ -217,6 +287,7 @@ object NetworkDiagEngine {
         user: String,
         pass: String
     ): Pair<List<WolDevice>, List<String>> = withContext(Dispatchers.IO) {
+        if (host.isBlank()) return@withContext emptyList<WolDevice>() to emptyList()
         val devices = linkedMapOf<String, WolDevice>()
         val interfaces = mutableListOf<String>()
         val client = RouterOsApiClient(host.trim(), port, timeoutMs = 3500)
@@ -359,6 +430,7 @@ object NetworkDiagEngine {
         target: String,
         maxHops: Int = 20
     ): Pair<Boolean, List<TraceHop>> = withContext(Dispatchers.IO) {
+        if (host.isBlank()) return@withContext false to emptyList()
         val client = RouterOsApiClient(host.trim(), port, timeoutMs = 15000)
         if (!client.connectAndLogin(user.trim(), pass)) {
             client.close()

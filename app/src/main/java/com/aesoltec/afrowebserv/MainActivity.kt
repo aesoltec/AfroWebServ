@@ -82,6 +82,7 @@ import com.aesoltec.afrowebserv.ui.more.ServicesScreen
 import com.aesoltec.afrowebserv.data.network.DiagnosticCsvExporter
 import com.aesoltec.afrowebserv.data.security.AppLockManager
 import com.aesoltec.afrowebserv.ui.network.NetworkDiagnosticsScreen
+import com.aesoltec.afrowebserv.ui.network.NetworkSwissKnifeScreen
 import com.aesoltec.afrowebserv.ui.network.SpeedTestScreen
 import com.aesoltec.afrowebserv.ui.network.SubnetPortScannerScreen
 import com.aesoltec.afrowebserv.ui.network.SubnetVlanScreen
@@ -91,6 +92,7 @@ import com.aesoltec.afrowebserv.ui.noc.MultiWanScreen
 import com.aesoltec.afrowebserv.ui.noc.ScriptRunnerScreen
 import com.aesoltec.afrowebserv.ui.noc.SecurityAuditScreen
 import com.aesoltec.afrowebserv.ui.noc.WanAlertRulesScreen
+import com.aesoltec.afrowebserv.ui.noc.WanFailoverLogScreen
 import com.aesoltec.afrowebserv.ui.noc.WanProbeConfigScreen
 import com.aesoltec.afrowebserv.ui.outils.OutilsScreen
 import com.aesoltec.afrowebserv.ui.scanner.ScannerScreen
@@ -120,10 +122,12 @@ import kotlinx.serialization.Serializable
 @Serializable data class BackupsTerminalRoute(val siteId: String)
 @Serializable data class NetworkDiagRoute(val siteId: String)
 @Serializable object SubnetVlanRoute
+@Serializable object SwissKnifeRoute
 @Serializable data class ScriptRunnerRoute(val siteId: String)
 @Serializable data class MultiWanRoute(val siteId: String = "")
 @Serializable data class WanProbeConfigRoute(val siteId: String = "")
 @Serializable data class WanAlertRulesRoute(val siteId: String = "")
+@Serializable data class WanFailoverLogRoute(val siteId: String = "")
 @Serializable object FleetDeployRoute
 @Serializable data class MoreDetailRoute(val page: String)
 
@@ -531,7 +535,17 @@ class MainActivity : ComponentActivity() {
                                         val siteId = dashboardState.selectedSite?.id.orEmpty()
                                         navController.navigate(MultiWanRoute(siteId))
                                     },
+                                    onRefreshMultiWanWidget = { dashboardViewModel.refreshMultiWanWidget() },
+                                    onOpenWanProbes = {
+                                        val siteId = dashboardState.selectedSite?.id.orEmpty()
+                                        navController.navigate(WanProbeConfigRoute(siteId))
+                                    },
+                                    onOpenFailoverLog = {
+                                        val siteId = dashboardState.selectedSite?.id.orEmpty()
+                                        navController.navigate(WanFailoverLogRoute(siteId))
+                                    },
                                     onOpenPortScanner = { navController.navigate(PortScannerRoute()) },
+                                    onOpenSwissKnife = { navController.navigate(SwissKnifeRoute) },
                                     onExportHeatmapCsv = {
                                         pendingExportData = dashboardViewModel.exportHeatmapCsv()
                                         createCsvDocLauncher.launch("heatmap-ping-resume.csv")
@@ -605,7 +619,7 @@ class MainActivity : ComponentActivity() {
                                         ?: dashboardState.sites.firstOrNull { it.ip.isNotBlank() }
                                         ?: MikhmonSite(
                                             id = "default",
-                                            name = "MikroTik",
+                                            name = "Passerelle / Équipement",
                                             ip = dashboardState.deviceIpInfo?.gatewayIp.orEmpty()
                                         )
                                 OutilsScreen(
@@ -614,6 +628,7 @@ class MainActivity : ComponentActivity() {
                                     onOpenMultiWan = { navController.navigate(MultiWanRoute(fallbackSite().id)) },
                                     onOpenWanProbes = { navController.navigate(WanProbeConfigRoute(fallbackSite().id)) },
                                     onOpenWanAlerts = { navController.navigate(WanAlertRulesRoute(fallbackSite().id)) },
+                                    onOpenFailoverLog = { navController.navigate(WanFailoverLogRoute(fallbackSite().id)) },
                                     onOpenWebFig = {
                                         val target = dashboardState.selectedSite?.ip?.takeIf { it.isNotBlank() }
                                             ?: dashboardState.deviceIpInfo?.gatewayIp.orEmpty()
@@ -633,6 +648,7 @@ class MainActivity : ComponentActivity() {
                                     onOpenNetworkDiag = { navController.navigate(NetworkDiagRoute(fallbackSite().id)) },
                                     onOpenSubnetVlan = { navController.navigate(SubnetVlanRoute) },
                                     onOpenSpeedTest = { navController.navigate(SpeedTestRoute()) },
+                                    onOpenSwissKnife = { navController.navigate(SwissKnifeRoute) },
                                     onExportDiagnosticReportCsv = {
                                         pendingExportData = DiagnosticCsvExporter.buildUnifiedReportCsv(
                                             context = applicationContext,
@@ -805,7 +821,7 @@ class MainActivity : ComponentActivity() {
                                 val route = backStackEntry.toRoute<RouterHealthRoute>()
                                 val site = dashboardState.sites.firstOrNull { it.id == route.siteId }
                                     ?: dashboardState.selectedSite
-                                    ?: MikhmonSite("default", "MikroTik", dashboardState.deviceIpInfo?.gatewayIp.orEmpty())
+                                    ?: MikhmonSite("default", "Passerelle / Équipement", dashboardState.deviceIpInfo?.gatewayIp.orEmpty())
                                 RouterHealthScreen(
                                     site = site,
                                     onNavigateBack = { navController.popBackStack() },
@@ -854,7 +870,7 @@ class MainActivity : ComponentActivity() {
                                 val route = backStackEntry.toRoute<NetworkDiagRoute>()
                                 val site = dashboardState.sites.firstOrNull { it.id == route.siteId }
                                     ?: dashboardState.selectedSite
-                                    ?: MikhmonSite("default", "MikroTik", dashboardState.deviceIpInfo?.gatewayIp.orEmpty())
+                                    ?: MikhmonSite("default", "Passerelle / Équipement", dashboardState.deviceIpInfo?.gatewayIp.orEmpty())
                                 NetworkDiagnosticsScreen(
                                     site = site,
                                     onNavigateBack = { navController.popBackStack() },
@@ -872,6 +888,12 @@ class MainActivity : ComponentActivity() {
                                         pendingExportData = content
                                         createExportDocLauncher.launch(filename)
                                     }
+                                )
+                            }
+
+                            composable<SwissKnifeRoute> {
+                                NetworkSwissKnifeScreen(
+                                    onNavigateBack = { navController.popBackStack() }
                                 )
                             }
 
@@ -905,7 +927,8 @@ class MainActivity : ComponentActivity() {
                                         createExportDocLauncher.launch(filename)
                                     },
                                     onOpenProbeConfig = { navController.navigate(WanProbeConfigRoute(site.id)) },
-                                    onOpenAlertRules = { navController.navigate(WanAlertRulesRoute(site.id)) }
+                                    onOpenAlertRules = { navController.navigate(WanAlertRulesRoute(site.id)) },
+                                    onOpenFailoverLog = { navController.navigate(WanFailoverLogRoute(site.id)) }
                                 )
                             }
 
@@ -932,6 +955,21 @@ class MainActivity : ComponentActivity() {
                                 WanAlertRulesScreen(
                                     site = site,
                                     onNavigateBack = { navController.popBackStack() }
+                                )
+                            }
+
+                            composable<WanFailoverLogRoute> { backStackEntry ->
+                                val route = backStackEntry.toRoute<WanFailoverLogRoute>()
+                                val site = dashboardState.sites.firstOrNull { it.id == route.siteId }
+                                    ?: dashboardState.selectedSite
+                                    ?: MikhmonSite("default", "MikroTik", dashboardState.deviceIpInfo?.gatewayIp.orEmpty())
+                                WanFailoverLogScreen(
+                                    site = site,
+                                    onNavigateBack = { navController.popBackStack() },
+                                    onExportCsv = { csv, filename ->
+                                        pendingExportData = csv
+                                        createCsvDocLauncher.launch(filename)
+                                    }
                                 )
                             }
 

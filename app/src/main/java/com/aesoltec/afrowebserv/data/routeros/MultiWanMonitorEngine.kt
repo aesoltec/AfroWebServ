@@ -114,6 +114,197 @@ data class WanThroughputPoint(
     val latencyMsByWan: Map<String, Float>
 )
 
+enum class WanSwitchoverType(val label: String) {
+    FAILOVER_DOWN("Coupure -> Bascule Failover"),
+    PREEMPT_DEGRADED("Pré-panne / Latence Critique"),
+    WAN_RESTORED("Rétablissement WAN"),
+    MANUAL_SIMULATION("Test Failover Enregistré")
+}
+
+data class WanFailoverIncident(
+    val id: String,
+    val routerName: String,
+    val routerIp: String,
+    val type: WanSwitchoverType,
+    val fromWanName: String,
+    val toWanName: String,
+    val startedAtIso: String,
+    val startedAtMs: Long,
+    val recoveredAtIso: String? = null,
+    val recoveredAtMs: Long? = null,
+    val downtimeSeconds: Long? = null,
+    val triggerReason: String
+)
+
+object WanFailoverLogStore {
+    private const val PREFS = "afro_multiwan_failover_logs"
+    private const val KEY_INCIDENTS = "failover_incidents_json"
+
+    private fun formatIso(ms: Long): String =
+        SimpleDateFormat("yyyy-MM-dd HH:mm:ss", Locale.ROOT).format(Date(ms))
+
+    fun getIncidents(context: Context): List<WanFailoverIncident> {
+        val raw = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getString(KEY_INCIDENTS, null)
+            ?: return emptyList()
+        return runCatching {
+            val arr = JSONArray(raw)
+            (0 until arr.length()).map { i ->
+                val o = arr.getJSONObject(i)
+                WanFailoverIncident(
+                    id = o.optString("id", UUID.randomUUID().toString()),
+                    routerName = o.optString("routerName", "MikroTik"),
+                    routerIp = o.optString("routerIp", ""),
+                    type = runCatching {
+                        WanSwitchoverType.valueOf(o.optString("type", WanSwitchoverType.FAILOVER_DOWN.name))
+                    }.getOrDefault(WanSwitchoverType.FAILOVER_DOWN),
+                    fromWanName = o.optString("fromWan", "WAN1"),
+                    toWanName = o.optString("toWan", "WAN2"),
+                    startedAtIso = o.optString("startedAtIso", ""),
+                    startedAtMs = o.optLong("startedAtMs", 0L),
+                    recoveredAtIso = o.optString("recoveredAtIso", "").ifBlank { null },
+                    recoveredAtMs = if (o.has("recoveredAtMs") && !o.isNull("recoveredAtMs")) o.optLong("recoveredAtMs") else null,
+                    downtimeSeconds = if (o.has("downtimeSec") && !o.isNull("downtimeSec")) o.optLong("downtimeSec") else null,
+                    triggerReason = o.optString("reason", "")
+                )
+            }
+        }.getOrDefault(emptyList())
+    }
+
+    private fun saveIncidents(context: Context, list: List<WanFailoverIncident>) {
+        val arr = JSONArray()
+        list.take(150).forEach { inc ->
+            arr.put(JSONObject().apply {
+                put("id", inc.id)
+                put("routerName", inc.routerName)
+                put("routerIp", inc.routerIp)
+                put("type", inc.type.name)
+                put("fromWan", inc.fromWanName)
+                put("toWan", inc.toWanName)
+                put("startedAtIso", inc.startedAtIso)
+                put("startedAtMs", inc.startedAtMs)
+                put("recoveredAtIso", inc.recoveredAtIso ?: "")
+                if (inc.recoveredAtMs != null) put("recoveredAtMs", inc.recoveredAtMs)
+                if (inc.downtimeSeconds != null) put("downtimeSec", inc.downtimeSeconds)
+                put("reason", inc.triggerReason)
+            })
+        }
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
+            .putString(KEY_INCIDENTS, arr.toString())
+            .apply()
+    }
+
+    fun recordFailoverStart(
+        context: Context,
+        routerName: String,
+        routerIp: String,
+        fromWanName: String,
+        toWanName: String,
+        type: WanSwitchoverType,
+        triggerReason: String
+    ): WanFailoverIncident {
+        val list = getIncidents(context).toMutableList()
+        // Avoid duplicating an already open outage for the same WAN
+        val existingOpen = list.firstOrNull {
+            it.fromWanName.equals(fromWanName, ignoreCase = true) &&
+                it.recoveredAtMs == null &&
+                it.type == type
+        }
+        if (existingOpen != null) return existingOpen
+
+        val now = System.currentTimeMillis()
+        val inc = WanFailoverIncident(
+            id = UUID.randomUUID().toString(),
+            routerName = routerName.ifBlank { "MikroTik" },
+            routerIp = routerIp,
+            type = type,
+            fromWanName = fromWanName,
+            toWanName = toWanName,
+            startedAtIso = formatIso(now),
+            startedAtMs = now,
+            triggerReason = triggerReason
+        )
+        list.add(0, inc)
+        saveIncidents(context, list)
+        return inc
+    }
+
+    fun recordRecovery(
+        context: Context,
+        routerName: String,
+        routerIp: String,
+        wanName: String,
+        reason: String
+    ) {
+        val now = System.currentTimeMillis()
+        val nowIso = formatIso(now)
+        val list = getIncidents(context).toMutableList()
+        var closedAny = false
+        val updated = list.map { inc ->
+            if (inc.fromWanName.equals(wanName, ignoreCase = true) &&
+                inc.recoveredAtMs == null &&
+                (inc.type == WanSwitchoverType.FAILOVER_DOWN ||
+                    inc.type == WanSwitchoverType.PREEMPT_DEGRADED ||
+                    inc.type == WanSwitchoverType.MANUAL_SIMULATION)
+            ) {
+                closedAny = true
+                val dtSec = ((now - inc.startedAtMs) / 1000L).coerceAtLeast(1L)
+                inc.copy(
+                    recoveredAtIso = nowIso,
+                    recoveredAtMs = now,
+                    downtimeSeconds = dtSec
+                )
+            } else inc
+        }.toMutableList()
+
+        if (!closedAny) {
+            updated.add(
+                0,
+                WanFailoverIncident(
+                    id = UUID.randomUUID().toString(),
+                    routerName = routerName.ifBlank { "MikroTik" },
+                    routerIp = routerIp,
+                    type = WanSwitchoverType.WAN_RESTORED,
+                    fromWanName = wanName,
+                    toWanName = wanName,
+                    startedAtIso = nowIso,
+                    startedAtMs = now,
+                    recoveredAtIso = nowIso,
+                    recoveredAtMs = now,
+                    downtimeSeconds = 0L,
+                    triggerReason = reason
+                )
+            )
+        }
+        saveIncidents(context, updated)
+    }
+
+    fun clearAll(context: Context) {
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().remove(KEY_INCIDENTS).apply()
+    }
+
+    fun exportCsv(context: Context): String {
+        val sb = StringBuilder()
+        sb.appendLine("Horodatage_Debut,Routeur,IP,Type_Evenement,WAN_Source,WAN_Cible,Horodatage_Retablissement,Duree_Panne_Sec,Cause")
+        getIncidents(context).forEach { i ->
+            val q = { s: String -> "\"${s.replace("\"", "\"\"")}\"" }
+            sb.appendLine(
+                listOf(
+                    q(i.startedAtIso),
+                    q(i.routerName),
+                    q(i.routerIp),
+                    q(i.type.label),
+                    q(i.fromWanName),
+                    q(i.toWanName),
+                    q(i.recoveredAtIso ?: "En cours"),
+                    i.downtimeSeconds?.toString() ?: "",
+                    q(i.triggerReason)
+                ).joinToString(",")
+            )
+        }
+        return sb.toString()
+    }
+}
+
 object WanProbeStore {
     private const val PREFS = "afro_multiwan_probes_prefs"
     private const val KEY_PROFILES = "probe_profiles_json"
@@ -678,6 +869,35 @@ object MultiWanMonitorEngine {
 
             val isWanDown = !metric.linkUp || metric.checkHostReachable == false || probe?.state == WanLinkHealthState.DOWN
             val wasWanUp = prev == null || (prev.linkUp && prev.checkHostReachable != false)
+
+            val activeBackup = currentMetrics.firstOrNull {
+                it.wanName != metric.wanName && it.linkUp && it.activeDefaultRoute
+            }?.wanName ?: "Backup"
+
+            if (isWanDown) {
+                WanFailoverLogStore.recordFailoverStart(
+                    context = context,
+                    routerName = site?.name ?: "MikroTik",
+                    routerIp = site?.ip ?: "",
+                    fromWanName = "${metric.wanName} (${metric.interfaceName})",
+                    toWanName = activeBackup,
+                    type = WanSwitchoverType.FAILOVER_DOWN,
+                    triggerReason = probe?.summary ?: "Lien ${metric.interfaceName} injoignable (${metric.discoveredGateway.ifBlank { "sans passerelle" }})"
+                )
+            } else if (!wasWanUp || probe?.state == WanLinkHealthState.HEALTHY) {
+                val hasOpenIncident = WanFailoverLogStore.getIncidents(context).any {
+                    it.fromWanName.startsWith(metric.wanName, ignoreCase = true) && it.recoveredAtMs == null
+                }
+                if (!wasWanUp || hasOpenIncident) {
+                    WanFailoverLogStore.recordRecovery(
+                        context = context,
+                        routerName = site?.name ?: "MikroTik",
+                        routerIp = site?.ip ?: "",
+                        wanName = metric.wanName,
+                        reason = probe?.summary ?: "${metric.wanName} rétabli en ligne"
+                    )
+                }
+            }
 
             for (rule in rules) {
                 val matchesTarget = rule.targetWanName.equals("ALL", ignoreCase = true) ||

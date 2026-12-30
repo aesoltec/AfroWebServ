@@ -56,10 +56,14 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.aesoltec.afrowebserv.data.mikhmon.MikhmonRepository
+import com.aesoltec.afrowebserv.data.network.AntennaAlignmentEngine
 import com.aesoltec.afrowebserv.data.network.AntennaBrand
 import com.aesoltec.afrowebserv.data.network.AntennaEngine
 import com.aesoltec.afrowebserv.data.network.DiscoveredAntenna
 import com.aesoltec.afrowebserv.data.network.FleetItem
+import com.aesoltec.afrowebserv.data.network.NetsUtil
+import com.aesoltec.afrowebserv.data.network.SnmpClient
+import com.aesoltec.afrowebserv.data.network.SnmpConfig
 import com.aesoltec.afrowebserv.data.routeros.RouterOsApiClient
 import com.aesoltec.afrowebserv.ui.theme.AfroGoldSecondary
 import com.aesoltec.afrowebserv.ui.theme.AfroGreenPrimary
@@ -138,7 +142,7 @@ fun AntennesScreen(
                     if (isDetecting) {
                         CircularProgressIndicator(color = Color.White, modifier = Modifier.size(22.dp), strokeWidth = 2.dp)
                         Spacer(modifier = Modifier.width(10.dp))
-                        Text("Détection en cours (Ubiquiti + HTTP)…")
+                        Text("Détection multi-marques (MNDP, Ubiquiti, HTTP/S)…")
                     } else {
                         Icon(Icons.Default.Search, contentDescription = null, modifier = Modifier.size(20.dp))
                         Spacer(modifier = Modifier.width(8.dp))
@@ -174,40 +178,67 @@ fun AntennesScreen(
                 }
             }
 
-            // Action 3: Alignement Radio Live MikroTik (SNR / CCQ / Signal / Noise)
+            // Action 3: Alignement Radio Live Multi-marques (Wi-Fi Appareil / SNMP / MikroTik)
             item {
                 Button(
                     onClick = {
                         isReadingRadio = true
                         scope.launch {
+                            val sb = StringBuilder()
+                            val wifi = AntennaAlignmentEngine.readDeviceWifiSignal(context)
+                            if (wifi != null) {
+                                sb.append("Wi-Fi Appareil (${wifi.targetName}) :\n")
+                                sb.append("BSSID: ${wifi.macOrBssid} · ${wifi.channelInfo}\n")
+                                sb.append("Signal: ${wifi.rssiDbm} dBm (${wifi.quality.label}) · Débit: ${wifi.txRate}\n\n")
+                            }
+
                             val repo = MikhmonRepository(context)
-                            val sites = repo.getSites()
+                            val sites = repo.getSites().filter { it.ip.isNotBlank() }
                             val target = sites.firstOrNull { it.id == repo.getSelectedSiteId() } ?: sites.firstOrNull()
-                            if (target == null) {
-                                radioReport = "Aucun routeur MikroTik enregistré dans Mikhmon."
-                            } else {
-                                val client = RouterOsApiClient(target.ip, target.port, timeoutMs = 3000)
-                                if (!client.connectAndLogin(target.user, target.pass)) {
-                                    radioReport = "Impossible de joindre ${target.name} (${target.ip}:${target.port})."
-                                } else {
+                            if (target != null) {
+                                val client = RouterOsApiClient(target.ip, target.port, timeoutMs = 2600)
+                                if (client.connectAndLogin(target.user, target.pass)) {
                                     val classic = client.queryMaps("/interface/wireless/registration-table/print")
                                     val wifiV7 = if (classic.isEmpty()) client.queryMaps("/interface/wifi/registration-table/print") else emptyList()
                                     val rows = classic.ifEmpty { wifiV7 }
-                                    radioReport = if (rows.isEmpty()) {
-                                        "${target.name} : aucun client radio / station connecté actuellement."
+                                    if (rows.isEmpty()) {
+                                        sb.append("${target.name} (${target.ip}) : aucune station radio dans registration-table.")
                                     } else {
-                                        "${target.name} (${rows.size} liaison(s) radio) :\n\n" + rows.take(20).joinToString("\n\n") { m ->
-                                            val mac = m["mac-address"] ?: "?"
-                                            val sig = m["signal-strength"] ?: m["signal"] ?: "—"
-                                            val snr = m["signal-to-noise"] ?: "—"
-                                            val txCcq = m["tx-ccq"] ?: m["ccq"] ?: "—"
-                                            val txRate = m["tx-rate"] ?: "—"
-                                            val rxRate = m["rx-rate"] ?: "—"
-                                            "MAC: $mac\nSignal: $sig | SNR: $snr dB | CCQ: $txCcq%\nTX/RX: $txRate / $rxRate"
-                                        }
+                                        sb.append("${target.name} (${rows.size} liaison(s) radio) :\n\n")
+                                        sb.append(
+                                            rows.take(20).joinToString("\n\n") { m ->
+                                                val mac = m["mac-address"] ?: "?"
+                                                val sig = m["signal-strength"] ?: m["signal"] ?: "—"
+                                                val snr = m["signal-to-noise"] ?: "—"
+                                                val txCcq = m["tx-ccq"] ?: m["ccq"] ?: "—"
+                                                val txRate = m["tx-rate"] ?: "—"
+                                                val rxRate = m["rx-rate"] ?: "—"
+                                                "MAC: $mac\nSignal: $sig | SNR: $snr dB | CCQ: $txCcq%\nTX/RX: $txRate / $rxRate"
+                                            }
+                                        )
+                                    }
+                                } else {
+                                    val gw = target.ip
+                                    val snmp = SnmpClient.pollRouter(SnmpConfig(gw, 161, "public", 1400))
+                                    if (snmp.reachable) {
+                                        sb.append("SNMP ${snmp.sysName} ($gw) : ${snmp.sysDescr.take(70)} · Uptime ${snmp.formattedUptime()}")
+                                    } else {
+                                        sb.append("${target.name} (${target.ip}) non joignable via API/SNMP.")
                                     }
                                 }
                                 client.close()
+                            } else {
+                                val gw = NetsUtil.getSuggestedRouterIp().orEmpty()
+                                if (gw.isNotBlank()) {
+                                    val snmp = SnmpClient.pollRouter(SnmpConfig(gw, 161, "public", 1200))
+                                    if (snmp.reachable) {
+                                        sb.append("Passerelle SNMP ($gw) : ${snmp.sysName} · ${snmp.interfaces.count { it.operUp }} port(s) UP")
+                                    }
+                                }
+                            }
+
+                            radioReport = sb.toString().trim().ifEmpty {
+                                "Connectez-vous en Wi-Fi ou configurez un équipement avec IP pour lire la télémétrie radio."
                             }
                             isReadingRadio = false
                         }
@@ -353,7 +384,8 @@ fun AntennesScreen(
                                 colors = CardDefaults.cardColors(containerColor = Color(0xFFF4F8F6)),
                                 modifier = Modifier.fillMaxWidth().clickable {
                                     showDetectedDialog = false
-                                    onOpenWeb("http://${item.ip}")
+                                    val scheme = if (item.info.contains("HTTPS", ignoreCase = true)) "https" else "http"
+                                    onOpenWeb("$scheme://${item.ip}")
                                 }
                             ) {
                                 Column(modifier = Modifier.padding(10.dp)) {

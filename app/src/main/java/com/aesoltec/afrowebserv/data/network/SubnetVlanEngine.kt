@@ -5,6 +5,13 @@ import org.json.JSONArray
 import org.json.JSONObject
 import java.util.Locale
 
+enum class VendorCliTarget(val label: String, val ext: String) {
+    MIKROTIK("MikroTik RouterOS", "rsc"),
+    CISCO_IOS("Cisco IOS / Catalyst", "txt"),
+    LINUX_NETPLAN("Linux / Netplan", "yaml"),
+    UBIQUITI_EDGEOS("Ubiquiti EdgeOS", "txt")
+}
+
 data class SubnetCalculation(
     val inputIp: String,
     val prefix: Int,
@@ -35,6 +42,44 @@ data class SubnetCalculation(
                 appendLine("/ip pool add name=pool-$prefix-${networkAddress.substringAfterLast('.')} ranges=$poolStart-$poolEnd")
                 appendLine("/ip dhcp-server network add address=$cidr gateway=$firstUsable dns-server=$firstUsable,8.8.8.8")
             }
+        }.trim()
+    }
+
+    fun toVendorSnippet(target: VendorCliTarget, iface: String = "eth0"): String = when (target) {
+        VendorCliTarget.MIKROTIK -> toRouterOsSnippet("bridge1")
+        VendorCliTarget.CISCO_IOS -> buildString {
+            appendLine("! Cisco IOS — Sous-réseau $cidr")
+            appendLine("interface GigabitEthernet0/1")
+            appendLine(" ip address $firstUsable $subnetMask")
+            appendLine(" no shutdown")
+            if (prefix <= 30) {
+                appendLine("ip dhcp pool POOL-${networkAddress.replace('.', '-')}")
+                appendLine(" network $networkAddress $subnetMask")
+                appendLine(" default-router $firstUsable")
+                appendLine(" dns-server $firstUsable 8.8.8.8")
+            }
+        }.trim()
+        VendorCliTarget.LINUX_NETPLAN -> buildString {
+            appendLine("# /etc/netplan/01-lan.yaml — $cidr")
+            appendLine("network:")
+            appendLine("  version: 2")
+            appendLine("  ethernets:")
+            appendLine("    $iface:")
+            appendLine("      addresses: [$firstUsable/$prefix]")
+            appendLine("      nameservers:")
+            appendLine("        addresses: [1.1.1.1, 8.8.8.8]")
+        }.trim()
+        VendorCliTarget.UBIQUITI_EDGEOS -> buildString {
+            appendLine("# Ubiquiti EdgeOS / VyOS — $cidr")
+            appendLine("configure")
+            appendLine("set interfaces ethernet $iface address $firstUsable/$prefix")
+            if (prefix <= 30) {
+                val poolStart = SubnetVlanEngine.longToIp((networkLong + 10L).coerceAtMost(broadcastLong - 1L))
+                val poolEnd = SubnetVlanEngine.longToIp((broadcastLong - 5L).coerceAtLeast(networkLong + 2L))
+                appendLine("set service dhcp-server shared-network-name LAN_$prefix subnet $cidr default-router $firstUsable")
+                appendLine("set service dhcp-server shared-network-name LAN_$prefix subnet $cidr start $poolStart stop $poolEnd")
+            }
+            appendLine("commit ; save")
         }.trim()
     }
 }
@@ -439,6 +484,113 @@ object SubnetVlanEngine {
         }
         sb.appendLine("# Activez le filtrage VLAN uniquement après vérification de votre accès admin :")
         sb.appendLine("# /interface bridge set ${entries.firstOrNull()?.parentInterface ?: "bridge1"} vlan-filtering=yes")
+        return sb.toString().trim()
+    }
+
+    fun generateSplitVendorScript(
+        items: List<SplitSubnetItem>,
+        target: VendorCliTarget,
+        parentIface: String = "bridge1"
+    ): String {
+        if (target == VendorCliTarget.MIKROTIK) return generateSplitRouterOsScript(items, parentIface)
+        val sb = StringBuilder()
+        when (target) {
+            VendorCliTarget.CISCO_IOS -> {
+                sb.appendLine("! Configuration Cisco IOS — Découpage VLSM")
+                items.forEachIndexed { idx, item ->
+                    val mask = longToIp(prefixToMaskLong(item.prefix))
+                    val sub = item.vlanId ?: (idx + 10)
+                    sb.appendLine("interface GigabitEthernet0/1.$sub")
+                    sb.appendLine(" description ${item.name}")
+                    sb.appendLine(" encapsulation dot1Q $sub")
+                    sb.appendLine(" ip address ${item.gateway} $mask")
+                }
+            }
+            VendorCliTarget.LINUX_NETPLAN -> {
+                sb.appendLine("# /etc/netplan/02-vlsm-vlans.yaml")
+                sb.appendLine("network:")
+                sb.appendLine("  version: 2")
+                sb.appendLine("  vlans:")
+                items.forEachIndexed { idx, item ->
+                    val vid = item.vlanId ?: (idx + 10)
+                    sb.appendLine("    vlan$vid:")
+                    sb.appendLine("      id: $vid")
+                    sb.appendLine("      link: eth0")
+                    sb.appendLine("      addresses: [${item.gateway}/${item.prefix}]")
+                }
+            }
+            VendorCliTarget.UBIQUITI_EDGEOS -> {
+                sb.appendLine("# Ubiquiti EdgeOS / VyOS — VLSM")
+                sb.appendLine("configure")
+                items.forEachIndexed { idx, item ->
+                    val vid = item.vlanId ?: (idx + 10)
+                    sb.appendLine("set interfaces ethernet eth0 vif $vid description \"${item.name}\"")
+                    sb.appendLine("set interfaces ethernet eth0 vif $vid address ${item.gateway}/${item.prefix}")
+                }
+                sb.appendLine("commit ; save")
+            }
+            VendorCliTarget.MIKROTIK -> Unit
+        }
+        return sb.toString().trim()
+    }
+
+    fun generateVlanVendorScript(entries: List<VlanPlanEntry>, target: VendorCliTarget): String {
+        if (target == VendorCliTarget.MIKROTIK) return generateVlanRouterOsScript(entries)
+        val sorted = entries.sortedBy { it.vlanId }
+        val sb = StringBuilder()
+        when (target) {
+            VendorCliTarget.CISCO_IOS -> {
+                sb.appendLine("! Plan VLAN Cisco IOS / Catalyst")
+                sorted.forEach { e ->
+                    val parsed = parseCidrInput(e.cidr)
+                    val calc = parsed?.let { calculate(it.first, it.second) }
+                    sb.appendLine("vlan ${e.vlanId}")
+                    sb.appendLine(" name ${e.name.replace(' ', '_')}")
+                    if (calc != null) {
+                        sb.appendLine("interface Vlan${e.vlanId}")
+                        sb.appendLine(" description ${e.name}")
+                        sb.appendLine(" ip address ${calc.firstUsable} ${calc.subnetMask}")
+                        sb.appendLine(" no shutdown")
+                        if (e.enableDhcp && calc.prefix <= 30) {
+                            sb.appendLine("ip dhcp pool VLAN_${e.vlanId}")
+                            sb.appendLine(" network ${calc.networkAddress} ${calc.subnetMask}")
+                            sb.appendLine(" default-router ${calc.firstUsable}")
+                            sb.appendLine(" dns-server ${calc.firstUsable} 8.8.8.8")
+                        }
+                    }
+                    sb.appendLine("!")
+                }
+            }
+            VendorCliTarget.LINUX_NETPLAN -> {
+                sb.appendLine("# /etc/netplan/10-vlans.yaml")
+                sb.appendLine("network:")
+                sb.appendLine("  version: 2")
+                sb.appendLine("  vlans:")
+                sorted.forEach { e ->
+                    val parsed = parseCidrInput(e.cidr)
+                    val calc = parsed?.let { calculate(it.first, it.second) }
+                    val gw = calc?.let { "${it.firstUsable}/${it.prefix}" } ?: e.cidr
+                    sb.appendLine("    vlan.${e.vlanId}:")
+                    sb.appendLine("      id: ${e.vlanId}")
+                    sb.appendLine("      link: eth0")
+                    sb.appendLine("      addresses: [$gw]")
+                }
+            }
+            VendorCliTarget.UBIQUITI_EDGEOS -> {
+                sb.appendLine("# Plan VLAN Ubiquiti EdgeOS")
+                sb.appendLine("configure")
+                sorted.forEach { e ->
+                    val parsed = parseCidrInput(e.cidr)
+                    val calc = parsed?.let { calculate(it.first, it.second) }
+                    sb.appendLine("set interfaces ethernet eth0 vif ${e.vlanId} description \"${e.name}\"")
+                    if (calc != null) {
+                        sb.appendLine("set interfaces ethernet eth0 vif ${e.vlanId} address ${calc.firstUsable}/${calc.prefix}")
+                    }
+                }
+                sb.appendLine("commit ; save")
+            }
+            VendorCliTarget.MIKROTIK -> Unit
+        }
         return sb.toString().trim()
     }
 }

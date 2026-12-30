@@ -16,8 +16,9 @@ import java.util.Locale
 import kotlin.math.roundToInt
 
 enum class SignalSourceMode(val label: String) {
-    MIKROTIK_RADIO("Radio MikroTik"),
-    DEVICE_WIFI("Wi-Fi Appareil")
+    DEVICE_WIFI("Wi-Fi Appareil"),
+    SNMP_CPE("SNMP / IP Universel"),
+    MIKROTIK_RADIO("Radio MikroTik")
 }
 
 enum class SignalQuality(val label: String) {
@@ -363,5 +364,60 @@ object AntennaAlignmentEngine {
                 timestampMs = now
             )
         }
+    }
+
+    suspend fun fetchSnmpCpeSignal(
+        host: String,
+        community: String = "public",
+        context: Context? = null
+    ): Pair<RadioLinkReading?, String?> = withContext(Dispatchers.IO) {
+        val cleanHost = host.trim()
+        if (cleanHost.isEmpty()) {
+            return@withContext null to "Saisissez l'IP de l'antenne, borne Wi-Fi ou passerelle."
+        }
+        // Standard + Vendor RF OIDs: Ubiquiti airMAX (41112.1.4.5.1.5 / .7), MikroTik mtxrWlStat (14988.1.1.1.1.1.4), Cambium ePMP (17713.21.1.2.19)
+        val probe = SnmpClient.probeCustomOids(
+            host = cleanHost,
+            community = community.ifBlank { "public" },
+            subtreeOids = listOf(
+                "1.3.6.1.4.1.41112.1.4.5.1.5", // UBNT StaSignal
+                "1.3.6.1.4.1.41112.1.4.5.1.8", // UBNT NoiseFloor
+                "1.3.6.1.4.1.41112.1.4.5.1.7", // UBNT CCQ
+                "1.3.6.1.4.1.14988.1.1.1.1.1.4", // MikroTik Signal Strength
+                "1.3.6.1.4.1.14988.1.1.1.2.1.3", // MikroTik Reg Signal
+                "1.3.6.1.4.1.17713.21.1.2.19"    // Cambium ePMP RSSI
+            )
+        )
+        if (!probe.reachable) {
+            return@withContext null to "SNMP injoignable sur $cleanHost:161 (communauté '${community.ifBlank { "public" }}'). Basculez sur « Wi-Fi Appareil » ou activez SNMP sur la CPE."
+        }
+
+        val rssiCandidate = probe.valuesByOid.entries.firstOrNull { (_, v) -> v in -120L..-10L }?.value?.toInt()
+        val ccqCandidate = probe.valuesByOid.entries.firstOrNull { (oid, v) ->
+            oid.startsWith("1.3.6.1.4.1.41112.1.4.5.1.7") && v in 0L..100L
+        }?.value?.toInt()
+
+        val localWifi = context?.let { readDeviceWifiSignal(it) }
+        val finalRssi = rssiCandidate ?: localWifi?.rssiDbm
+        if (finalRssi == null) {
+            return@withContext null to "${probe.sysName} joignable en SNMP (${probe.responseMs} ms), mais aucune OID RSSI radio exposée."
+        }
+
+        val reading = RadioLinkReading(
+            id = "snmp_$cleanHost",
+            sourceMode = SignalSourceMode.SNMP_CPE,
+            targetName = probe.sysName.ifBlank { cleanHost },
+            macOrBssid = cleanHost,
+            interfaceName = "SNMP (${probe.responseMs} ms)",
+            rssiDbm = finalRssi,
+            snrDb = localWifi?.snrDb,
+            txCcq = ccqCandidate,
+            txRate = if (rssiCandidate != null) "MIB RF" else (localWifi?.txRate ?: "SNMP"),
+            rxRate = "${probe.responseMs} ms RTT",
+            channelInfo = probe.sysDescr.lineSequence().firstOrNull()?.take(36) ?: "SNMP v2c",
+            uptime = "En ligne",
+            timestampMs = System.currentTimeMillis()
+        )
+        reading to null
     }
 }

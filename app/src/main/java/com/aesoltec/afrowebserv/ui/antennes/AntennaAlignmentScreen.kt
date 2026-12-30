@@ -139,12 +139,12 @@ fun AntennaAlignmentScreen(
     val context = LocalContext.current
     val lifecycleOwner = LocalLifecycleOwner.current
     val repo = remember { MikhmonRepository(context) }
-    val sites = remember { repo.getSites() }
+    val sites = remember { repo.getSites().filter { it.ip.isNotBlank() } }
     val beeper = remember { AcousticAlignmentBeeper() }
 
     var sourceMode by remember {
         mutableStateOf(
-            if (sites.isNotEmpty()) SignalSourceMode.MIKROTIK_RADIO else SignalSourceMode.DEVICE_WIFI
+            if (sites.isNotEmpty() && initialSiteId.isNotBlank()) SignalSourceMode.MIKROTIK_RADIO else SignalSourceMode.DEVICE_WIFI
         )
     }
     var selectedSite by remember {
@@ -154,6 +154,10 @@ fun AntennaAlignmentScreen(
                 ?: sites.firstOrNull()
         )
     }
+    var snmpHost by remember {
+        mutableStateOf(com.aesoltec.afrowebserv.data.network.NetsUtil.getSuggestedRouterIp().orEmpty())
+    }
+    var snmpCommunity by remember { mutableStateOf("public") }
 
     var isLive by remember { mutableStateOf(true) }
     var isScreenVisible by remember { mutableStateOf(true) }
@@ -239,50 +243,70 @@ fun AntennaAlignmentScreen(
         )
     }
 
-    // Continuous live polling loop (device Wi-Fi or MikroTik API)
-    LaunchedEffect(sourceMode, selectedSite?.id, isLive, isScreenVisible, refreshNonce) {
+    // Continuous live polling loop (device Wi-Fi, universal SNMP CPE, or MikroTik API)
+    LaunchedEffect(sourceMode, selectedSite?.id, snmpHost, snmpCommunity, isLive, isScreenVisible, refreshNonce) {
         if (!isLive || !isScreenVisible) return@LaunchedEffect
         var client: RouterOsApiClient? = null
         try {
             while (isActive && isLive && isScreenVisible) {
                 var nextReading: RadioLinkReading? = null
-                if (sourceMode == SignalSourceMode.DEVICE_WIFI) {
-                    client?.close()
-                    client = null
-                    val wifi = AntennaAlignmentEngine.readDeviceWifiSignal(context)
-                    if (wifi == null) {
-                        statusError = "Wi-Fi appareil désactivé ou non connecté à un point d'accès."
-                        availableStations = emptyList()
-                    } else {
-                        statusError = null
-                        availableStations = listOf(wifi)
-                        nextReading = wifi
-                    }
-                } else {
-                    val site = selectedSite
-                    if (site == null) {
-                        statusError = "Aucun routeur MikroTik enregistré. Basculez sur « Wi-Fi Appareil » ou ajoutez un routeur."
-                        availableStations = emptyList()
-                    } else {
-                        val activeClient = client ?: RouterOsApiClient(site.ip, site.port, timeoutMs = 2500).also {
-                            client = it
-                        }
-                        val ok = activeClient.connectAndLogin(site.user, site.pass)
-                        if (!ok) {
-                            activeClient.close()
-                            client = null
-                            statusError = "Connexion impossible à ${site.name} (${site.ip}:${site.port}). Vérifiez la liaison LAN/VPN."
+                when (sourceMode) {
+                    SignalSourceMode.DEVICE_WIFI -> {
+                        client?.close()
+                        client = null
+                        val wifi = AntennaAlignmentEngine.readDeviceWifiSignal(context)
+                        if (wifi == null) {
+                            statusError = "Wi-Fi appareil désactivé ou non connecté à un point d'accès."
                             availableStations = emptyList()
                         } else {
-                            val links = AntennaAlignmentEngine.fetchMikrotikRadioLinks(activeClient, site.name)
-                            availableStations = links
-                            if (links.isEmpty()) {
-                                statusError = "${site.name} joignable, mais aucune station radio active dans registration-table."
+                            statusError = null
+                            availableStations = listOf(wifi)
+                            nextReading = wifi
+                        }
+                    }
+                    SignalSourceMode.SNMP_CPE -> {
+                        client?.close()
+                        client = null
+                        val (reading, err) = AntennaAlignmentEngine.fetchSnmpCpeSignal(
+                            host = snmpHost,
+                            community = snmpCommunity,
+                            context = context
+                        )
+                        if (reading == null) {
+                            statusError = err
+                            availableStations = emptyList()
+                        } else {
+                            statusError = null
+                            availableStations = listOf(reading)
+                            nextReading = reading
+                        }
+                    }
+                    SignalSourceMode.MIKROTIK_RADIO -> {
+                        val site = selectedSite
+                        if (site == null || site.ip.isBlank()) {
+                            statusError = "Aucun routeur MikroTik avec IP renseignée. Utilisez « Wi-Fi Appareil » ou « SNMP / IP Universel »."
+                            availableStations = emptyList()
+                        } else {
+                            val activeClient = client ?: RouterOsApiClient(site.ip, site.port, timeoutMs = 2500).also {
+                                client = it
+                            }
+                            val ok = activeClient.connectAndLogin(site.user, site.pass)
+                            if (!ok) {
+                                activeClient.close()
+                                client = null
+                                statusError = "Connexion impossible à ${site.name} (${site.ip}:${site.port}). Vérifiez la liaison LAN/VPN."
+                                availableStations = emptyList()
                             } else {
-                                statusError = null
-                                nextReading = links.firstOrNull { it.id == selectedStationId } ?: links.first()
-                                if (selectedStationId != nextReading.id) {
-                                    selectedStationId = nextReading.id
+                                val links = AntennaAlignmentEngine.fetchMikrotikRadioLinks(activeClient, site.name)
+                                availableStations = links
+                                if (links.isEmpty()) {
+                                    statusError = "${site.name} joignable, mais aucune station radio active dans registration-table."
+                                } else {
+                                    statusError = null
+                                    nextReading = links.firstOrNull { it.id == selectedStationId } ?: links.first()
+                                    if (selectedStationId != nextReading.id) {
+                                        selectedStationId = nextReading.id
+                                    }
                                 }
                             }
                         }
@@ -309,7 +333,7 @@ fun AntennaAlignmentScreen(
                     currentReading = null
                 }
 
-                delay(if (sourceMode == SignalSourceMode.DEVICE_WIFI) 650L else 950L)
+                delay(if (sourceMode == SignalSourceMode.DEVICE_WIFI) 650L else 1000L)
             }
         } finally {
             client?.close()
@@ -392,37 +416,16 @@ fun AntennaAlignmentScreen(
                         verticalArrangement = Arrangement.spacedBy(10.dp)
                     ) {
                         Text(
-                            text = "Source de mesure RF",
+                            text = "Source de mesure RF (Multi-marques)",
                             style = MaterialTheme.typography.titleMedium,
                             fontWeight = FontWeight.Bold,
                             color = AfroTextInk
                         )
 
                         Row(
-                            modifier = Modifier.fillMaxWidth(),
+                            modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
                             horizontalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
-                            FilterChip(
-                                selected = sourceMode == SignalSourceMode.MIKROTIK_RADIO,
-                                onClick = {
-                                    sourceMode = SignalSourceMode.MIKROTIK_RADIO
-                                    signalHistory.clear()
-                                    peakRssiDbm = null
-                                    currentReading = null
-                                    refreshNonce++
-                                },
-                                leadingIcon = {
-                                    Icon(Icons.Default.Router, contentDescription = null, modifier = Modifier.size(16.dp))
-                                },
-                                label = { Text("Radio MikroTik", fontWeight = FontWeight.SemiBold) },
-                                colors = FilterChipDefaults.filterChipColors(
-                                    selectedContainerColor = AfroGreenPrimary,
-                                    selectedLabelColor = Color.White,
-                                    selectedLeadingIconColor = Color.White
-                                ),
-                                modifier = Modifier.weight(1f).testTag("chip_source_mikrotik")
-                            )
-
                             FilterChip(
                                 selected = sourceMode == SignalSourceMode.DEVICE_WIFI,
                                 onClick = {
@@ -441,8 +444,73 @@ fun AntennaAlignmentScreen(
                                     selectedLabelColor = Color.White,
                                     selectedLeadingIconColor = Color.White
                                 ),
-                                modifier = Modifier.weight(1f).testTag("chip_source_wifi")
+                                modifier = Modifier.testTag("chip_source_wifi")
                             )
+
+                            FilterChip(
+                                selected = sourceMode == SignalSourceMode.SNMP_CPE,
+                                onClick = {
+                                    sourceMode = SignalSourceMode.SNMP_CPE
+                                    signalHistory.clear()
+                                    peakRssiDbm = null
+                                    currentReading = null
+                                    refreshNonce++
+                                },
+                                leadingIcon = {
+                                    Icon(Icons.Default.GraphicEq, contentDescription = null, modifier = Modifier.size(16.dp))
+                                },
+                                label = { Text("SNMP / IP Universel", fontWeight = FontWeight.SemiBold) },
+                                colors = FilterChipDefaults.filterChipColors(
+                                    selectedContainerColor = AfroGreenPrimary,
+                                    selectedLabelColor = Color.White,
+                                    selectedLeadingIconColor = Color.White
+                                ),
+                                modifier = Modifier.testTag("chip_source_snmp_cpe")
+                            )
+
+                            FilterChip(
+                                selected = sourceMode == SignalSourceMode.MIKROTIK_RADIO,
+                                onClick = {
+                                    sourceMode = SignalSourceMode.MIKROTIK_RADIO
+                                    signalHistory.clear()
+                                    peakRssiDbm = null
+                                    currentReading = null
+                                    refreshNonce++
+                                },
+                                leadingIcon = {
+                                    Icon(Icons.Default.Router, contentDescription = null, modifier = Modifier.size(16.dp))
+                                },
+                                label = { Text("Radio MikroTik", fontWeight = FontWeight.SemiBold) },
+                                colors = FilterChipDefaults.filterChipColors(
+                                    selectedContainerColor = AfroGreenPrimary,
+                                    selectedLabelColor = Color.White,
+                                    selectedLeadingIconColor = Color.White
+                                ),
+                                modifier = Modifier.testTag("chip_source_mikrotik")
+                            )
+                        }
+
+                        if (sourceMode == SignalSourceMode.SNMP_CPE) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                OutlinedTextField(
+                                    value = snmpHost,
+                                    onValueChange = { snmpHost = it },
+                                    label = { Text("IP Antenne / CPE / AP") },
+                                    placeholder = { Text("Ubiquiti, Cambium, TP-Link…") },
+                                    singleLine = true,
+                                    modifier = Modifier.weight(1.4f).testTag("input_align_snmp_host")
+                                )
+                                OutlinedTextField(
+                                    value = snmpCommunity,
+                                    onValueChange = { snmpCommunity = it },
+                                    label = { Text("SNMP") },
+                                    singleLine = true,
+                                    modifier = Modifier.weight(0.75f).testTag("input_align_snmp_comm")
+                                )
+                            }
                         }
 
                         if (sourceMode == SignalSourceMode.MIKROTIK_RADIO && sites.isNotEmpty()) {

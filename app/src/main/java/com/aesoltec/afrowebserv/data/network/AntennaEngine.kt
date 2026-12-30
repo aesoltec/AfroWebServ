@@ -5,6 +5,8 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.sync.Semaphore
+import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.withContext
 import java.io.IOException
 import java.net.DatagramPacket
@@ -13,7 +15,13 @@ import java.net.InetAddress
 import java.net.InetSocketAddress
 import java.net.Socket
 import java.net.SocketTimeoutException
+import java.security.SecureRandom
+import java.security.cert.X509Certificate
 import java.util.Locale
+import javax.net.ssl.SSLContext
+import javax.net.ssl.SSLSocket
+import javax.net.ssl.TrustManager
+import javax.net.ssl.X509TrustManager
 
 data class AntennaBrand(
     val name: String,
@@ -42,14 +50,39 @@ class AntennaEngine(private val context: Context) {
             "LiteBeam, NanoStation, PowerBeam, Rocket 5AC, LiteAP : identifiants d'usine ubnt / ubnt. Certains modèles utilisent 192.168.1.1. Les firmwares récents imposent de changer le mot de passe."
         ),
         AntennaBrand(
+            "MikroTik",
+            "192.168.88.1",
+            "Utilisateur admin, mot de passe sur l'étiquette des modèles récents. Permet la configuration automatique en point d'accès transparent (AP)."
+        ),
+        AntennaBrand(
+            "TP-Link (Pharos / Omada)",
+            "192.168.0.254",
+            "CPE210 / CPE510 / EAP : 192.168.0.254 ou DHCP. Identifiants par défaut admin / admin (PharosOS ou Omada Controller)."
+        ),
+        AntennaBrand(
+            "Cambium (ePMP)",
+            "192.168.0.1",
+            "ePMP / Force / cnPilot : interface web sur 192.168.0.1 ou 169.254.1.1 (gestion secours). Identifiants par défaut admin / admin."
+        ),
+        AntennaBrand(
+            "Grandstream",
+            "https://192.168.1.2",
+            "GWN76xx/ELR : adresse reçue par DHCP (192.168.1.2 est habituelle). Sinon https://gwn_<MAC sans deux-points>.local. Utilisateur admin, mot de passe sur l'étiquette."
+        ),
+        AntennaBrand(
             "Cudy",
             "192.168.10.1",
             "Essayez aussi cudy.net. Certains modèles fibre utilisent 192.168.1.1. Mot de passe sur l'étiquette ou configuré au premier démarrage."
         ),
         AntennaBrand(
-            "Grandstream",
-            "https://192.168.1.2",
-            "GWN76xx/ELR : adresse reçue par DHCP (192.168.1.2 est habituelle). Sinon https://gwn_<MAC sans deux-points>.local. Utilisateur admin, mot de passe sur l'étiquette (5 erreurs bloquent 15 min)."
+            "Teltonika (RutOS)",
+            "192.168.1.1",
+            "RUT240 / RUT950 / RUTX : routeurs 4G/5G industriels, interface web HTTP/HTTPS sur 192.168.1.1 (SNMP & Modbus supportés)."
+        ),
+        AntennaBrand(
+            "OpenWrt / LuCI",
+            "192.168.1.1",
+            "Firmware open-source multi-constructeurs : interface LuCI sur 192.168.1.1 (utilisateur root) et SSH port 22."
         ),
         AntennaBrand(
             "Comfast",
@@ -65,11 +98,6 @@ class AntennaEngine(private val context: Context) {
             "Wavlink",
             "192.168.10.1",
             "Essayez aussi wavlogin.link. Voir l'étiquette pour le mot de passe initial."
-        ),
-        AntennaBrand(
-            "MikroTik",
-            "192.168.88.1",
-            "Utilisateur admin, mot de passe sur l'étiquette des modèles récents. Permet la configuration automatique en point d'accès transparent (AP)."
         )
     )
 
@@ -77,17 +105,34 @@ class AntennaEngine(private val context: Context) {
         val found = mutableMapOf<String, String>()
         val nets = NetsUtil.getLocalNetworks()
 
+        // 0. MikroTik MNDP discovery (UDP 5678) across all local broadcasts
+        runCatching {
+            val mndpRouters = MndpDiscovery.discover(nets.map { it.broadcast }, timeoutMs = 1800, context = context)
+            synchronized(found) {
+                mndpRouters.forEach { r ->
+                    if (r.ip.isNotBlank()) {
+                        found[r.ip] = "MikroTik ${r.boardName} ${r.identity} (${r.version})".trim()
+                    }
+                }
+            }
+        }
+
+        val sem = Semaphore(48)
         for (net in nets) {
             // 1. Ubiquiti UDP 10001
             detectUbiquiti(net.broadcast, found)
 
-            // 2. HTTP probing on subnet /24
+            // 2. HTTP / HTTPS / quick SNMP probing on subnet /24
             val prefix = net.subnet.removeSuffix("0/24")
             coroutineScope {
                 val deferreds = (1..254).map { i ->
                     async {
-                        val ip = "$prefix$i"
-                        probeHttp(ip, found)
+                        sem.withPermit {
+                            val ip = "$prefix$i"
+                            if (!found.containsKey(ip)) {
+                                probeHttpOrHttps(ip, found)
+                            }
+                        }
                     }
                 }
                 deferreds.awaitAll()
@@ -104,7 +149,7 @@ class AntennaEngine(private val context: Context) {
                 s.soTimeout = 500
                 s.send(DatagramPacket(byteArrayOf(1, 0, 0, 0), 4, InetAddress.getByName(broadcast), 10001))
                 val b = ByteArray(2048)
-                val end = System.currentTimeMillis() + 2000
+                val end = System.currentTimeMillis() + 1800
                 while (System.currentTimeMillis() < end) {
                     val p = DatagramPacket(b, b.size)
                     try {
@@ -127,49 +172,102 @@ class AntennaEngine(private val context: Context) {
                         i += 3 + len
                     }
                     val senderIp = p.address?.hostAddress ?: ""
-                    found[senderIp] = "Ubiquiti $model $name".trim()
+                    if (senderIp.isNotBlank()) {
+                        synchronized(found) {
+                            found[senderIp] = "Ubiquiti $model $name".trim()
+                        }
+                    }
                 }
             }
         } catch (_: Exception) { }
     }
 
-    private fun probeHttp(ip: String, found: MutableMap<String, String>) {
-        if (found.containsKey(ip)) return
+    private val vendorMarks = arrayOf(
+        arrayOf("ubnt", "Ubiquiti"),
+        arrayOf("airos", "Ubiquiti airOS"),
+        arrayOf("unifi", "Ubiquiti UniFi"),
+        arrayOf("routeros", "MikroTik RouterOS"),
+        arrayOf("mikrotik", "MikroTik"),
+        arrayOf("pharos", "TP-Link Pharos"),
+        arrayOf("omada", "TP-Link Omada"),
+        arrayOf("tp-link", "TP-Link"),
+        arrayOf("epmp", "Cambium ePMP"),
+        arrayOf("cambium", "Cambium"),
+        arrayOf("cnpilot", "Cambium cnPilot"),
+        arrayOf("teltonika", "Teltonika"),
+        arrayOf("rutos", "Teltonika RutOS"),
+        arrayOf("cudy", "Cudy"),
+        arrayOf("grandstream", "Grandstream"),
+        arrayOf("gwn", "Grandstream GWN"),
+        arrayOf("tenda", "Tenda"),
+        arrayOf("wavlink", "Wavlink"),
+        arrayOf("luci", "OpenWrt / LuCI"),
+        arrayOf("cisco", "Cisco"),
+        arrayOf("pfsense", "pfSense"),
+        arrayOf("opnsense", "OPNsense"),
+        arrayOf("synology", "Synology")
+    )
+
+    private fun classifyPageText(text: String, scheme: String): String {
+        val lower = text.lowercase(Locale.ROOT)
+        for (m in vendorMarks) {
+            if (lower.contains(m[0])) {
+                return "${m[1]} ($scheme)"
+            }
+        }
+        val title = Regex("""<title>\s*([^<]{2,48})\s*</title>""", RegexOption.IGNORE_CASE)
+            .find(text)?.groupValues?.get(1)?.trim()
+        if (!title.isNullOrBlank()) return "$title ($scheme)"
+        val server = Regex("""Server:\s*([^\r\n]{2,40})""", RegexOption.IGNORE_CASE)
+            .find(text)?.groupValues?.get(1)?.trim()
+        if (!server.isNullOrBlank()) return "$server ($scheme)"
+        return "Interface web ($scheme)"
+    }
+
+    private fun probeHttpOrHttps(ip: String, found: MutableMap<String, String>) {
+        // 1. Plain HTTP port 80
         try {
             Socket().use { s ->
-                s.connect(InetSocketAddress(ip, 80), 600)
-                s.soTimeout = 1200
+                s.connect(InetSocketAddress(ip, 80), 420)
+                s.soTimeout = 900
                 s.getOutputStream().write(("GET / HTTP/1.0\r\nHost: $ip\r\n\r\n").toByteArray(Charsets.US_ASCII))
                 val b = ByteArray(8192)
                 val readBytes = s.getInputStream().read(b)
                 if (readBytes > 0) {
-                    val page = String(b, 0, readBytes, Charsets.ISO_8859_1).lowercase(Locale.ROOT)
-                    var label = "Interface web"
-                    val marks = arrayOf(
-                        arrayOf("ubnt", "Ubiquiti"),
-                        arrayOf("airos", "Ubiquiti"),
-                        arrayOf("unifi", "Ubiquiti"),
-                        arrayOf("routeros", "MikroTik"),
-                        arrayOf("mikrotik", "MikroTik"),
-                        arrayOf("cudy", "Cudy"),
-                        arrayOf("grandstream", "Grandstream"),
-                        arrayOf("gwn", "Grandstream"),
-                        arrayOf("tenda", "Tenda"),
-                        arrayOf("wavlink", "Wavlink"),
-                        arrayOf("luci", "OpenWrt / LuCI")
-                    )
-                    for (m in marks) {
-                        if (page.contains(m[0])) {
-                            label = "${m[1]} (probable)"
-                            break
-                        }
-                    }
-                    synchronized(found) {
-                        found[ip] = label
-                    }
+                    val page = String(b, 0, readBytes, Charsets.ISO_8859_1)
+                    val label = classifyPageText(page, "HTTP")
+                    synchronized(found) { found[ip] = label }
+                    return
                 }
             }
         } catch (_: IOException) { }
+
+        // 2. HTTPS port 443 (handles self-signed Ubiquiti/Grandstream/Switch CPE certs)
+        try {
+            val tm = arrayOf<TrustManager>(object : X509TrustManager {
+                override fun checkClientTrusted(chain: Array<X509Certificate>, authType: String) {}
+                override fun checkServerTrusted(chain: Array<X509Certificate>, authType: String) {}
+                override fun getAcceptedIssuers(): Array<X509Certificate> = emptyArray()
+            })
+            val sc = SSLContext.getInstance("TLS")
+            sc.init(null, tm, SecureRandom())
+            Socket().use { raw ->
+                raw.connect(InetSocketAddress(ip, 443), 420)
+                (sc.socketFactory.createSocket(raw, ip, 443, true) as SSLSocket).use { ssl ->
+                    ssl.soTimeout = 900
+                    ssl.startHandshake()
+                    ssl.outputStream.write(("GET / HTTP/1.0\r\nHost: $ip\r\n\r\n").toByteArray(Charsets.US_ASCII))
+                    val b = ByteArray(8192)
+                    val readBytes = ssl.inputStream.read(b)
+                    val label = if (readBytes > 0) {
+                        classifyPageText(String(b, 0, readBytes, Charsets.ISO_8859_1), "HTTPS")
+                    } else {
+                        "Interface sécurisée (HTTPS)"
+                    }
+                    synchronized(found) { found[ip] = label }
+                }
+            }
+        } catch (_: Exception) { }
     }
 
     fun saveToFleet(ip: String, label: String) {

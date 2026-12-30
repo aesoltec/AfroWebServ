@@ -319,6 +319,55 @@ object SnmpClient {
         }
     }
 
+    data class SnmpRadioProbe(
+        val reachable: Boolean,
+        val sysName: String = "",
+        val sysDescr: String = "",
+        val valuesByOid: Map<String, Long> = emptyMap(),
+        val responseMs: Long = 0L
+    )
+
+    suspend fun probeCustomOids(
+        host: String,
+        community: String = "public",
+        port: Int = 161,
+        timeoutMs: Int = 1400,
+        subtreeOids: List<String>
+    ): SnmpRadioProbe = withContext(Dispatchers.IO) {
+        val targetHost = host.trim()
+        if (targetHost.isEmpty()) return@withContext SnmpRadioProbe(reachable = false)
+        val t0 = System.currentTimeMillis()
+        try {
+            val address = InetAddress.getByName(targetHost)
+            DatagramSocket().use { socket ->
+                socket.soTimeout = timeoutMs
+                val sysVars = sendGet(
+                    socket, address, port, community.ifBlank { "public" },
+                    listOf(OID_SYS_NAME, OID_SYS_DESCR)
+                )
+                if (sysVars.isEmpty()) return@withContext SnmpRadioProbe(reachable = false)
+                val sysName = (sysVars.firstOrNull { it.oid == OID_SYS_NAME }?.value as? BerValue.StrVal)?.value.orEmpty()
+                val sysDescr = (sysVars.firstOrNull { it.oid == OID_SYS_DESCR }?.value as? BerValue.StrVal)?.value.orEmpty()
+                val foundInts = linkedMapOf<String, Long>()
+                for (oid in subtreeOids) {
+                    walkSubtree(socket, address, port, community.ifBlank { "public" }, oid, 8).forEach { vb ->
+                        val v = (vb.value as? BerValue.IntVal)?.value
+                        if (v != null) foundInts[vb.oid] = v
+                    }
+                }
+                SnmpRadioProbe(
+                    reachable = true,
+                    sysName = sysName.ifBlank { targetHost },
+                    sysDescr = sysDescr,
+                    valuesByOid = foundInts,
+                    responseMs = (System.currentTimeMillis() - t0).coerceAtLeast(1L)
+                )
+            }
+        } catch (_: Exception) {
+            SnmpRadioProbe(reachable = false)
+        }
+    }
+
     private fun walkLongMap(
         socket: DatagramSocket,
         address: InetAddress,

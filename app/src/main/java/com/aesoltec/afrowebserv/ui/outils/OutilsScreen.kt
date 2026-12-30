@@ -13,13 +13,14 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.AltRoute
 import androidx.compose.material.icons.filled.AccountTree
+import androidx.compose.material.icons.filled.Build
 import androidx.compose.material.icons.filled.ChevronRight
 import androidx.compose.material.icons.filled.CloudSync
 import androidx.compose.material.icons.filled.Code
@@ -27,6 +28,7 @@ import androidx.compose.material.icons.filled.Dns
 import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.Fingerprint
 import androidx.compose.material.icons.filled.GraphicEq
+import androidx.compose.material.icons.filled.History
 import androidx.compose.material.icons.filled.Lan
 import androidx.compose.material.icons.filled.Language
 import androidx.compose.material.icons.filled.NotificationsActive
@@ -69,6 +71,7 @@ fun OutilsScreen(
     onOpenMultiWan: () -> Unit = {},
     onOpenWanProbes: () -> Unit = {},
     onOpenWanAlerts: () -> Unit = {},
+    onOpenFailoverLog: () -> Unit = {},
     onOpenWebFig: () -> Unit,
     onOpenAfroBox: () -> Unit,
     onOpenHealth: () -> Unit,
@@ -81,6 +84,7 @@ fun OutilsScreen(
     onOpenNetworkDiag: () -> Unit = {},
     onOpenSubnetVlan: () -> Unit = {},
     onOpenSpeedTest: () -> Unit = {},
+    onOpenSwissKnife: () -> Unit = {},
     onExportDiagnosticReportCsv: () -> Unit = {},
     onOpenScriptRunner: () -> Unit = {},
     onOpenFleetDeploy: () -> Unit = {},
@@ -94,49 +98,158 @@ fun OutilsScreen(
             .statusBarsPadding()
             .testTag("outils_screen"),
         contentPadding = PaddingValues(16.dp),
-        verticalArrangement = Arrangement.spacedBy(14.dp)
+        verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
         item {
-            Column {
+            Column(modifier = Modifier.padding(bottom = 4.dp)) {
                 Text(
-                    text = "Outils d'Administration",
+                    text = "Boîte à Outils Réseau & IT",
                     style = MaterialTheme.typography.headlineMedium,
                     color = AfroTextInk
                 )
                 Text(
-                    text = "Configuration et diagnostic de vos équipements réseau",
+                    text = "Couteau suisse multi-marques du technicien réseaux & systèmes",
                     style = MaterialTheme.typography.bodyMedium,
                     color = AfroTextMuted
                 )
             }
         }
 
+        // =====================================================================
+        // 1. COUTEAU SUISSE TECHNICIEN RÉSEAUX (MULTI-MARQUES)
+        // =====================================================================
         item {
-            ToolCard(
-                title = "Serveur Web Local (AWebServer)",
-                subtitle = "127.0.0.1 / Wi-Fi LAN · Explorateur htdocs · Éditeur · Journaux HTTP",
-                color = AfroGreenPrimary,
-                icon = Icons.Default.Dns,
-                testTag = "tool_server_manager",
-                onClick = onOpenServerManager
+            OutilsSectionHeader(
+                title = "Couteau Suisse Technicien Réseaux (Multi-Marques)",
+                subtitle = "Outils universels indépendants de la marque d'équipement"
             )
         }
 
         item {
             ToolCard(
-                title = "Configurer un MikroTik",
-                subtitle = "Assistant Hotspot · PPPoE · Pages de connexion · Script .rsc",
+                title = "Couteau Suisse IT (DNS · SSL · TCP · WHOIS · ARP)",
+                subtitle = "Résolution DNS & propagation · Certificats TLS/HTTP · Client TCP · OUI MAC · Interfaces & Mémento RJ45/PoE",
                 color = AfroGreenPrimary,
-                icon = Icons.Default.Settings,
-                testTag = "tool_wizard",
-                onClick = onOpenWizard
+                icon = Icons.Default.Build,
+                testTag = "tool_swiss_knife",
+                onClick = onOpenSwissKnife
+            )
+        }
+
+        item {
+            ToolCard(
+                title = "Santé & Supervision Multi-Protocoles",
+                subtitle = "SNMPv2c universel · Sonde IP/HTTP · CPU/RAM & Graphes Latence en direct",
+                color = AfroSuccess,
+                icon = Icons.Default.Speed,
+                testTag = "tool_health",
+                onClick = onOpenHealth
+            )
+        }
+
+        item {
+            ToolCard(
+                title = "Scanner Réseau IP & Découverte LAN",
+                subtitle = "Balayage IP · Ping & latence, ports ouverts, fabricants OUI, détection OS",
+                color = AfroGreenPrimary,
+                icon = Icons.Default.Radar,
+                testTag = "tool_scanner",
+                onClick = onOpenScanner
+            )
+        }
+
+        item {
+            ToolCard(
+                title = "Scanner Ports TCP, Bannières & ARP",
+                subtitle = "Audit CIDR ou hôtes ARP · Serveurs/AD/DB · Bannières HTTP/SSH/FTP · CSV/JSON",
+                color = AfroInfo,
+                icon = Icons.Default.Lan,
+                testTag = "tool_port_scanner",
+                onClick = onOpenPortScanner
+            )
+        }
+
+        item {
+            ToolCard(
+                title = "Calculateur VLAN & Sous-réseaux (VLSM)",
+                subtitle = "CIDR · Masque binaire · Découpage VLSM · Export MikroTik, Cisco IOS, Linux & EdgeOS",
+                color = AfroGreenPrimary,
+                icon = Icons.Default.AccountTree,
+                testTag = "tool_subnet_vlan",
+                onClick = onOpenSubnetVlan
+            )
+        }
+
+        item {
+            ToolCard(
+                title = "Test de Débit, Jitter & Courbes",
+                subtitle = "Download / Upload Mbps · Jitter RFC 3550 · Pertes · Fast/Cloudflare/Custom · CSV",
+                color = AfroInfo,
+                icon = Icons.Default.Speed,
+                testTag = "tool_speed_test",
+                onClick = onOpenSpeedTest
+            )
+        }
+
+        item {
+            ToolCard(
+                title = "Packet Tracer & Wake-on-LAN",
+                subtitle = "Traceroute mobile ou routeur · Matrice ports TCP · Magic Packet & découverte ARP LAN",
+                color = AfroInfo,
+                icon = Icons.Default.Route,
+                testTag = "tool_network_diag",
+                onClick = onOpenNetworkDiag
+            )
+        }
+
+        item {
+            ToolCard(
+                title = "Antennes & Points d'accès Multi-Marques",
+                subtitle = "Ubiquiti · MikroTik · TP-Link · Cambium · Cudy · Grandstream · Teltonika · OpenWrt",
+                color = AfroOrange,
+                icon = Icons.Default.Wifi,
+                testTag = "tool_antennes",
+                onClick = onOpenAntennes
+            )
+        }
+
+        item {
+            ToolCard(
+                title = "Alignement Antenne & Bip Audio",
+                subtitle = "Wi-Fi terrain / CPE SNMP universel / RouterOS · Jauge dBm · Retour acoustique & CSV",
+                color = AfroGreenPrimary,
+                icon = Icons.Default.GraphicEq,
+                testTag = "tool_antenna_alignment",
+                onClick = onOpenAntennaAlignment
+            )
+        }
+
+        item {
+            ToolCard(
+                title = "Exporter Rapport Diagnostic (CSV)",
+                subtitle = "Compilation CSV : Heatmap Ping · Scan Ports · Tests Débit · Alignement Antennes",
+                color = AfroSuccess,
+                icon = Icons.Default.Download,
+                testTag = "tool_export_diag_csv",
+                onClick = onExportDiagnosticReportCsv
+            )
+        }
+
+        // =====================================================================
+        // 2. MULTI-WAN, LOAD BALANCING & FAILOVER
+        // =====================================================================
+        item {
+            Spacer(modifier = Modifier.height(6.dp))
+            OutilsSectionHeader(
+                title = "Multi-WAN, Load Balancing & Failover",
+                subtitle = "Agrégation de liens FAI, sondes pré-panne, alertes & files QoS"
             )
         }
 
         item {
             ToolCard(
                 title = "Multi-WAN, Load Balancing & Failover",
-                subtitle = "Combiner 2–3 FAI (PCC/ECMP/NTH) · Graphes débit live · Bascule backup",
+                subtitle = "Combiner 2–3 FAI (PCC/ECMP/NTH) · Graphes débit live · QoS & Bascule backup",
                 color = Color(0xFF0E7490),
                 icon = Icons.AutoMirrored.Filled.AltRoute,
                 testTag = "tool_multi_wan",
@@ -168,23 +281,56 @@ fun OutilsScreen(
 
         item {
             ToolCard(
-                title = "Gestion Complète (WebFig)",
-                subtitle = "Interface officielle RouterOS · Terminal · Vue Mobile/Bureau",
-                color = AfroInfo,
-                icon = Icons.Default.Language,
-                testTag = "tool_webfig",
-                onClick = onOpenWebFig
+                title = "Journal Bascules & Failover WAN",
+                subtitle = "Historique switchover WAN1/WAN2 · Horodatage rétablissement · Export CSV",
+                color = Color(0xFF0E7490),
+                icon = Icons.Default.History,
+                testTag = "tool_wan_failover_log",
+                onClick = onOpenFailoverLog
+            )
+        }
+
+        // =====================================================================
+        // 3. MIKROTIK, MIKHMON & SERVEUR LOCAL
+        // =====================================================================
+        item {
+            Spacer(modifier = Modifier.height(6.dp))
+            OutilsSectionHeader(
+                title = "MikroTik, Mikhmon & Serveur Local",
+                subtitle = "Administration RouterOS, scripts, flotte et serveur PHP intégré"
             )
         }
 
         item {
             ToolCard(
-                title = "Santé & Diagnostics Routeur",
-                subtitle = "Graphes CPU temps réel · RAM · Trafic RX/TX interfaces · Ping",
-                color = AfroSuccess,
-                icon = Icons.Default.Speed,
-                testTag = "tool_health",
-                onClick = onOpenHealth
+                title = "Serveur Web Local (AWebServer)",
+                subtitle = "127.0.0.1 / Wi-Fi LAN · Explorateur htdocs · Éditeur · Journaux HTTP",
+                color = AfroGreenPrimary,
+                icon = Icons.Default.Dns,
+                testTag = "tool_server_manager",
+                onClick = onOpenServerManager
+            )
+        }
+
+        item {
+            ToolCard(
+                title = "Configurer un MikroTik (Assistant)",
+                subtitle = "Assistant Hotspot · PPPoE · Pages de connexion · Script .rsc",
+                color = AfroGreenPrimary,
+                icon = Icons.Default.Settings,
+                testTag = "tool_wizard",
+                onClick = onOpenWizard
+            )
+        }
+
+        item {
+            ToolCard(
+                title = "Interface Web Administration / WebFig",
+                subtitle = "Ouvrir l'interface web de votre routeur ou équipement (HTTP/HTTPS)",
+                color = AfroInfo,
+                icon = Icons.Default.Language,
+                testTag = "tool_webfig",
+                onClick = onOpenWebFig
             )
         }
 
@@ -196,50 +342,6 @@ fun OutilsScreen(
                 icon = Icons.Default.TableChart,
                 testTag = "tool_afrobox",
                 onClick = onOpenAfroBox
-            )
-        }
-
-        item {
-            ToolCard(
-                title = "Scanner Réseau IP",
-                subtitle = "Balayage réseau · Ping & latence, ports, fabricants OUI, détection OS",
-                color = AfroGreenPrimary,
-                icon = Icons.Default.Radar,
-                testTag = "tool_scanner",
-                onClick = onOpenScanner
-            )
-        }
-
-        item {
-            ToolCard(
-                title = "Scanner Ports TCP & Services",
-                subtitle = "Audit CIDR / hôtes MikroTik · Profils ports · Bannières HTTP/SSH/FTP · CSV/JSON",
-                color = AfroInfo,
-                icon = Icons.Default.Lan,
-                testTag = "tool_port_scanner",
-                onClick = onOpenPortScanner
-            )
-        }
-
-        item {
-            ToolCard(
-                title = "Antennes & Points d'accès",
-                subtitle = "Ubiquiti · Cudy · Grandstream · Signal/SNR/CCQ live · Mode AP",
-                color = AfroOrange,
-                icon = Icons.Default.Wifi,
-                testTag = "tool_antennes",
-                onClick = onOpenAntennes
-            )
-        }
-
-        item {
-            ToolCard(
-                title = "Alignement Antenne & Bip Audio",
-                subtitle = "Jauge dBm temps réel · Retour acoustique · Journal d'alignement & CSV/JSON",
-                color = AfroGreenPrimary,
-                icon = Icons.Default.GraphicEq,
-                testTag = "tool_antenna_alignment",
-                onClick = onOpenAntennaAlignment
             )
         }
 
@@ -262,50 +364,6 @@ fun OutilsScreen(
                 icon = Icons.Default.Terminal,
                 testTag = "tool_backups_terminal",
                 onClick = onOpenBackupsTerminal
-            )
-        }
-
-        item {
-            ToolCard(
-                title = "Packet Tracer & Wake-on-LAN",
-                subtitle = "Traceroute mobile/MikroTik · Matrice ports TCP · Magic Packet & /tool/wol",
-                color = AfroInfo,
-                icon = Icons.Default.Route,
-                testTag = "tool_network_diag",
-                onClick = onOpenNetworkDiag
-            )
-        }
-
-        item {
-            ToolCard(
-                title = "Calculateur VLAN & Sous-réseaux",
-                subtitle = "CIDR · Masque binaire · Découpage VLSM · Plan VLAN & export .rsc",
-                color = AfroGreenPrimary,
-                icon = Icons.Default.AccountTree,
-                testTag = "tool_subnet_vlan",
-                onClick = onOpenSubnetVlan
-            )
-        }
-
-        item {
-            ToolCard(
-                title = "Test de Débit, Jitter & Courbes",
-                subtitle = "Download / Upload Mbps · Jitter RFC 3550 · Pertes · Journal & CSV",
-                color = AfroInfo,
-                icon = Icons.Default.Speed,
-                testTag = "tool_speed_test",
-                onClick = onOpenSpeedTest
-            )
-        }
-
-        item {
-            ToolCard(
-                title = "Exporter Rapport Diagnostic (CSV)",
-                subtitle = "Compilation CSV : Heatmap Ping · Scan Ports · Tests Débit · Antennes",
-                color = AfroSuccess,
-                icon = Icons.Default.Download,
-                testTag = "tool_export_diag_csv",
-                onClick = onExportDiagnosticReportCsv
             )
         }
 
@@ -341,6 +399,26 @@ fun OutilsScreen(
                 onClick = onOpenAppLockSettings
             )
         }
+    }
+}
+
+@Composable
+private fun OutilsSectionHeader(
+    title: String,
+    subtitle: String
+) {
+    Column(modifier = Modifier.padding(top = 4.dp, bottom = 2.dp)) {
+        Text(
+            text = title,
+            fontWeight = FontWeight.Bold,
+            fontSize = 15.sp,
+            color = AfroGreenPrimary
+        )
+        Text(
+            text = subtitle,
+            fontSize = 12.sp,
+            color = AfroTextMuted
+        )
     }
 }
 

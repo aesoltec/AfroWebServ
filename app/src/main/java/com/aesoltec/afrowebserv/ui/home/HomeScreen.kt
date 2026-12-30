@@ -29,6 +29,7 @@ import androidx.compose.material.icons.filled.AccountTree
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.AltRoute
 import androidx.compose.material.icons.filled.Bolt
+import androidx.compose.material.icons.filled.Build
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.ConfirmationNumber
 import androidx.compose.material.icons.filled.ContentCopy
@@ -104,6 +105,7 @@ import com.aesoltec.afrowebserv.data.network.DeviceIpInfo
 import com.aesoltec.afrowebserv.data.network.SnmpConfig
 import com.aesoltec.afrowebserv.data.routeros.RouterTelemetry
 import com.aesoltec.afrowebserv.data.server.LocalServerStatus
+import com.aesoltec.afrowebserv.ui.noc.MultiWanLinkStatusWidget
 import com.aesoltec.afrowebserv.ui.theme.AfroError
 import com.aesoltec.afrowebserv.ui.theme.AfroErrorContainer
 import com.aesoltec.afrowebserv.ui.theme.AfroGoldContainer
@@ -166,7 +168,11 @@ fun HomeScreen(
     onOpenSubnetVlan: () -> Unit = {},
     onOpenSpeedTest: () -> Unit = {},
     onOpenMultiWan: () -> Unit = {},
+    onRefreshMultiWanWidget: () -> Unit = {},
+    onOpenWanProbes: () -> Unit = {},
+    onOpenFailoverLog: () -> Unit = {},
     onOpenPortScanner: () -> Unit = {},
+    onOpenSwissKnife: () -> Unit = {},
     onExportHeatmapCsv: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
@@ -321,6 +327,22 @@ fun HomeScreen(
             }
         }
 
+        // 3d. Interactive Real-Time Multi-WAN Link Status & Distribution Gauges
+        item {
+            Box(modifier = Modifier.padding(horizontal = 16.dp)) {
+                MultiWanLinkStatusWidget(
+                    liveStatus = uiState.multiWanLiveStatus,
+                    isLoading = uiState.isMultiWanLoading,
+                    lastUpdated = uiState.multiWanLastUpdated,
+                    routerLabel = selectedSite?.name.orEmpty(),
+                    onRefresh = onRefreshMultiWanWidget,
+                    onOpenStudio = onOpenMultiWan,
+                    onOpenProbes = onOpenWanProbes,
+                    onOpenFailoverLog = onOpenFailoverLog
+                )
+            }
+        }
+
         // 4. Primary Quick Actions: Voucher Printing & Network Scanner
         item {
             Column(modifier = Modifier.padding(horizontal = 16.dp)) {
@@ -372,7 +394,14 @@ fun HomeScreen(
                         icon = Icons.Default.NetworkCheck,
                         color = AfroSuccess,
                         modifier = Modifier.weight(1f).testTag("btn_quick_health"),
-                        onClick = { selectedSite?.let(onOpenHealth) }
+                        onClick = {
+                            val targetSite = selectedSite ?: MikhmonSite(
+                                id = "default",
+                                name = "Passerelle / Équipement",
+                                ip = uiState.deviceIpInfo?.gatewayIp.orEmpty()
+                            )
+                            onOpenHealth(targetSite)
+                        }
                     )
                     CompactToolChip(
                         title = "Wizard",
@@ -446,6 +475,14 @@ fun HomeScreen(
                         onClick = onOpenPortScanner
                     )
                 }
+                Spacer(modifier = Modifier.height(10.dp))
+                CompactToolChip(
+                    title = "Couteau Suisse IT (DNS · SSL · TCP · WHOIS · ARP · Mémento)",
+                    icon = Icons.Default.Build,
+                    color = AfroGreenPrimary,
+                    modifier = Modifier.fillMaxWidth().testTag("btn_quick_swiss_knife"),
+                    onClick = onOpenSwissKnife
+                )
             }
         }
 

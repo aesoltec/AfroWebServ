@@ -188,6 +188,14 @@ fun SpeedTestScreen(
                 upUrl = "https://speed.cloudflare.com/__up",
                 includeThroughput = true
             )
+            SpeedTestPreset.FAST_NETFLIX -> ConfigSpec(
+                label = "Fast.com (Netflix OCA)",
+                host = "fast.com",
+                port = 443,
+                downUrl = "fast.com",
+                upUrl = "https://speed.cloudflare.com/__up",
+                includeThroughput = true
+            )
             SpeedTestPreset.OVH_BACKUP -> ConfigSpec(
                 label = "OVH Proof EU",
                 host = "8.8.8.8",
@@ -209,13 +217,15 @@ fun SpeedTestScreen(
             }
             SpeedTestPreset.CUSTOM -> {
                 val h = customHost.trim()
+                val rawDown = customDownUrl.trim()
+                val rawUp = customUpUrl.trim()
                 ConfigSpec(
                     label = "Cible ($h)",
                     host = h,
                     port = 80,
-                    downUrl = customDownUrl.trim(),
-                    upUrl = customUpUrl.trim(),
-                    includeThroughput = customDownUrl.isNotBlank() || customUpUrl.isNotBlank()
+                    downUrl = rawDown,
+                    upUrl = rawUp,
+                    includeThroughput = rawDown.isNotBlank() || rawUp.isNotBlank()
                 )
             }
         }
@@ -278,6 +288,7 @@ fun SpeedTestScreen(
     val displayedPingMin = inspectedRecord?.pingMinMs ?: progressState.pingMinMs
     val displayedJitter = inspectedRecord?.jitterMs ?: progressState.jitterMs
     val displayedLoss = inspectedRecord?.packetLossPct ?: progressState.packetLossPct
+    val displayedNote = inspectedRecord?.note ?: progressState.completedRecord?.note.orEmpty()
 
     Scaffold(
         containerColor = AfroBackground,
@@ -432,8 +443,8 @@ fun SpeedTestScreen(
                                     OutlinedTextField(
                                         value = customDownUrl,
                                         onValueChange = { customDownUrl = it },
-                                        label = { Text("URL Téléchargement HTTP (optionnel)") },
-                                        placeholder = { Text("http://<ip>/fichier.bin") },
+                                        label = { Text("URL / Domaine Téléchargement (optionnel)") },
+                                        placeholder = { Text("fast.com ou https://serveur/fichier.bin") },
                                         singleLine = true,
                                         enabled = !isRunning,
                                         modifier = Modifier.fillMaxWidth()
@@ -442,7 +453,7 @@ fun SpeedTestScreen(
                                         value = customUpUrl,
                                         onValueChange = { customUpUrl = it },
                                         label = { Text("URL Envoi POST HTTP (optionnel)") },
-                                        placeholder = { Text("http://<ip>/upload") },
+                                        placeholder = { Text("https://serveur/upload") },
                                         singleLine = true,
                                         enabled = !isRunning,
                                         modifier = Modifier.fillMaxWidth()
@@ -646,6 +657,21 @@ fun SpeedTestScreen(
                             icon = Icons.Default.ArrowUpward,
                             modifier = Modifier.weight(1f)
                         )
+                    }
+                    if (displayedNote.isNotBlank()) {
+                        Surface(
+                            color = AfroWarningBg,
+                            shape = RoundedCornerShape(12.dp),
+                            border = BorderStroke(1.dp, AfroWarningText.copy(alpha = 0.25f)),
+                            modifier = Modifier.fillMaxWidth().testTag("speedtest_note_pill")
+                        ) {
+                            Text(
+                                text = displayedNote,
+                                fontSize = 11.sp,
+                                color = AfroWarningText,
+                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp)
+                            )
+                        }
                     }
                 }
             }

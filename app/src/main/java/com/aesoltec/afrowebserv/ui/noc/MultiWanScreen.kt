@@ -34,6 +34,7 @@ import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.Error
+import androidx.compose.material.icons.filled.History
 import androidx.compose.material.icons.filled.NetworkCheck
 import androidx.compose.material.icons.filled.Notifications
 import androidx.compose.material.icons.filled.NotificationsActive
@@ -99,6 +100,7 @@ import com.aesoltec.afrowebserv.data.routeros.MultiWanEngine
 import com.aesoltec.afrowebserv.data.routeros.MultiWanLiveStatus
 import com.aesoltec.afrowebserv.data.routeros.MultiWanMonitorEngine
 import com.aesoltec.afrowebserv.data.routeros.MultiWanPlan
+import com.aesoltec.afrowebserv.data.routeros.MultiWanQosPlan
 import com.aesoltec.afrowebserv.data.routeros.MultiWanStepLog
 import com.aesoltec.afrowebserv.data.routeros.MultiWanStrategy
 import com.aesoltec.afrowebserv.data.routeros.PbrExceptionRule
@@ -144,6 +146,7 @@ fun MultiWanScreen(
     onExportScript: (String, String) -> Unit,
     onOpenProbeConfig: () -> Unit = {},
     onOpenAlertRules: () -> Unit = {},
+    onOpenFailoverLog: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
@@ -152,9 +155,10 @@ fun MultiWanScreen(
 
     var activeSite by remember(site.id) { mutableStateOf(site) }
     var selectedTab by remember { mutableIntStateOf(0) }
-    val tabs = listOf("Config & Ports", "Simulation & .rsc", "Analyse & Live")
+    val tabs = listOf("Config & Ports", "QoS & Débit", "Simulation & .rsc", "Analyse & Live")
 
     var plan by remember { mutableStateOf(MultiWanPlan()) }
+    var qosPlan by remember { mutableStateOf(MultiWanQosPlan()) }
     var liveStatus by remember { mutableStateOf<MultiWanLiveStatus?>(null) }
     var isLoadingStatus by remember { mutableStateOf(false) }
     var autoMonitorLive by remember { mutableStateOf(false) }
@@ -270,7 +274,7 @@ fun MultiWanScreen(
     }
 
     LaunchedEffect(autoMonitorLive, selectedTab, activeSite.id) {
-        if (autoMonitorLive && selectedTab == 2 && activeSite.ip.isNotBlank()) {
+        if (autoMonitorLive && selectedTab == 3 && activeSite.ip.isNotBlank()) {
             while (true) {
                 if (!isLoadingStatus) {
                     pollAndRecord(withProbes = true)
@@ -315,6 +319,12 @@ fun MultiWanScreen(
                     }
                 },
                 actions = {
+                    IconButton(
+                        onClick = onOpenFailoverLog,
+                        modifier = Modifier.testTag("btn_multiwan_top_logs")
+                    ) {
+                        Icon(Icons.Default.History, contentDescription = "Journal des bascules failover", tint = Color.White)
+                    }
                     IconButton(
                         onClick = onOpenProbeConfig,
                         modifier = Modifier.testTag("btn_multiwan_top_probes")
@@ -388,9 +398,17 @@ fun MultiWanScreen(
                     onAddPbr = { showAddPbrDialog = true },
                     onOpenProbeConfig = onOpenProbeConfig,
                     onOpenAlertRules = onOpenAlertRules,
-                    onGoToSimulation = { selectedTab = 1 }
+                    onGoToSimulation = { selectedTab = 2 }
                 )
-                1 -> MultiWanSimulationScriptTab(
+                1 -> MultiWanQosTab(
+                    site = activeSite,
+                    plan = plan,
+                    qosPlan = qosPlan,
+                    onQosPlanChange = { qosPlan = it },
+                    onPickRouter = { showSitePickerDialog = true },
+                    onExportScript = onExportScript
+                )
+                2 -> MultiWanSimulationScriptTab(
                     site = activeSite,
                     plan = plan,
                     simOnlineState = simOnlineState,
@@ -424,7 +442,7 @@ fun MultiWanScreen(
                         }
                     }
                 )
-                2 -> MultiWanLiveTab(
+                3 -> MultiWanLiveTab(
                     site = activeSite,
                     liveStatus = liveStatus,
                     throughputHistory = throughputHistory,
@@ -438,7 +456,8 @@ fun MultiWanScreen(
                     onPickRouter = { showSitePickerDialog = true },
                     onRefresh = { refreshLive(withProbes = true) },
                     onOpenProbeConfig = onOpenProbeConfig,
-                    onOpenAlertRules = onOpenAlertRules
+                    onOpenAlertRules = onOpenAlertRules,
+                    onOpenFailoverLog = onOpenFailoverLog
                 )
             }
         }
@@ -1386,7 +1405,8 @@ private fun MultiWanLiveTab(
     onPickRouter: () -> Unit,
     onRefresh: () -> Unit,
     onOpenProbeConfig: () -> Unit,
-    onOpenAlertRules: () -> Unit
+    onOpenAlertRules: () -> Unit,
+    onOpenFailoverLog: () -> Unit
 ) {
     val chartWanNames = remember(liveStatus, throughputHistory.size) {
         val fromLive = liveStatus?.wanMetrics?.map { it.wanName }.orEmpty()
@@ -1453,7 +1473,7 @@ private fun MultiWanLiveTab(
                         ) {
                             Icon(Icons.Default.Radar, contentDescription = null, modifier = Modifier.size(16.dp))
                             Spacer(modifier = Modifier.width(4.dp))
-                            Text("Sondes Pré-Panne", fontSize = 12.sp)
+                            Text("Sondes", fontSize = 11.sp)
                         }
                         OutlinedButton(
                             onClick = onOpenAlertRules,
@@ -1467,11 +1487,34 @@ private fun MultiWanLiveTab(
                                 tint = if (unreadAlertsCount > 0) AfroError else AfroGreenPrimary
                             )
                             Spacer(modifier = Modifier.width(4.dp))
-                            Text(if (unreadAlertsCount > 0) "Alertes ($unreadAlertsCount)" else "Règles d'Alerte", fontSize = 12.sp)
+                            Text(if (unreadAlertsCount > 0) "Alertes ($unreadAlertsCount)" else "Alertes", fontSize = 11.sp)
+                        }
+                        OutlinedButton(
+                            onClick = onOpenFailoverLog,
+                            shape = RoundedCornerShape(10.dp),
+                            modifier = Modifier.weight(1f).height(48.dp).testTag("btn_live_open_failover_log")
+                        ) {
+                            Icon(Icons.Default.History, contentDescription = null, modifier = Modifier.size(16.dp))
+                            Spacer(modifier = Modifier.width(4.dp))
+                            Text("Bascules", fontSize = 11.sp)
                         }
                     }
                 }
             }
+        }
+
+        item {
+            MultiWanLinkStatusWidget(
+                liveStatus = liveStatus,
+                probeResults = latestProbeResults,
+                isLoading = isLoading,
+                lastUpdated = throughputHistory.lastOrNull()?.timeLabel.orEmpty(),
+                routerLabel = site.name,
+                onRefresh = if (site.ip.isBlank()) onPickRouter else onRefresh,
+                onOpenStudio = { },
+                onOpenProbes = onOpenProbeConfig,
+                onOpenFailoverLog = onOpenFailoverLog
+            )
         }
 
         if (latestAlertEvents.isNotEmpty()) {

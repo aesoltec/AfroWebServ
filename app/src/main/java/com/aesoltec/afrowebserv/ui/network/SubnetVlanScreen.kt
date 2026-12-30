@@ -75,6 +75,7 @@ import androidx.compose.ui.unit.sp
 import com.aesoltec.afrowebserv.data.network.SplitSubnetItem
 import com.aesoltec.afrowebserv.data.network.SubnetCalculation
 import com.aesoltec.afrowebserv.data.network.SubnetVlanEngine
+import com.aesoltec.afrowebserv.data.network.VendorCliTarget
 import com.aesoltec.afrowebserv.data.network.VlanPlanEntry
 import com.aesoltec.afrowebserv.data.network.VlanPlanStore
 import com.aesoltec.afrowebserv.data.network.VlsmRequirement
@@ -115,7 +116,7 @@ fun SubnetVlanScreen(
                 title = {
                     Column {
                         Text("Calculateur VLAN & Sous-réseaux", color = Color.White, style = MaterialTheme.typography.titleLarge, maxLines = 1)
-                        Text("CIDR · Découpage IP · VLSM · Export RouterOS", color = Color.White.copy(alpha = 0.82f), style = MaterialTheme.typography.labelMedium)
+                        Text("CIDR · VLSM · Cisco / MikroTik / Linux / EdgeOS", color = Color.White.copy(alpha = 0.82f), style = MaterialTheme.typography.labelMedium)
                     }
                 },
                 navigationIcon = {
@@ -170,6 +171,7 @@ private fun CidrLookupTab() {
     var ipInput by remember { mutableStateOf("10.10.10.0") }
     var prefix by remember { mutableIntStateOf(24) }
     var maskInput by remember { mutableStateOf("255.255.255.0") }
+    var selectedVendor by remember { mutableStateOf(VendorCliTarget.MIKROTIK) }
 
     val calc = remember(ipInput, prefix) {
         val parsed = SubnetVlanEngine.parseCidrInput(ipInput, prefix)
@@ -312,7 +314,7 @@ private fun CidrLookupTab() {
             }
 
             item {
-                val snippet = calc.toRouterOsSnippet()
+                val snippet = calc.toVendorSnippet(selectedVendor)
                 Card(
                     shape = RoundedCornerShape(16.dp),
                     colors = CardDefaults.cardColors(containerColor = Color.White),
@@ -324,16 +326,28 @@ private fun CidrLookupTab() {
                             horizontalArrangement = Arrangement.SpaceBetween,
                             verticalAlignment = Alignment.CenterVertically
                         ) {
-                            Text("Extrait RouterOS", fontWeight = FontWeight.Bold, fontSize = 13.sp, color = AfroTextInk)
+                            Text("Extrait Configuration (${selectedVendor.label})", fontWeight = FontWeight.Bold, fontSize = 13.sp, color = AfroTextInk)
                             OutlinedButton(
                                 onClick = {
                                     clipboard.setText(AnnotatedString(snippet))
-                                    Toast.makeText(context, "Commandes RouterOS copiées", Toast.LENGTH_SHORT).show()
+                                    Toast.makeText(context, "Commandes ${selectedVendor.label} copiées", Toast.LENGTH_SHORT).show()
                                 }
                             ) {
                                 Icon(Icons.Default.ContentCopy, contentDescription = null, modifier = Modifier.size(16.dp))
                                 Spacer(modifier = Modifier.width(6.dp))
                                 Text("Copier")
+                            }
+                        }
+                        Row(
+                            modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            VendorCliTarget.entries.forEach { v ->
+                                FilterChip(
+                                    selected = selectedVendor == v,
+                                    onClick = { selectedVendor = v },
+                                    label = { Text(v.label, fontSize = 11.sp) }
+                                )
                             }
                         }
                         Surface(color = AfroBackground, shape = RoundedCornerShape(10.dp), modifier = Modifier.fillMaxWidth()) {
@@ -441,6 +455,7 @@ private fun SubnetSplitterTab(
     var vlsmMode by remember { mutableStateOf(false) }
     var targetPrefix by remember { mutableIntStateOf(24) }
     var showAddReq by remember { mutableStateOf(false) }
+    var selectedVendor by remember { mutableStateOf(VendorCliTarget.MIKROTIK) }
 
     val vlsmReqs = remember {
         mutableStateListOf(
@@ -550,30 +565,44 @@ private fun SubnetSplitterTab(
 
         if (activeItems.isNotEmpty()) {
             item {
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    OutlinedButton(
-                        onClick = {
-                            val script = SubnetVlanEngine.generateSplitRouterOsScript(activeItems)
-                            clipboard.setText(AnnotatedString(script))
-                            Toast.makeText(context, "Script .rsc copié (${activeItems.size} sous-réseaux)", Toast.LENGTH_SHORT).show()
-                        },
-                        modifier = Modifier.weight(1f).height(48.dp)
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
                     ) {
-                        Icon(Icons.Default.ContentCopy, contentDescription = null, modifier = Modifier.size(16.dp))
-                        Spacer(modifier = Modifier.width(6.dp))
-                        Text("Copier .rsc")
+                        VendorCliTarget.entries.forEach { v ->
+                            FilterChip(
+                                selected = selectedVendor == v,
+                                onClick = { selectedVendor = v },
+                                label = { Text(v.label, fontSize = 11.sp) }
+                            )
+                        }
                     }
-                    Button(
-                        onClick = {
-                            val script = SubnetVlanEngine.generateSplitRouterOsScript(activeItems)
-                            onExportScript(script, "subnets-vlsm.rsc")
-                        },
-                        colors = ButtonDefaults.buttonColors(containerColor = AfroGreenPrimary),
-                        modifier = Modifier.weight(1f).height(48.dp)
-                    ) {
-                        Icon(Icons.Default.Download, contentDescription = null, modifier = Modifier.size(16.dp))
-                        Spacer(modifier = Modifier.width(6.dp))
-                        Text("Exporter .rsc")
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        OutlinedButton(
+                            onClick = {
+                                val script = SubnetVlanEngine.generateSplitVendorScript(activeItems, selectedVendor)
+                                clipboard.setText(AnnotatedString(script))
+                                Toast.makeText(context, "Script ${selectedVendor.label} copié (${activeItems.size} sous-réseaux)", Toast.LENGTH_SHORT).show()
+                            },
+                            modifier = Modifier.weight(1f).height(48.dp)
+                        ) {
+                            Icon(Icons.Default.ContentCopy, contentDescription = null, modifier = Modifier.size(16.dp))
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text("Copier .${selectedVendor.ext}")
+                        }
+                        Button(
+                            onClick = {
+                                val script = SubnetVlanEngine.generateSplitVendorScript(activeItems, selectedVendor)
+                                onExportScript(script, "subnets-vlsm.${selectedVendor.ext}")
+                            },
+                            colors = ButtonDefaults.buttonColors(containerColor = AfroGreenPrimary),
+                            modifier = Modifier.weight(1f).height(48.dp)
+                        ) {
+                            Icon(Icons.Default.Download, contentDescription = null, modifier = Modifier.size(16.dp))
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text("Exporter .${selectedVendor.ext}")
+                        }
                     }
                 }
             }
@@ -664,6 +693,7 @@ private fun VlanPlannerTab(
 
     var entries by remember { mutableStateOf(VlanPlanStore.load(context)) }
     var showAddDialog by remember { mutableStateOf(false) }
+    var selectedVendor by remember { mutableStateOf(VendorCliTarget.MIKROTIK) }
 
     val conflicts = remember(entries) { SubnetVlanEngine.detectVlanConflicts(entries) }
 
@@ -678,27 +708,41 @@ private fun VlanPlannerTab(
         modifier = Modifier.fillMaxSize()
     ) {
         item {
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Button(
-                    onClick = { showAddDialog = true },
-                    colors = ButtonDefaults.buttonColors(containerColor = AfroGreenPrimary),
-                    modifier = Modifier.weight(1f).height(48.dp).testTag("btn_add_vlan_entry")
-                ) {
-                    Icon(Icons.Default.Add, contentDescription = null, modifier = Modifier.size(18.dp))
-                    Spacer(modifier = Modifier.width(6.dp))
-                    Text("Ajouter VLAN")
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Button(
+                        onClick = { showAddDialog = true },
+                        colors = ButtonDefaults.buttonColors(containerColor = AfroGreenPrimary),
+                        modifier = Modifier.weight(1f).height(48.dp).testTag("btn_add_vlan_entry")
+                    ) {
+                        Icon(Icons.Default.Add, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text("Ajouter VLAN")
+                    }
+                    OutlinedButton(
+                        onClick = {
+                            val script = SubnetVlanEngine.generateVlanVendorScript(entries, selectedVendor)
+                            clipboard.setText(AnnotatedString(script))
+                            Toast.makeText(context, "Script VLAN ${selectedVendor.label} copié", Toast.LENGTH_SHORT).show()
+                        },
+                        modifier = Modifier.weight(1f).height(48.dp)
+                    ) {
+                        Icon(Icons.Default.ContentCopy, contentDescription = null, modifier = Modifier.size(16.dp))
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text("Copier .${selectedVendor.ext}")
+                    }
                 }
-                OutlinedButton(
-                    onClick = {
-                        val script = SubnetVlanEngine.generateVlanRouterOsScript(entries)
-                        clipboard.setText(AnnotatedString(script))
-                        Toast.makeText(context, "Script VLAN RouterOS copié", Toast.LENGTH_SHORT).show()
-                    },
-                    modifier = Modifier.weight(1f).height(48.dp)
+                Row(
+                    modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
-                    Icon(Icons.Default.ContentCopy, contentDescription = null, modifier = Modifier.size(16.dp))
-                    Spacer(modifier = Modifier.width(6.dp))
-                    Text("Copier .rsc")
+                    VendorCliTarget.entries.forEach { v ->
+                        FilterChip(
+                            selected = selectedVendor == v,
+                            onClick = { selectedVendor = v },
+                            label = { Text(v.label, fontSize = 11.sp) }
+                        )
+                    }
                 }
             }
         }
@@ -772,15 +816,15 @@ private fun VlanPlannerTab(
                 OutlinedButton(
                     onClick = {
                         onExportScript(
-                            SubnetVlanEngine.generateVlanRouterOsScript(entries),
-                            "plan-vlan-mikrotik.rsc"
+                            SubnetVlanEngine.generateVlanVendorScript(entries, selectedVendor),
+                            "plan-vlan-${selectedVendor.name.lowercase()}.${selectedVendor.ext}"
                         )
                     },
                     modifier = Modifier.fillMaxWidth().height(48.dp)
                 ) {
                     Icon(Icons.Default.Download, contentDescription = null, modifier = Modifier.size(18.dp))
                     Spacer(modifier = Modifier.width(6.dp))
-                    Text("Exporter le script VLAN complet (.rsc)")
+                    Text("Exporter plan VLAN ${selectedVendor.label} (.${selectedVendor.ext})")
                 }
             }
         }

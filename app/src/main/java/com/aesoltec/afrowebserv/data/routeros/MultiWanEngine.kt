@@ -181,6 +181,109 @@ data class SimulatedWanShare(
     val roleLabel: String
 )
 
+enum class WanQueueDiscipline(val title: String, val subtitle: String) {
+    HTB_QUEUE_TREE(
+        "Queue Tree HTB Multi-WAN (Pro)",
+        "Priorise VoIP/HTTPS/Streaming par marquage Mangle + limite upload par WAN"
+    ),
+    SIMPLE_QUEUE_PCQ(
+        "Simple Queues PCQ par Client",
+        "Répartit équitablement le débit Multi-WAN entre tous les abonnés LAN/Hotspot"
+    )
+}
+
+enum class WanQueueTypeAlgo(val rosKind: String, val label: String) {
+    PCQ("pcq", "PCQ (Équité par IP)"),
+    CAKE("cake", "CAKE (Anti-Bufferbloat ROS v7)"),
+    FQ_CODEL("fq-codel", "FQ-CoDel (Faible latence)"),
+    SFQ("sfq", "SFQ (Classique léger)")
+}
+
+data class WanTrafficClassRule(
+    val id: String,
+    val name: String,
+    val priority: Int, // 1 (plus haute) .. 8 (plus basse)
+    val guaranteedPercent: Int,
+    val maxBurstPercent: Int,
+    val protocol: String = "", // "tcp", "udp", ""
+    val dstPorts: String = "", // e.g. "53,5060"
+    val packetMark: String,
+    val enabled: Boolean = true
+)
+
+data class WanBandwidthCap(
+    val wanId: String,
+    val wanName: String,
+    val interfaceName: String,
+    val downloadMbps: Int,
+    val uploadMbps: Int
+)
+
+data class MultiWanQosPlan(
+    val enabled: Boolean = true,
+    val discipline: WanQueueDiscipline = WanQueueDiscipline.HTB_QUEUE_TREE,
+    val queueAlgo: WanQueueTypeAlgo = WanQueueTypeAlgo.PCQ,
+    val antiBufferbloatPercent: Int = 92, // % of nominal link used as HTB max-limit
+    val enableBurst: Boolean = true,
+    val burstThresholdPercent: Int = 75,
+    val lanParentInterface: String = "bridge",
+    val perClientDownMbps: Int = 10,
+    val perClientUpMbps: Int = 5,
+    val wanCaps: List<WanBandwidthCap> = defaultCaps(),
+    val trafficClasses: List<WanTrafficClassRule> = defaultTrafficClasses()
+) {
+    companion object {
+        fun defaultCaps(): List<WanBandwidthCap> = listOf(
+            WanBandwidthCap("wan1", "WAN1", "ether1", downloadMbps = 100, uploadMbps = 40),
+            WanBandwidthCap("wan2", "WAN2", "ether2", downloadMbps = 50, uploadMbps = 20),
+            WanBandwidthCap("wan3", "WAN3", "ether3", downloadMbps = 30, uploadMbps = 10)
+        )
+
+        fun defaultTrafficClasses(): List<WanTrafficClassRule> = listOf(
+            WanTrafficClassRule(
+                id = "cls_voip_dns",
+                name = "VoIP / DNS / Jeux (Temps Réel)",
+                priority = 1,
+                guaranteedPercent = 15,
+                maxBurstPercent = 35,
+                protocol = "udp",
+                dstPorts = "53,5060,5061,3478",
+                packetMark = "afro_pkt_prio1"
+            ),
+            WanTrafficClassRule(
+                id = "cls_web_pay",
+                name = "Web HTTPS / Banques / Mobile Money",
+                priority = 3,
+                guaranteedPercent = 40,
+                maxBurstPercent = 85,
+                protocol = "tcp",
+                dstPorts = "80,443,8443",
+                packetMark = "afro_pkt_web"
+            ),
+            WanTrafficClassRule(
+                id = "cls_stream",
+                name = "Streaming Vidéo & QUIC",
+                priority = 5,
+                guaranteedPercent = 25,
+                maxBurstPercent = 70,
+                protocol = "udp",
+                dstPorts = "443,1935,554",
+                packetMark = "afro_pkt_stream"
+            ),
+            WanTrafficClassRule(
+                id = "cls_bulk",
+                name = "Téléchargements & Trafic Bulk",
+                priority = 8,
+                guaranteedPercent = 20,
+                maxBurstPercent = 65,
+                protocol = "",
+                dstPorts = "",
+                packetMark = "afro_pkt_bulk"
+            )
+        )
+    }
+}
+
 object MultiWanEngine {
 
     private const val COMMENT_TAG = "AfroMultiWan"
@@ -1220,6 +1323,296 @@ object MultiWanEngine {
                 reachable = false,
                 errorMessage = e.message ?: "Erreur lors de l'audit Multi-WAN"
             )
+        } finally {
+            client.close()
+        }
+    }
+
+    fun generateQosShapingScript(plan: MultiWanPlan, qos: MultiWanQosPlan): String {
+        val sb = StringBuilder()
+        val qosTag = "${COMMENT_TAG}Qos"
+        val enabledWans = plan.wans.filter { it.enabled }
+        val enabledClasses = qos.trafficClasses.filter { it.enabled }.sortedBy { it.priority }
+        val scale = (qos.antiBufferbloatPercent.coerceIn(70, 100)) / 100.0
+
+        sb.appendLine("# ==========================================================")
+        sb.appendLine("# AfroWebServ · QoS & Allocation Bande Passante Dual-WAN")
+        sb.appendLine("# Discipline : ${qos.discipline.title} · File : ${qos.queueAlgo.label}")
+        sb.appendLine("# ==========================================================")
+        sb.appendLine()
+        sb.appendLine("/queue tree remove [find comment~\"$qosTag\"]")
+        sb.appendLine("/queue simple remove [find comment~\"$qosTag\"]")
+        sb.appendLine("/queue type remove [find comment~\"$qosTag\"]")
+        sb.appendLine("/ip firewall mangle remove [find comment~\"$qosTag\"]")
+        sb.appendLine()
+
+        if (!qos.enabled || enabledWans.isEmpty()) {
+            sb.appendLine("# QoS désactivé ou aucun WAN actif.")
+            return sb.toString()
+        }
+
+        // Custom queue type (PCQ / CAKE / FQ-CoDel / SFQ)
+        val qDownName = "afro-qos-down"
+        val qUpName = "afro-qos-up"
+        when (qos.queueAlgo) {
+            WanQueueTypeAlgo.PCQ -> {
+                sb.appendLine("/queue type add name=$qDownName kind=pcq pcq-classifier=dst-address pcq-rate=${qos.perClientDownMbps}M comment=\"$qosTag\"")
+                sb.appendLine("/queue type add name=$qUpName kind=pcq pcq-classifier=src-address pcq-rate=${qos.perClientUpMbps}M comment=\"$qosTag\"")
+            }
+            WanQueueTypeAlgo.CAKE -> {
+                sb.appendLine("/queue type add name=$qDownName kind=cake cake-flowmode=dual-dsthost cake-nat=yes comment=\"$qosTag\"")
+                sb.appendLine("/queue type add name=$qUpName kind=cake cake-flowmode=dual-srchost cake-nat=yes comment=\"$qosTag\"")
+            }
+            WanQueueTypeAlgo.FQ_CODEL -> {
+                sb.appendLine("/queue type add name=$qDownName kind=fq-codel comment=\"$qosTag\"")
+                sb.appendLine("/queue type add name=$qUpName kind=fq-codel comment=\"$qosTag\"")
+            }
+            WanQueueTypeAlgo.SFQ -> {
+                sb.appendLine("/queue type add name=$qDownName kind=sfq comment=\"$qosTag\"")
+                sb.appendLine("/queue type add name=$qUpName kind=sfq comment=\"$qosTag\"")
+            }
+        }
+        sb.appendLine()
+
+        if (qos.discipline == WanQueueDiscipline.SIMPLE_QUEUE_PCQ) {
+            val totalDown = enabledWans.sumOf { w ->
+                qos.wanCaps.firstOrNull { it.wanId == w.id }?.downloadMbps ?: w.estimatedMbps
+            }.coerceAtLeast(1)
+            val totalUp = enabledWans.sumOf { w ->
+                qos.wanCaps.firstOrNull { it.wanId == w.id }?.uploadMbps ?: (w.estimatedMbps / 2).coerceAtLeast(2)
+            }.coerceAtLeast(1)
+            val effDown = (totalDown * scale).toInt().coerceAtLeast(1)
+            val effUp = (totalUp * scale).toInt().coerceAtLeast(1)
+            sb.appendLine("# --- Simple Queue PCQ Multi-WAN Agrégée ---")
+            sb.appendLine(
+                "/queue simple add name=\"Afro-MultiWAN-Global\" target=10.0.0.0/8,172.16.0.0/12,192.168.0.0/16 " +
+                    "max-limit=${effUp}M/${effDown}M queue=$qUpName/$qDownName comment=\"$qosTag Global\""
+            )
+            return sb.toString()
+        }
+
+        // HTB Queue Tree with Mangle Packet Marks
+        sb.appendLine("# --- 1. Marquage des paquets par classe de service (postrouting) ---")
+        sb.appendLine("/ip firewall mangle")
+        enabledClasses.forEach { cls ->
+            val protoPart = if (cls.protocol.isNotBlank()) " protocol=${cls.protocol.lowercase(Locale.ROOT)}" else ""
+            val portPart = if (cls.dstPorts.isNotBlank() && cls.protocol.isNotBlank()) " port=${cls.dstPorts.trim()}" else ""
+            sb.appendLine(
+                "add chain=postrouting$protoPart$portPart packet-mark=no-mark action=mark-packet " +
+                    "new-packet-mark=${cls.packetMark} passthrough=no comment=\"$qosTag ${cls.name}\""
+            )
+        }
+        sb.appendLine()
+
+        val totalDownMbps = enabledWans.sumOf { w ->
+            qos.wanCaps.firstOrNull { it.wanId == w.id }?.downloadMbps ?: w.estimatedMbps
+        }.coerceAtLeast(1)
+        val effTotalDown = (totalDownMbps * scale).toInt().coerceAtLeast(1)
+        val lanIface = qos.lanParentInterface.trim().ifEmpty { "bridge" }
+
+        sb.appendLine("# --- 2. Arbre Download Global LAN ($lanIface · Max ${effTotalDown}M) ---")
+        sb.appendLine("/queue tree")
+        sb.appendLine("add name=\"AFRO-DOWN-MASTER\" parent=$lanIface max-limit=${effTotalDown}M queue=$qDownName comment=\"$qosTag DownMaster\"")
+        enabledClasses.forEach { cls ->
+            val limitAt = ((effTotalDown * cls.guaranteedPercent) / 100.0).toInt().coerceAtLeast(1)
+            val maxLimit = ((effTotalDown * cls.maxBurstPercent) / 100.0).toInt().coerceAtLeast(limitAt)
+            val burstExpr = if (qos.enableBurst) {
+                val bThresh = ((maxLimit * qos.burstThresholdPercent) / 100.0).toInt().coerceAtLeast(1)
+                " burst-limit=${effTotalDown}M burst-threshold=${bThresh}M burst-time=10s"
+            } else ""
+            sb.appendLine(
+                "add name=\"DL-${cls.packetMark}\" parent=\"AFRO-DOWN-MASTER\" packet-mark=${cls.packetMark} " +
+                    "priority=${cls.priority} limit-at=${limitAt}M max-limit=${maxLimit}M$burstExpr queue=$qDownName comment=\"$qosTag DL ${cls.name}\""
+            )
+        }
+        sb.appendLine()
+
+        sb.appendLine("# --- 3. Arbres Upload par Interface WAN ---")
+        enabledWans.forEach { wan ->
+            val cap = qos.wanCaps.firstOrNull { it.wanId == wan.id }
+            val nomUp = cap?.uploadMbps ?: (wan.estimatedMbps / 2).coerceAtLeast(2)
+            val effUp = (nomUp * scale).toInt().coerceAtLeast(1)
+            val outIface = effectiveOutInterface(wan)
+            val parentName = "AFRO-UP-${wan.name.uppercase(Locale.ROOT)}"
+            sb.appendLine("add name=\"$parentName\" parent=$outIface max-limit=${effUp}M queue=$qUpName comment=\"$qosTag UpMaster ${wan.name}\"")
+            enabledClasses.forEach { cls ->
+                val limitAt = ((effUp * cls.guaranteedPercent) / 100.0).toInt().coerceAtLeast(1)
+                val maxLimit = ((effUp * cls.maxBurstPercent) / 100.0).toInt().coerceAtLeast(limitAt)
+                sb.appendLine(
+                    "add name=\"UL-${wan.name}-${cls.packetMark}\" parent=\"$parentName\" packet-mark=${cls.packetMark} " +
+                        "priority=${cls.priority} limit-at=${limitAt}M max-limit=${maxLimit}M queue=$qUpName comment=\"$qosTag UL ${wan.name} ${cls.name}\""
+                )
+            }
+        }
+        return sb.toString()
+    }
+
+    suspend fun deployQosViaApi(
+        site: MikhmonSite,
+        plan: MultiWanPlan,
+        qos: MultiWanQosPlan,
+        onStep: (MultiWanStepLog) -> Unit
+    ): Boolean = withContext(Dispatchers.IO) {
+        val qosTag = "${COMMENT_TAG}Qos"
+        val enabledWans = plan.wans.filter { it.enabled }
+        if (site.ip.isBlank() || enabledWans.isEmpty()) {
+            onStep(MultiWanStepLog("Validation QoS", "IP routeur ou liens WAN requis", false))
+            return@withContext false
+        }
+        val client = RouterOsApiClient(site.ip, site.port, timeoutMs = 4500)
+        if (!client.connectAndLogin(site.user, site.pass)) {
+            client.close()
+            onStep(MultiWanStepLog("Connexion API", "Injoignable sur ${site.ip}:${site.port}", false))
+            return@withContext false
+        }
+        var okAll = true
+        try {
+            suspend fun runQosCmd(title: String, cmd: List<String>, critical: Boolean = false) {
+                val (ok, msg) = client.executeRawSentence(cmd)
+                if (!ok && critical) okAll = false
+                onStep(MultiWanStepLog(title, if (ok) "Appliqué" else msg, ok))
+            }
+
+            listOf("/queue/tree", "/queue/simple", "/queue/type", "/ip/firewall/mangle").forEach { menu ->
+                client.queryMaps("$menu/print")
+                    .filter { (it["comment"] ?: "").contains(qosTag) }
+                    .forEach { it[".id"]?.let { id -> client.executeRawSentence(listOf("$menu/remove", "=.id=$id")) } }
+            }
+            onStep(MultiWanStepLog("Nettoyage QoS", "Anciennes règles $qosTag supprimées", true))
+
+            if (!qos.enabled) {
+                onStep(MultiWanStepLog("QoS désactivé", "Nettoyage uniquement effectué", true))
+                return@withContext true
+            }
+
+            val qDownName = "afro-qos-down"
+            val qUpName = "afro-qos-up"
+            val downArgs = mutableListOf("/queue/type/add", "=name=$qDownName", "=kind=${qos.queueAlgo.rosKind}", "=comment=$qosTag")
+            val upArgs = mutableListOf("/queue/type/add", "=name=$qUpName", "=kind=${qos.queueAlgo.rosKind}", "=comment=$qosTag")
+            if (qos.queueAlgo == WanQueueTypeAlgo.PCQ) {
+                downArgs.add("=pcq-classifier=dst-address")
+                downArgs.add("=pcq-rate=${qos.perClientDownMbps}M")
+                upArgs.add("=pcq-classifier=src-address")
+                upArgs.add("=pcq-rate=${qos.perClientUpMbps}M")
+            }
+            runQosCmd("Type Queue Down (${qos.queueAlgo.rosKind})", downArgs)
+            runQosCmd("Type Queue Up (${qos.queueAlgo.rosKind})", upArgs)
+
+            val scale = qos.antiBufferbloatPercent.coerceIn(70, 100) / 100.0
+            val enabledClasses = qos.trafficClasses.filter { it.enabled }.sortedBy { it.priority }
+
+            if (qos.discipline == WanQueueDiscipline.SIMPLE_QUEUE_PCQ) {
+                val totalDown = enabledWans.sumOf { w ->
+                    qos.wanCaps.firstOrNull { it.wanId == w.id }?.downloadMbps ?: w.estimatedMbps
+                }.coerceAtLeast(1)
+                val totalUp = enabledWans.sumOf { w ->
+                    qos.wanCaps.firstOrNull { it.wanId == w.id }?.uploadMbps ?: (w.estimatedMbps / 2).coerceAtLeast(2)
+                }.coerceAtLeast(1)
+                runQosCmd(
+                    "Simple Queue Global",
+                    listOf(
+                        "/queue/simple/add",
+                        "=name=Afro-MultiWAN-Global",
+                        "=target=10.0.0.0/8,172.16.0.0/12,192.168.0.0/16",
+                        "=max-limit=${(totalUp * scale).toInt().coerceAtLeast(1)}M/${(totalDown * scale).toInt().coerceAtLeast(1)}M",
+                        "=queue=$qUpName/$qDownName",
+                        "=comment=$qosTag Global"
+                    ),
+                    critical = true
+                )
+            } else {
+                enabledClasses.forEach { cls ->
+                    val cmd = mutableListOf(
+                        "/ip/firewall/mangle/add",
+                        "=chain=postrouting",
+                        "=packet-mark=no-mark",
+                        "=action=mark-packet",
+                        "=new-packet-mark=${cls.packetMark}",
+                        "=passthrough=no",
+                        "=comment=$qosTag ${cls.name}"
+                    )
+                    if (cls.protocol.isNotBlank()) cmd.add("=protocol=${cls.protocol.lowercase(Locale.ROOT)}")
+                    if (cls.dstPorts.isNotBlank() && cls.protocol.isNotBlank()) cmd.add("=port=${cls.dstPorts.trim()}")
+                    runQosCmd("Mangle Pkt ${cls.packetMark}", cmd)
+                }
+
+                val totalDownMbps = enabledWans.sumOf { w ->
+                    qos.wanCaps.firstOrNull { it.wanId == w.id }?.downloadMbps ?: w.estimatedMbps
+                }.coerceAtLeast(1)
+                val effTotalDown = (totalDownMbps * scale).toInt().coerceAtLeast(1)
+                val lanIface = qos.lanParentInterface.trim().ifEmpty { "bridge" }
+
+                runQosCmd(
+                    "Queue Down Master ($lanIface)",
+                    listOf(
+                        "/queue/tree/add",
+                        "=name=AFRO-DOWN-MASTER",
+                        "=parent=$lanIface",
+                        "=max-limit=${effTotalDown}M",
+                        "=queue=$qDownName",
+                        "=comment=$qosTag DownMaster"
+                    ),
+                    critical = true
+                )
+                enabledClasses.forEach { cls ->
+                    val limitAt = ((effTotalDown * cls.guaranteedPercent) / 100.0).toInt().coerceAtLeast(1)
+                    val maxLimit = ((effTotalDown * cls.maxBurstPercent) / 100.0).toInt().coerceAtLeast(limitAt)
+                    runQosCmd(
+                        "DL Prio ${cls.priority} (${cls.packetMark})",
+                        listOf(
+                            "/queue/tree/add",
+                            "=name=DL-${cls.packetMark}",
+                            "=parent=AFRO-DOWN-MASTER",
+                            "=packet-mark=${cls.packetMark}",
+                            "=priority=${cls.priority}",
+                            "=limit-at=${limitAt}M",
+                            "=max-limit=${maxLimit}M",
+                            "=queue=$qDownName",
+                            "=comment=$qosTag DL ${cls.name}"
+                        )
+                    )
+                }
+
+                enabledWans.forEach { wan ->
+                    val cap = qos.wanCaps.firstOrNull { it.wanId == wan.id }
+                    val nomUp = cap?.uploadMbps ?: (wan.estimatedMbps / 2).coerceAtLeast(2)
+                    val effUp = (nomUp * scale).toInt().coerceAtLeast(1)
+                    val parentName = "AFRO-UP-${wan.name.uppercase(Locale.ROOT)}"
+                    runQosCmd(
+                        "Queue Up ${wan.name}",
+                        listOf(
+                            "/queue/tree/add",
+                            "=name=$parentName",
+                            "=parent=${effectiveOutInterface(wan)}",
+                            "=max-limit=${effUp}M",
+                            "=queue=$qUpName",
+                            "=comment=$qosTag UpMaster ${wan.name}"
+                        )
+                    )
+                    enabledClasses.forEach { cls ->
+                        val limitAt = ((effUp * cls.guaranteedPercent) / 100.0).toInt().coerceAtLeast(1)
+                        val maxLimit = ((effUp * cls.maxBurstPercent) / 100.0).toInt().coerceAtLeast(limitAt)
+                        runQosCmd(
+                            "UL ${wan.name} Prio ${cls.priority}",
+                            listOf(
+                                "/queue/tree/add",
+                                "=name=UL-${wan.name}-${cls.packetMark}",
+                                "=parent=$parentName",
+                                "=packet-mark=${cls.packetMark}",
+                                "=priority=${cls.priority}",
+                                "=limit-at=${limitAt}M",
+                                "=max-limit=${maxLimit}M",
+                                "=queue=$qUpName",
+                                "=comment=$qosTag UL ${wan.name} ${cls.name}"
+                            )
+                        )
+                    }
+                }
+            }
+            okAll
+        } catch (e: Exception) {
+            onStep(MultiWanStepLog("Erreur QoS API", e.message ?: "Erreur inattendue", false))
+            false
         } finally {
             client.close()
         }

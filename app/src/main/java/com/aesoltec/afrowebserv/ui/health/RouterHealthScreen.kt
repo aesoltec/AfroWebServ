@@ -74,6 +74,7 @@ import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.aesoltec.afrowebserv.data.mikhmon.MikhmonSite
+import com.aesoltec.afrowebserv.data.network.NetsUtil
 import com.aesoltec.afrowebserv.data.routeros.RouterBackupEngine
 import com.aesoltec.afrowebserv.data.routeros.RouterPingSample
 import com.aesoltec.afrowebserv.data.routeros.SystemResource
@@ -112,6 +113,7 @@ fun RouterHealthScreen(
     }
 
     val uiState by healthViewModel.uiState.collectAsStateWithLifecycle()
+    val suggestedGw = androidx.compose.runtime.remember { NetsUtil.getSuggestedRouterIp().orEmpty() }
 
     Scaffold(
         containerColor = AfroBackground,
@@ -124,11 +126,15 @@ fun RouterHealthScreen(
                             style = MaterialTheme.typography.titleLarge,
                             color = Color.White
                         )
+                        val hostSubtitle = uiState.targetHost.ifBlank { "Cible libre" }
+                        val protoBadge = uiState.activeSourceUsed.takeIf { it.isNotBlank() }?.let { " · $it" } ?: ""
                         Text(
-                            text = "${site.name} · ${site.ip}",
+                            text = "$hostSubtitle$protoBadge",
                             fontFamily = JetBrainsMonoFontFamily,
                             fontSize = 11.sp,
-                            color = Color.White.copy(alpha = 0.82f)
+                            color = Color.White.copy(alpha = 0.82f),
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
                         )
                     }
                 },
@@ -171,6 +177,22 @@ fun RouterHealthScreen(
             contentPadding = PaddingValues(16.dp),
             verticalArrangement = Arrangement.spacedBy(14.dp)
         ) {
+            // 0. Multi-Vendor Target & Telemetry Protocol Selector
+            item {
+                HealthTargetConfigCard(
+                    site = site,
+                    suggestedGw = suggestedGw,
+                    targetHost = uiState.targetHost,
+                    snmpCommunity = uiState.snmpCommunity,
+                    telemetrySource = uiState.telemetrySource,
+                    onTargetChange = { healthViewModel.updateTargetHost(it) },
+                    onCommunityChange = { healthViewModel.updateSnmpCommunity(it) },
+                    onSourceChange = { healthViewModel.updateTelemetrySource(it) },
+                    onApply = { healthViewModel.applyTargetAndRefresh() },
+                    onQuickSelectHost = { healthViewModel.applyTargetAndRefresh(it) }
+                )
+            }
+
             // 1. Live Connection & Hardware Header
             item {
                 RouterHardwareBanner(
@@ -179,69 +201,83 @@ fun RouterHealthScreen(
                 )
             }
 
-            // 2. Real-Time CPU Load Graph
-            item {
-                CpuLoadGraphCard(
-                    currentCpu = uiState.systemResource.cpuLoad,
-                    cpuHistory = uiState.cpuHistory,
-                    cpuCount = uiState.systemResource.cpuCount,
-                    cpuFreqMhz = uiState.systemResource.cpuFrequencyMhz,
-                    isLive = uiState.isLiveStreaming,
-                    reachable = uiState.reachable
-                )
-            }
+            if (uiState.hasSystemTelemetry) {
+                // 2. Real-Time CPU Load Graph (SNMP v2c or MikroTik API)
+                item {
+                    CpuLoadGraphCard(
+                        currentCpu = uiState.systemResource.cpuLoad,
+                        cpuHistory = uiState.cpuHistory,
+                        cpuCount = uiState.systemResource.cpuCount,
+                        cpuFreqMhz = uiState.systemResource.cpuFrequencyMhz,
+                        isLive = uiState.isLiveStreaming,
+                        reachable = uiState.reachable
+                    )
+                }
 
-            // 3. RAM Usage Metrics Card
-            item {
-                RamMetricsCard(
-                    res = uiState.systemResource,
-                    ramHistory = uiState.ramHistory,
-                    reachable = uiState.reachable
-                )
-            }
+                // 3. RAM Usage Metrics Card
+                item {
+                    RamMetricsCard(
+                        res = uiState.systemResource,
+                        ramHistory = uiState.ramHistory,
+                        reachable = uiState.reachable
+                    )
+                }
 
-            // 4. Interactive Real-Time Bandwidth & Traffic Dashboard
-            item {
-                val ifaceName = uiState.activeInterface?.name ?: "iface"
-                val safeSite = site.name.replace(Regex("[^a-zA-Z0-9._-]"), "_").ifBlank { "mikrotik" }
-                val safeIface = ifaceName.replace(Regex("[^a-zA-Z0-9._-]"), "_")
-                BandwidthDashboardCard(
-                    interfaces = uiState.interfaces,
-                    activeInterface = uiState.activeInterface,
-                    trafficPoints = uiState.visibleTrafficPoints,
-                    windowSize = uiState.chartWindowSize,
-                    isLive = uiState.isLiveStreaming,
-                    reachable = uiState.reachable,
-                    onSelectInterface = { healthViewModel.selectInterface(it) },
-                    onSelectWindowSize = { healthViewModel.setChartWindowSize(it) },
-                    onClearHistory = { healthViewModel.clearTrafficHistory() },
-                    onExportCsv = {
-                        val stamp = SimpleDateFormat("yyyyMMdd_HHmm", Locale.ROOT).format(Date())
-                        val csv = RouterBackupEngine.exportTrafficSeriesCsv(
-                            routerName = site.name,
-                            routerIp = site.ip,
-                            interfaceName = ifaceName,
-                            points = uiState.trafficHistory
-                        )
-                        onExportCsv(csv, "trafic_${safeSite}_${safeIface}_$stamp.csv")
-                    },
-                    onExportJson = {
-                        val stamp = SimpleDateFormat("yyyyMMdd_HHmm", Locale.ROOT).format(Date())
-                        val json = RouterBackupEngine.exportTrafficSeriesJson(
-                            routerName = site.name,
-                            routerIp = site.ip,
-                            interfaceName = ifaceName,
-                            points = uiState.trafficHistory
-                        )
-                        onExportJson(json, "trafic_${safeSite}_${safeIface}_$stamp.json")
-                    }
-                )
+                // 4. Interactive Real-Time Bandwidth & Traffic Dashboard
+                item {
+                    val ifaceName = uiState.activeInterface?.name ?: "iface"
+                    val effectiveLabel = uiState.targetHost.ifBlank { site.name }
+                    val safeSite = effectiveLabel.replace(Regex("[^a-zA-Z0-9._-]"), "_").ifBlank { "equipement" }
+                    val safeIface = ifaceName.replace(Regex("[^a-zA-Z0-9._-]"), "_")
+                    BandwidthDashboardCard(
+                        interfaces = uiState.interfaces,
+                        activeInterface = uiState.activeInterface,
+                        trafficPoints = uiState.visibleTrafficPoints,
+                        windowSize = uiState.chartWindowSize,
+                        isLive = uiState.isLiveStreaming,
+                        reachable = uiState.reachable,
+                        onSelectInterface = { healthViewModel.selectInterface(it) },
+                        onSelectWindowSize = { healthViewModel.setChartWindowSize(it) },
+                        onClearHistory = { healthViewModel.clearTrafficHistory() },
+                        onExportCsv = {
+                            val stamp = SimpleDateFormat("yyyyMMdd_HHmm", Locale.ROOT).format(Date())
+                            val csv = RouterBackupEngine.exportTrafficSeriesCsv(
+                                routerName = effectiveLabel,
+                                routerIp = uiState.targetHost,
+                                interfaceName = ifaceName,
+                                points = uiState.trafficHistory
+                            )
+                            onExportCsv(csv, "trafic_${safeSite}_${safeIface}_$stamp.csv")
+                        },
+                        onExportJson = {
+                            val stamp = SimpleDateFormat("yyyyMMdd_HHmm", Locale.ROOT).format(Date())
+                            val json = RouterBackupEngine.exportTrafficSeriesJson(
+                                routerName = effectiveLabel,
+                                routerIp = uiState.targetHost,
+                                interfaceName = ifaceName,
+                                points = uiState.trafficHistory
+                            )
+                            onExportJson(json, "trafic_${safeSite}_${safeIface}_$stamp.json")
+                        }
+                    )
+                }
+            } else if (uiState.reachable || uiState.latencyHistoryMs.isNotEmpty()) {
+                // Universal IP/TCP RTT Live Graph fallback (works on ANY ISP box, switch, printer, server)
+                item {
+                    LatencyProbeHistoryCard(
+                        targetHost = uiState.targetHost,
+                        latencyHistoryMs = uiState.latencyHistoryMs,
+                        openPortsSummary = uiState.openPortsSummary,
+                        isLive = uiState.isLiveStreaming
+                    )
+                }
             }
 
             // 5. Ping Diagnostics Card
             item {
                 PingDiagnosticsCard(
                     routerIp = site.ip,
+                    suggestedGw = suggestedGw,
                     pingTarget = uiState.pingTarget,
                     pingSourceMode = uiState.pingSourceMode,
                     isPinging = uiState.isPinging,
@@ -251,6 +287,115 @@ fun RouterHealthScreen(
                     onModeChange = { healthViewModel.updatePingSourceMode(it) },
                     onRunPing = { healthViewModel.runPingDiagnostic() }
                 )
+            }
+        }
+    }
+}
+
+@Composable
+private fun HealthTargetConfigCard(
+    site: MikhmonSite,
+    suggestedGw: String,
+    targetHost: String,
+    snmpCommunity: String,
+    telemetrySource: HealthTelemetrySource,
+    onTargetChange: (String) -> Unit,
+    onCommunityChange: (String) -> Unit,
+    onSourceChange: (HealthTelemetrySource) -> Unit,
+    onApply: () -> Unit,
+    onQuickSelectHost: (String) -> Unit
+) {
+    Card(
+        shape = RoundedCornerShape(18.dp),
+        colors = CardDefaults.cardColors(containerColor = Color.White),
+        border = BorderStroke(1.dp, AfroOutline),
+        modifier = Modifier.fillMaxWidth().testTag("card_health_target_config")
+    ) {
+        Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Text(
+                text = "Cible & Protocole de Supervision",
+                style = MaterialTheme.typography.titleMedium,
+                color = AfroTextInk
+            )
+
+            Row(
+                modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                if (suggestedGw.isNotBlank()) {
+                    FilterChip(
+                        selected = targetHost.trim() == suggestedGw,
+                        onClick = { onQuickSelectHost(suggestedGw) },
+                        label = { Text("Passerelle ($suggestedGw)", fontSize = 11.sp) }
+                    )
+                }
+                if (site.ip.isNotBlank() && site.ip.trim() != suggestedGw) {
+                    FilterChip(
+                        selected = targetHost.trim() == site.ip.trim(),
+                        onClick = { onQuickSelectHost(site.ip.trim()) },
+                        label = { Text("${site.name} (${site.ip})", fontSize = 11.sp) }
+                    )
+                }
+                FilterChip(
+                    selected = targetHost.trim() == "1.1.1.1",
+                    onClick = { onQuickSelectHost("1.1.1.1") },
+                    label = { Text("Cloudflare 1.1.1.1", fontSize = 11.sp) }
+                )
+            }
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                OutlinedTextField(
+                    value = targetHost,
+                    onValueChange = onTargetChange,
+                    label = { Text("IP ou domaine cible") },
+                    placeholder = { Text("Routeur, Switch, Box, Serveur…") },
+                    singleLine = true,
+                    textStyle = TextStyle(fontFamily = JetBrainsMonoFontFamily, fontSize = 13.sp),
+                    modifier = Modifier.weight(1.4f).testTag("input_health_target_host")
+                )
+                if (telemetrySource == HealthTelemetrySource.AUTO || telemetrySource == HealthTelemetrySource.SNMP_V2C) {
+                    OutlinedTextField(
+                        value = snmpCommunity,
+                        onValueChange = onCommunityChange,
+                        label = { Text("SNMP") },
+                        singleLine = true,
+                        textStyle = TextStyle(fontFamily = JetBrainsMonoFontFamily, fontSize = 13.sp),
+                        modifier = Modifier.weight(0.75f).testTag("input_health_snmp_community")
+                    )
+                }
+            }
+
+            Row(
+                modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                HealthTelemetrySource.entries.forEach { src ->
+                    FilterChip(
+                        selected = telemetrySource == src,
+                        onClick = { onSourceChange(src) },
+                        label = { Text(src.label, fontSize = 11.sp) },
+                        colors = FilterChipDefaults.filterChipColors(
+                            selectedContainerColor = AfroGreenContainer,
+                            selectedLabelColor = AfroGreenPrimary
+                        )
+                    )
+                }
+            }
+
+            Button(
+                onClick = onApply,
+                enabled = targetHost.isNotBlank(),
+                colors = ButtonDefaults.buttonColors(containerColor = AfroGreenPrimary),
+                shape = RoundedCornerShape(10.dp),
+                modifier = Modifier.fillMaxWidth().height(48.dp).testTag("btn_apply_health_target")
+            ) {
+                Icon(Icons.Default.Refresh, contentDescription = null, modifier = Modifier.size(18.dp))
+                Spacer(modifier = Modifier.width(6.dp))
+                Text("Appliquer & Analyser", fontWeight = FontWeight.Bold)
             }
         }
     }
@@ -294,15 +439,18 @@ private fun RouterHardwareBanner(
                 Spacer(modifier = Modifier.width(12.dp))
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
-                        text = if (uiState.reachable) res.identity else (uiState.site?.name ?: "MikroTik"),
+                        text = if (uiState.reachable) res.identity.ifBlank { uiState.targetHost } else uiState.targetHost.ifBlank { "Équipement cible" },
                         style = MaterialTheme.typography.titleMedium,
                         color = AfroTextInk
                     )
                     Text(
                         text = when {
-                            uiState.isLoading -> "Connexion API en cours…"
-                            uiState.reachable -> "${res.boardName} · ROS ${res.version}"
-                            else -> uiState.errorMessage ?: "API MikroTik hors ligne"
+                            uiState.isLoading -> "Sondage multi-protocole en cours…"
+                            uiState.reachable -> listOf(
+                                uiState.activeSourceUsed,
+                                res.boardName.ifBlank { res.platform }
+                            ).filter { it.isNotBlank() }.joinToString(" · ")
+                            else -> uiState.errorMessage ?: "Hôte injoignable"
                         },
                         style = MaterialTheme.typography.bodyMedium,
                         color = if (uiState.reachable) AfroTextMuted else AfroError,
@@ -358,10 +506,10 @@ private fun RouterHardwareBanner(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.SpaceBetween
                 ) {
-                    HardwareMetaChip("Uptime", res.uptime)
+                    HardwareMetaChip("Uptime", res.uptime.ifBlank { "En ligne" })
                     HardwareMetaChip(
-                        "Architecture",
-                        res.architectureName.ifEmpty { res.platform }
+                        "Système / Ports",
+                        res.architectureName.ifEmpty { res.platform }.ifBlank { "Actif" }
                     )
                     HardwareMetaChip(
                         "Flux",
@@ -376,7 +524,7 @@ private fun RouterHardwareBanner(
                 ) {
                     Icon(Icons.Default.Refresh, contentDescription = null, modifier = Modifier.size(18.dp))
                     Spacer(modifier = Modifier.width(6.dp))
-                    Text("Réessayer la connexion API")
+                    Text("Réessayer la sonde")
                 }
             }
         }
@@ -657,8 +805,115 @@ private fun RamBreakdownRow(label: String, value: String, color: Color) {
 }
 
 @Composable
+private fun LatencyProbeHistoryCard(
+    targetHost: String,
+    latencyHistoryMs: List<Long>,
+    openPortsSummary: String,
+    isLive: Boolean
+) {
+    val currentMs = latencyHistoryMs.lastOrNull() ?: 0L
+    val avgMs = if (latencyHistoryMs.isNotEmpty()) latencyHistoryMs.average().toLong() else 0L
+    val maxMs = (latencyHistoryMs.maxOrNull() ?: 50L).coerceAtLeast(20L)
+    val lineColor = when {
+        currentMs >= 120L -> AfroError
+        currentMs >= 50L -> AfroGoldDark
+        else -> AfroGreenPrimary
+    }
+
+    Card(
+        shape = RoundedCornerShape(18.dp),
+        colors = CardDefaults.cardColors(containerColor = Color.White),
+        border = BorderStroke(1.dp, AfroOutline),
+        modifier = Modifier.fillMaxWidth().testTag("card_latency_probe_graph")
+    ) {
+        Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                Icon(Icons.Default.Speed, contentDescription = null, tint = lineColor, modifier = Modifier.size(22.dp))
+                Spacer(modifier = Modifier.width(8.dp))
+                Column(modifier = Modifier.weight(1f)) {
+                    Text("Latence RTT temps réel (Sonde IP / TCP)", style = MaterialTheme.typography.titleMedium, color = AfroTextInk)
+                    Text(
+                        text = if (openPortsSummary.isNotBlank()) openPortsSummary else targetHost,
+                        style = MaterialTheme.typography.labelMedium,
+                        color = AfroTextMuted,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+                Text(
+                    text = if (currentMs > 0L) "$currentMs ms" else "—",
+                    fontFamily = JetBrainsMonoFontFamily,
+                    fontWeight = FontWeight.ExtraBold,
+                    fontSize = 22.sp,
+                    color = lineColor
+                )
+            }
+
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(120.dp)
+                    .clip(RoundedCornerShape(12.dp))
+                    .background(AfroBackground)
+                    .padding(horizontal = 8.dp, vertical = 10.dp)
+            ) {
+                if (latencyHistoryMs.isEmpty()) {
+                    Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                        Text("Mesure de latence en cours…", style = MaterialTheme.typography.labelMedium, color = AfroTextMuted)
+                    }
+                } else {
+                    Canvas(modifier = Modifier.fillMaxSize()) {
+                        val w = size.width
+                        val h = size.height
+                        val samples = if (latencyHistoryMs.size == 1) listOf(latencyHistoryMs[0], latencyHistoryMs[0]) else latencyHistoryMs
+                        val stepX = w / (samples.size - 1).coerceAtLeast(1)
+                        val scaleMax = (maxMs * 1.25f).coerceAtLeast(25f)
+                        val linePath = Path()
+                        val fillPath = Path()
+                        samples.forEachIndexed { idx, value ->
+                            val x = idx * stepX
+                            val y = h - ((value.toFloat() / scaleMax).coerceIn(0.02f, 1f) * h)
+                            if (idx == 0) {
+                                linePath.moveTo(x, y)
+                                fillPath.moveTo(x, h)
+                                fillPath.lineTo(x, y)
+                            } else {
+                                linePath.lineTo(x, y)
+                                fillPath.lineTo(x, y)
+                            }
+                        }
+                        fillPath.lineTo(w, h)
+                        fillPath.close()
+                        drawPath(
+                            path = fillPath,
+                            brush = Brush.verticalGradient(listOf(lineColor.copy(alpha = 0.25f), lineColor.copy(alpha = 0.02f)))
+                        )
+                        drawPath(
+                            path = linePath,
+                            color = lineColor,
+                            style = Stroke(width = 4f, cap = StrokeCap.Round, join = StrokeJoin.Round)
+                        )
+                    }
+                }
+            }
+
+            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                Text("Moy: $avgMs ms · Pic: ${latencyHistoryMs.maxOrNull() ?: 0L} ms", fontFamily = JetBrainsMonoFontFamily, fontSize = 11.sp, color = AfroTextMuted)
+                Text(if (isLive) "Sonde directe · 2s" else "En pause", style = MaterialTheme.typography.labelSmall, color = AfroTextMuted)
+            }
+            Text(
+                text = "Astuce : activez SNMP v2c (port 161, communauté 'public') sur cet équipement pour débloquer CPU, RAM et débits par interface.",
+                style = MaterialTheme.typography.labelSmall,
+                color = AfroTextMuted
+            )
+        }
+    }
+}
+
+@Composable
 private fun PingDiagnosticsCard(
     routerIp: String,
+    suggestedGw: String,
     pingTarget: String,
     pingSourceMode: PingSourceMode,
     isPinging: Boolean,
@@ -690,17 +945,19 @@ private fun PingDiagnosticsCard(
             }
 
             // Preset target chips
+            val presets = buildList {
+                if (suggestedGw.isNotBlank()) add("Passerelle ($suggestedGw)" to suggestedGw)
+                if (routerIp.isNotBlank() && routerIp.trim() != suggestedGw) add("Routeur ($routerIp)" to routerIp.trim())
+                add("Google DNS (8.8.8.8)" to "8.8.8.8")
+                add("Cloudflare (1.1.1.1)" to "1.1.1.1")
+            }
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
                     .horizontalScroll(rememberScrollState()),
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                listOf(
-                    "Routeur ($routerIp)" to routerIp,
-                    "Google DNS (8.8.8.8)" to "8.8.8.8",
-                    "Cloudflare (1.1.1.1)" to "1.1.1.1"
-                ).forEach { (label, ip) ->
+                presets.forEach { (label, ip) ->
                     FilterChip(
                         selected = pingTarget.trim() == ip,
                         onClick = { onTargetChange(ip) },
@@ -724,12 +981,14 @@ private fun PingDiagnosticsCard(
 
             // Source mode selector
             Row(
-                modifier = Modifier.fillMaxWidth(),
+                modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 PingSourceMode.entries.forEach { mode ->
+                    val enabled = mode == PingSourceMode.DEVICE || routerIp.isNotBlank()
                     FilterChip(
                         selected = pingSourceMode == mode,
+                        enabled = enabled,
                         onClick = { onModeChange(mode) },
                         label = { Text(mode.label, style = MaterialTheme.typography.labelMedium) },
                         colors = FilterChipDefaults.filterChipColors(

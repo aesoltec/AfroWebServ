@@ -115,7 +115,7 @@ import java.util.Locale
 
 private enum class HostResultFilter(val label: String) {
     ALL("Tous"),
-    ADMIN_MIKROTIK("Admin / MikroTik"),
+    ADMIN_NETWORK("Admin / Réseau"),
     WEB("Web HTTP/S"),
     INSECURE("Alertes Telnet/FTP")
 }
@@ -157,7 +157,7 @@ fun SubnetPortScannerScreen(
 
     var targetInput by remember { mutableStateOf(defaultTarget) }
     var mikrotikImportedTargets by remember { mutableStateOf<List<ScanTargetHost>?>(null) }
-    var selectedProfile by remember { mutableStateOf(PortScanProfile.MIKROTIK_INFRA) }
+    var selectedProfile by remember { mutableStateOf(PortScanProfile.NETWORK_ADMIN) }
     var customPortsText by remember { mutableStateOf("21,22,23,53,80,443,554,3389,8080,8291,8728-8729") }
     var timeoutMs by remember { mutableIntStateOf(550) }
 
@@ -191,7 +191,9 @@ fun SubnetPortScannerScreen(
         errorMessage = null
         val targetsResult = runCatching {
             val imported = mikrotikImportedTargets
-            if (imported != null && imported.isNotEmpty() && targetInput.startsWith("Hôtes MikroTik")) {
+            if (imported != null && imported.isNotEmpty() &&
+                (targetInput.startsWith("Hôtes MikroTik") || targetInput.startsWith("Hôtes LAN"))
+            ) {
                 imported
             } else {
                 SubnetPortScannerEngine.parseTargetHosts(targetInput)
@@ -266,7 +268,7 @@ fun SubnetPortScannerScreen(
         discoveredHosts.filter { host ->
             val filterMatch = when (activeFilter) {
                 HostResultFilter.ALL -> true
-                HostResultFilter.ADMIN_MIKROTIK -> host.openPorts.any { it.category == PortCategory.ADMIN_MIKROTIK }
+                HostResultFilter.ADMIN_NETWORK -> host.openPorts.any { it.category == PortCategory.ADMIN_NETWORK }
                 HostResultFilter.WEB -> host.hasWebPort
                 HostResultFilter.INSECURE -> host.hasInsecurePort
             }
@@ -285,7 +287,7 @@ fun SubnetPortScannerScreen(
 
     val totalOpenPorts = remember(discoveredHosts) { discoveredHosts.sumOf { it.openPorts.size } }
     val adminHostsCount = remember(discoveredHosts) {
-        discoveredHosts.count { h -> h.openPorts.any { it.category == PortCategory.ADMIN_MIKROTIK } }
+        discoveredHosts.count { h -> h.openPorts.any { it.category == PortCategory.ADMIN_NETWORK } }
     }
     val insecureCount = remember(discoveredHosts) {
         discoveredHosts.sumOf { h -> h.openPorts.count { it.category == PortCategory.INSECURE_LEGACY } }
@@ -387,7 +389,36 @@ fun SubnetPortScannerScreen(
                                 )
                             }
 
-                            if (selectedSite != null) {
+                            FilterChip(
+                                selected = targetInput.startsWith("Hôtes LAN"),
+                                onClick = {
+                                    if (!isImportingRouterHosts && !isScanning) {
+                                        isImportingRouterHosts = true
+                                        errorMessage = null
+                                        scope.launch {
+                                            val (hosts, err) = SubnetPortScannerEngine.discoverLocalLanHosts()
+                                            isImportingRouterHosts = false
+                                            if (err != null) {
+                                                errorMessage = err
+                                            } else {
+                                                mikrotikImportedTargets = hosts
+                                                targetInput = "Hôtes LAN (${hosts.size})"
+                                                Toast.makeText(
+                                                    context,
+                                                    "${hosts.size} hôte(s) ARP local détectés",
+                                                    Toast.LENGTH_SHORT
+                                                ).show()
+                                            }
+                                        }
+                                    }
+                                },
+                                leadingIcon = {
+                                    Icon(Icons.Default.Lan, contentDescription = null, modifier = Modifier.size(16.dp))
+                                },
+                                label = { Text("Hôtes LAN (ARP)", fontSize = 12.sp) }
+                            )
+
+                            if (selectedSite != null && selectedSite.ip.isNotBlank()) {
                                 FilterChip(
                                     selected = targetInput.startsWith("Hôtes MikroTik"),
                                     onClick = {
@@ -600,7 +631,7 @@ fun SubnetPortScannerScreen(
                     ) {
                         PortStatChip("Hôtes actifs", "${discoveredHosts.size}", AfroGreenPrimary, Modifier.weight(1f))
                         PortStatChip("Ports ouverts", "$totalOpenPorts", AfroInfo, Modifier.weight(1f))
-                        PortStatChip("MikroTik/Admin", "$adminHostsCount", AfroPurple, Modifier.weight(1f))
+                        PortStatChip("Admin/Réseau", "$adminHostsCount", AfroPurple, Modifier.weight(1f))
                         PortStatChip(
                             "Non chiffrés",
                             "$insecureCount",
@@ -666,7 +697,7 @@ fun SubnetPortScannerScreen(
                                 color = AfroTextInk
                             )
                             Text(
-                                text = "Choisissez un sous-réseau local ou importez les hôtes connectés du routeur MikroTik pour inspecter leurs services ouverts et bannières.",
+                                text = "Choisissez un sous-réseau local ou découvrez les hôtes LAN actifs (ARP) pour inspecter leurs services ouverts et bannières.",
                                 style = MaterialTheme.typography.bodySmall,
                                 color = AfroTextMuted
                             )
@@ -861,7 +892,7 @@ private fun OpenPortRow(
     onCopy: (String, String) -> Unit
 ) {
     val (bg, fg) = when (service.category) {
-        PortCategory.ADMIN_MIKROTIK -> AfroGreenContainer to AfroGreenDark
+        PortCategory.ADMIN_NETWORK -> AfroGreenContainer to AfroGreenDark
         PortCategory.WEB -> AfroInfoContainer to AfroInfo
         PortCategory.INSECURE_LEGACY -> AfroErrorContainer to AfroError
         PortCategory.REMOTE_ACCESS -> AfroGoldContainer to AfroGoldDark

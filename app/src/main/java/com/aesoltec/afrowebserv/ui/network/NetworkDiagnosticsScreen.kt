@@ -125,8 +125,9 @@ fun NetworkDiagnosticsScreen(
     var traceHops by remember { mutableStateOf<List<TraceHop>>(emptyList()) }
     var traceInfo by remember { mutableStateOf<String?>(null) }
 
-    val dynamicHost = remember(site.ip) {
-        site.ip.ifBlank { NetsUtil.getSuggestedRouterIp().orEmpty() }
+    val deviceInfo = remember { NetsUtil.getDeviceIpInfo() }
+    val dynamicHost = remember(site.ip, deviceInfo) {
+        site.ip.ifBlank { deviceInfo?.gatewayIp ?: NetsUtil.getSuggestedRouterIp().orEmpty() }
     }
 
     // Tab 1: Port matrix & subnet reachability state
@@ -217,8 +218,12 @@ fun NetworkDiagnosticsScreen(
                 title = {
                     Column {
                         Text("Packet Tracer & Wake-on-LAN", color = Color.White, style = MaterialTheme.typography.titleMedium)
+                        val subtitle = listOfNotNull(
+                            deviceInfo?.connectionType?.let { "$it · ${deviceInfo.ip}" },
+                            dynamicHost.takeIf { it.isNotBlank() }?.let { "GW $it" }
+                        ).joinToString(" · ").ifBlank { "Diagnostic universel" }
                         Text(
-                            "${site.name} · ${dynamicHost.ifBlank { "IP libre" }}",
+                            subtitle,
                             color = Color.White.copy(alpha = 0.85f),
                             fontFamily = JetBrainsMonoFontFamily,
                             fontSize = 11.sp
@@ -308,7 +313,12 @@ fun NetworkDiagnosticsScreen(
                                         modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
                                         horizontalArrangement = Arrangement.spacedBy(6.dp)
                                     ) {
-                                        listOf("8.8.8.8", "1.1.1.1", site.ip, "google.com").distinct().forEach { preset ->
+                                        listOfNotNull(
+                                            "8.8.8.8",
+                                            "1.1.1.1",
+                                            dynamicHost.takeIf { it.isNotBlank() },
+                                            "google.com"
+                                        ).distinct().forEach { preset ->
                                             FilterChip(
                                                 selected = traceTarget == preset,
                                                 onClick = { traceTarget = preset },
@@ -330,21 +340,23 @@ fun NetworkDiagnosticsScreen(
                                         FilterChip(
                                             selected = !traceFromRouter,
                                             onClick = { traceFromRouter = false },
-                                            label = { Text("Depuis Mobile", fontSize = 12.sp) },
+                                            label = { Text("Depuis Mobile (Universel)", fontSize = 12.sp) },
                                             colors = FilterChipDefaults.filterChipColors(
                                                 selectedContainerColor = AfroGreenContainer,
                                                 selectedLabelColor = AfroGreenPrimary
                                             )
                                         )
-                                        FilterChip(
-                                            selected = traceFromRouter,
-                                            onClick = { traceFromRouter = true },
-                                            label = { Text("Depuis MikroTik (API)", fontSize = 12.sp) },
-                                            colors = FilterChipDefaults.filterChipColors(
-                                                selectedContainerColor = AfroInfoContainer,
-                                                selectedLabelColor = AfroInfo
+                                        if (site.ip.isNotBlank()) {
+                                            FilterChip(
+                                                selected = traceFromRouter,
+                                                onClick = { traceFromRouter = true },
+                                                label = { Text("Depuis ${site.name} (API)", fontSize = 12.sp) },
+                                                colors = FilterChipDefaults.filterChipColors(
+                                                    selectedContainerColor = AfroInfoContainer,
+                                                    selectedLabelColor = AfroInfo
+                                                )
                                             )
-                                        )
+                                        }
                                     }
 
                                     Button(
@@ -690,13 +702,15 @@ fun NetworkDiagnosticsScreen(
                                         FilterChip(
                                             selected = !wolRelayViaRouter,
                                             onClick = { wolRelayViaRouter = false },
-                                            label = { Text("UDP Direct (Mobile)", fontSize = 11.sp) }
+                                            label = { Text("UDP Direct (Universel)", fontSize = 11.sp) }
                                         )
-                                        FilterChip(
-                                            selected = wolRelayViaRouter,
-                                            onClick = { wolRelayViaRouter = true },
-                                            label = { Text("Relais MikroTik (/tool/wol)", fontSize = 11.sp) }
-                                        )
+                                        if (site.ip.isNotBlank()) {
+                                            FilterChip(
+                                                selected = wolRelayViaRouter,
+                                                onClick = { wolRelayViaRouter = true },
+                                                label = { Text("Relais ${site.name} (/tool/wol)", fontSize = 11.sp) }
+                                            )
+                                        }
                                         FilterChip(
                                             selected = wolPort == 9,
                                             onClick = { wolPort = 9 },
@@ -791,26 +805,51 @@ fun NetworkDiagnosticsScreen(
                                         onClick = {
                                             isLoadingCandidates = true
                                             scope.launch {
-                                                val (cands, ifaces) = NetworkDiagEngine.fetchRouterWolCandidates(
-                                                    site.ip, site.port, site.user, site.pass
-                                                )
+                                                val cands = NetworkDiagEngine.discoverLocalArpDevices(context)
                                                 routerCandidates = cands
-                                                routerIfaces = ifaces
                                                 isLoadingCandidates = false
                                                 wolStatus = if (cands.isNotEmpty()) {
-                                                    "✓ ${cands.size} équipement(s) importé(s) depuis DHCP/ARP de ${site.name}."
+                                                    "✓ ${cands.size} équipement(s) trouvé(s) dans la table ARP locale."
                                                 } else {
-                                                    "Aucun bail DHCP/ARP récupéré (vérifiez l'API ${site.ip})."
+                                                    "Table ARP locale vide. Faites un scan réseau ou un ping sur le LAN d'abord."
                                                 }
                                             }
                                         },
                                         enabled = !isLoadingCandidates,
                                         shape = RoundedCornerShape(10.dp),
-                                        modifier = Modifier.fillMaxWidth().height(48.dp)
+                                        modifier = Modifier.fillMaxWidth().height(48.dp).testTag("btn_discover_local_arp")
                                     ) {
-                                        Icon(Icons.Default.Refresh, contentDescription = null, modifier = Modifier.size(16.dp))
+                                        Icon(Icons.Default.Lan, contentDescription = null, modifier = Modifier.size(16.dp))
                                         Spacer(modifier = Modifier.width(6.dp))
-                                        Text(if (isLoadingCandidates) "Chargement DHCP/ARP…" else "Importer MAC depuis DHCP / ARP MikroTik", fontSize = 12.sp)
+                                        Text(if (isLoadingCandidates) "Lecture ARP locale…" else "Découvrir MAC sur le LAN (ARP)", fontSize = 12.sp)
+                                    }
+
+                                    if (site.ip.isNotBlank()) {
+                                        OutlinedButton(
+                                            onClick = {
+                                                isLoadingCandidates = true
+                                                scope.launch {
+                                                    val (cands, ifaces) = NetworkDiagEngine.fetchRouterWolCandidates(
+                                                        site.ip, site.port, site.user, site.pass
+                                                    )
+                                                    routerCandidates = cands
+                                                    routerIfaces = ifaces
+                                                    isLoadingCandidates = false
+                                                    wolStatus = if (cands.isNotEmpty()) {
+                                                        "✓ ${cands.size} équipement(s) importé(s) depuis DHCP/ARP de ${site.name}."
+                                                    } else {
+                                                        "Aucun bail DHCP/ARP récupéré (vérifiez l'API ${site.ip})."
+                                                    }
+                                                }
+                                            },
+                                            enabled = !isLoadingCandidates,
+                                            shape = RoundedCornerShape(10.dp),
+                                            modifier = Modifier.fillMaxWidth().height(48.dp)
+                                        ) {
+                                            Icon(Icons.Default.Refresh, contentDescription = null, modifier = Modifier.size(16.dp))
+                                            Spacer(modifier = Modifier.width(6.dp))
+                                            Text(if (isLoadingCandidates) "Chargement DHCP/ARP…" else "Importer MAC depuis ${site.name} (API)", fontSize = 12.sp)
+                                        }
                                     }
 
                                     if (wolStatus != null) {
@@ -828,7 +867,7 @@ fun NetworkDiagnosticsScreen(
 
                         if (routerCandidates.isNotEmpty()) {
                             item {
-                                Text("Hôtes détectés sur ${site.name} (toucher pour remplir)", fontWeight = FontWeight.Bold, fontSize = 12.sp, color = AfroGreenPrimary)
+                                Text("Hôtes détectés (toucher pour remplir)", fontWeight = FontWeight.Bold, fontSize = 12.sp, color = AfroGreenPrimary)
                             }
                             items(routerCandidates.take(15)) { cand ->
                                 Card(

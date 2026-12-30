@@ -21,8 +21,14 @@ import com.aesoltec.afrowebserv.data.network.SnmpConfig
 import com.aesoltec.afrowebserv.data.network.SnmpConfigStore
 import com.aesoltec.afrowebserv.data.network.SnmpSnapshot
 import com.aesoltec.afrowebserv.data.routeros.HotspotUser
+import com.aesoltec.afrowebserv.data.routeros.MultiWanEngine
+import com.aesoltec.afrowebserv.data.routeros.MultiWanLiveStatus
+import com.aesoltec.afrowebserv.data.routeros.MultiWanMonitorEngine
+import com.aesoltec.afrowebserv.data.routeros.MultiWanPlan
 import com.aesoltec.afrowebserv.data.routeros.RouterOsApiClient
 import com.aesoltec.afrowebserv.data.routeros.RouterTelemetry
+import com.aesoltec.afrowebserv.data.routeros.WanProbeStore
+import com.aesoltec.afrowebserv.data.routeros.WanRuntimeMetric
 import com.aesoltec.afrowebserv.data.server.LocalMikhmonServer
 import com.aesoltec.afrowebserv.data.server.LocalServerService
 import com.aesoltec.afrowebserv.data.server.LocalServerStatus
@@ -63,7 +69,10 @@ data class DashboardUiState(
     val snmpCpuHistory: List<Int> = emptyList(),
     val snmpMemHistory: List<Int> = emptyList(),
     val isSnmpPolling: Boolean = false,
-    val isSnmpLive: Boolean = true
+    val isSnmpLive: Boolean = true,
+    val multiWanLiveStatus: MultiWanLiveStatus? = null,
+    val isMultiWanLoading: Boolean = false,
+    val multiWanLastUpdated: String = ""
 )
 
 class DashboardViewModel(application: Application) : AndroidViewModel(application) {
@@ -178,6 +187,38 @@ class DashboardViewModel(application: Application) : AndroidViewModel(applicatio
                 )
             }
             syncHeatmapTargets()
+            refreshMultiWanWidget()
+        }
+    }
+
+    fun refreshMultiWanWidget() {
+        val site = _uiState.value.selectedSite ?: return
+        if (site.ip.isBlank() || _uiState.value.isMultiWanLoading) return
+        _uiState.update { it.copy(isMultiWanLoading = true) }
+        viewModelScope.launch {
+            val prev = _uiState.value.multiWanLiveStatus?.wanMetrics.orEmpty()
+            val status = MultiWanEngine.fetchLiveStatus(site, MultiWanPlan(), pingProbes = true)
+            if (status.reachable && status.wanMetrics.isNotEmpty()) {
+                val app = getApplication<Application>()
+                val probes = WanProbeStore.getProfiles(app).filter { it.enabled }.map { prof ->
+                    MultiWanMonitorEngine.runProbeCheck(site, prof)
+                }
+                MultiWanMonitorEngine.evaluateAndDispatchAlerts(
+                    context = app,
+                    site = site,
+                    previousMetrics = prev,
+                    currentMetrics = status.wanMetrics,
+                    probeResults = probes
+                )
+            }
+            val ts = SimpleDateFormat("HH:mm:ss", Locale.getDefault()).format(Date())
+            _uiState.update {
+                it.copy(
+                    multiWanLiveStatus = status,
+                    isMultiWanLoading = false,
+                    multiWanLastUpdated = ts
+                )
+            }
         }
     }
 

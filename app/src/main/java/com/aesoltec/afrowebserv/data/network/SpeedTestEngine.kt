@@ -37,9 +37,10 @@ enum class SpeedTestDirection {
 
 enum class SpeedTestPreset(val label: String, val subtitle: String) {
     CLOUDFLARE_CDN("Internet CDN (Cloudflare)", "1.1.1.1 · CDN mondial très rapide"),
+    FAST_NETFLIX("Fast.com (Netflix OCA)", "fast.com · Serveurs CDN Netflix temps réel"),
     OVH_BACKUP("Internet Secours (OVH EU)", "8.8.8.8 · Serveur test HTTP 10 Mo"),
     LAN_GATEWAY("Passerelle / Routeur LAN", "Latence & jitter vers votre routeur local"),
-    CUSTOM("Cible personnalisée", "Serveur HTTP/LAN ou OpenSpeedTest libre")
+    CUSTOM("Cible personnalisée", "Domaine libre (ex: fast.com) ou URL HTTP/HTTPS brute")
 }
 
 data class ThroughputSample(
@@ -309,6 +310,50 @@ object SpeedTestEngine {
     private const val UPLOAD_DURATION_MS = 5_500L
     private const val SAMPLE_INTERVAL_MS = 220L
 
+    fun normalizeHttpUrl(raw: String): String {
+        val t = raw.trim()
+        if (t.isEmpty()) return ""
+        if (t.startsWith("http://", ignoreCase = true) || t.startsWith("https://", ignoreCase = true)) {
+            return t
+        }
+        val hostPart = t.substringBefore('/').substringBefore(':').lowercase(Locale.ROOT)
+        val isPrivateOrLocal = hostPart == "localhost" ||
+            hostPart.endsWith(".local") ||
+            hostPart.startsWith("192.168.") ||
+            hostPart.startsWith("10.") ||
+            hostPart.startsWith("127.") ||
+            Regex("""^172\.(1[6-9]|2[0-9]|3[0-1])\.""").containsMatchIn(hostPart)
+        return if (isPrivateOrLocal) "http://$t" else "https://$t"
+    }
+
+    private fun isFastComSpec(text: String): Boolean {
+        val lower = text.trim().lowercase(Locale.ROOT)
+            .removePrefix("https://").removePrefix("http://").substringBefore('/')
+        return lower == "fast.com" || lower == "www.fast.com"
+    }
+
+    private fun resolveFastComDownloadUrl(): String {
+        return runCatching {
+            val apiUrl = "https://api.fast.com/netflix/speedtest/v2?https=true&token=YXNkZmFzZGxmbnNkYWZoYXNkZmhrYWxm&urlCount=3"
+            val conn = (URL(apiUrl).openConnection() as HttpURLConnection).apply {
+                connectTimeout = 4000
+                readTimeout = 4000
+                setRequestProperty("User-Agent", "AfroWebServ-SpeedDiag/1.0")
+            }
+            if (conn.responseCode in 200..299) {
+                val jsonStr = conn.inputStream.bufferedReader().use { it.readText() }
+                conn.disconnect()
+                val root = JSONObject(jsonStr)
+                val targets = root.optJSONArray("targets")
+                val first = targets?.optJSONObject(0)?.optString("url", "").orEmpty()
+                if (first.startsWith("http")) first else ""
+            } else {
+                conn.disconnect()
+                ""
+            }
+        }.getOrDefault("").ifBlank { "https://speed.cloudflare.com/__down?bytes=15000000" }
+    }
+
     fun runSpeedTestFlow(
         targetLabel: String,
         pingHost: String,
@@ -322,6 +367,10 @@ object SpeedTestEngine {
         withContext(Dispatchers.IO) {
             val testStartMs = System.currentTimeMillis()
             val cleanHost = pingHost.trim()
+                .removePrefix("https://")
+                .removePrefix("http://")
+                .substringBefore('/')
+                .substringBefore(':')
             if (cleanHost.isEmpty()) {
                 trySend(
                     SpeedTestProgress(
@@ -386,10 +435,22 @@ object SpeedTestEngine {
             var peakUploadMbps = 0.0
             var note = ""
 
-            if (includeThroughput && downloadUrl.isNotBlank()) {
+            val resolvedDownUrl = when {
+                downloadUrl.isBlank() && isFastComSpec(cleanHost) -> resolveFastComDownloadUrl()
+                isFastComSpec(downloadUrl) -> resolveFastComDownloadUrl()
+                else -> normalizeHttpUrl(downloadUrl)
+            }
+            val resolvedUpUrl = when {
+                uploadUrl.isBlank() && isFastComSpec(cleanHost) -> "https://speed.cloudflare.com/__up"
+                isFastComSpec(uploadUrl) -> "https://speed.cloudflare.com/__up"
+                else -> normalizeHttpUrl(uploadUrl)
+            }
+            val shouldMeasureThroughput = includeThroughput || resolvedDownUrl.isNotBlank() || resolvedUpUrl.isNotBlank()
+
+            if (shouldMeasureThroughput && resolvedDownUrl.isNotBlank()) {
                 // 2. DOWNLOAD THROUGHPUT MEASUREMENT
                 val downResult = measureDownload(
-                    urlStr = downloadUrl,
+                    urlStr = resolvedDownUrl,
                     onSample = { elapsedMs, instantMbps, sustainedMbps, totalBytes, frac ->
                         if (instantMbps > peakDownloadMbps) peakDownloadMbps = instantMbps
                         downloadMbps = sustainedMbps
@@ -422,11 +483,11 @@ object SpeedTestEngine {
                 }
             }
 
-            if (includeThroughput && uploadUrl.isNotBlank()) {
+            if (shouldMeasureThroughput && resolvedUpUrl.isNotBlank()) {
                 // 3. UPLOAD THROUGHPUT MEASUREMENT
                 val baseElapsed = (recordedSamples.lastOrNull()?.elapsedMs ?: 0L) + 250L
                 val upResult = measureUpload(
-                    urlStr = uploadUrl,
+                    urlStr = resolvedUpUrl,
                     onSample = { relMs, instantMbps, sustainedMbps, totalBytes, frac ->
                         if (instantMbps > peakUploadMbps) peakUploadMbps = instantMbps
                         uploadMbps = sustainedMbps
@@ -456,8 +517,8 @@ object SpeedTestEngine {
                 )
                 totalUploaded = upResult.first
                 uploadMbps = upResult.second
-                if (upResult.third != null && note.isEmpty()) {
-                    note = upResult.third!!
+                if (upResult.third != null) {
+                    note = if (note.isBlank()) upResult.third!! else "$note · ${upResult.third!!}"
                 }
             }
 
@@ -504,11 +565,36 @@ object SpeedTestEngine {
                     bytesTransferred = totalDownloaded + totalUploaded,
                     samples = recordedSamples.toList(),
                     latencyProbesMs = probeResults.toList(),
-                    statusDetail = "Diagnostic terminé",
+                    statusDetail = if (note.isNotBlank()) "Terminé · $note" else "Diagnostic terminé",
                     completedRecord = record
                 )
             )
         }
+    }
+
+    private fun openFollowingRedirects(urlStr: String, method: String): HttpURLConnection {
+        var current = normalizeHttpUrl(urlStr)
+        repeat(4) {
+            val conn = (URL(current).openConnection() as HttpURLConnection).apply {
+                requestMethod = method
+                connectTimeout = 5500
+                readTimeout = 6500
+                useCaches = false
+                instanceFollowRedirects = false
+                setRequestProperty("Cache-Control", "no-store, no-cache")
+                setRequestProperty("User-Agent", "AfroWebServ-SpeedDiag/1.0")
+            }
+            val code = conn.responseCode
+            if (code in setOf(301, 302, 303, 307, 308)) {
+                val loc = conn.getHeaderField("Location").orEmpty()
+                conn.disconnect()
+                if (loc.isBlank()) throw IllegalStateException("Redirection HTTP $code vide")
+                current = URL(URL(current), loc).toString()
+            } else {
+                return conn
+            }
+        }
+        return (URL(current).openConnection() as HttpURLConnection)
     }
 
     private suspend fun measureDownload(
@@ -525,14 +611,7 @@ object SpeedTestEngine {
         var warmupCaptured = false
 
         try {
-            val conn = (URL(urlStr).openConnection() as HttpURLConnection).apply {
-                requestMethod = "GET"
-                connectTimeout = 5500
-                readTimeout = 6500
-                useCaches = false
-                setRequestProperty("Cache-Control", "no-store, no-cache")
-                setRequestProperty("User-Agent", "AfroWebServ-SpeedDiag/1.0")
-            }
+            val conn = openFollowingRedirects(urlStr, "GET")
             val code = conn.responseCode
             if (code !in 200..299) {
                 conn.disconnect()
@@ -574,7 +653,7 @@ object SpeedTestEngine {
             }
             conn.disconnect()
         } catch (e: Exception) {
-            errorNote = "Téléchargement partiel (${e.javaClass.simpleName})"
+            errorNote = "Téléchargement (${e.javaClass.simpleName}: ${e.message?.take(40) ?: ""})"
         }
 
         val endNs = System.nanoTime()
@@ -584,6 +663,9 @@ object SpeedTestEngine {
             bytesToMbps(totalBytes - warmupBytes, endNs - warmupNs)
         } else {
             bytesToMbps(totalBytes, (endNs - startNs).coerceAtLeast(1_000_000L))
+        }
+        if (errorNote == null && totalBytes in 1L..99_999L) {
+            errorNote = "Réponse courte (${totalBytes / 1024} Ko) : utilisez un flux/fichier binaire >= 5 Mo"
         }
         return Triple(totalBytes, finalSustained, errorNote)
     }
@@ -599,6 +681,7 @@ object SpeedTestEngine {
         val burstBytes = 1_500_000 // 1.5 MB per POST burst to avoid buffering bias
 
         try {
+            val normalizedUrl = normalizeHttpUrl(urlStr)
             var lastWindowNs = System.nanoTime()
             var windowBytes = 0L
 
@@ -606,7 +689,7 @@ object SpeedTestEngine {
                 val loopElapsedMs = (System.nanoTime() - startNs) / 1_000_000L
                 if (loopElapsedMs >= UPLOAD_DURATION_MS) break
 
-                val conn = (URL(urlStr).openConnection() as HttpURLConnection).apply {
+                val conn = (URL(normalizedUrl).openConnection() as HttpURLConnection).apply {
                     requestMethod = "POST"
                     doOutput = true
                     connectTimeout = 5500
@@ -643,11 +726,16 @@ object SpeedTestEngine {
                     runCatching { out.flush() }
                 }
 
-                runCatching { conn.responseCode }
+                val respCode = runCatching { conn.responseCode }.getOrDefault(0)
                 conn.disconnect()
+                if (respCode in 400..599) {
+                    errorNote = "Upload refusé par le serveur (HTTP $respCode)"
+                    totalBytes = 0L
+                    break
+                }
             }
         } catch (e: Exception) {
-            errorNote = "Upload partiel (${e.javaClass.simpleName})"
+            errorNote = "Upload (${e.javaClass.simpleName})"
         }
 
         val endNs = System.nanoTime()

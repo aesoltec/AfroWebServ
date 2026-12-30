@@ -30,10 +30,10 @@ enum class PortScanProfile(
     val description: String,
     val ports: List<Int>
 ) {
-    MIKROTIK_INFRA(
-        label = "MikroTik & Réseau",
-        description = "WinBox, API, SSH, WebFig, SNMP, VPN, DNS",
-        ports = listOf(21, 22, 23, 53, 80, 161, 443, 500, 1701, 1723, 2000, 8080, 8291, 8728, 8729, 8999)
+    NETWORK_ADMIN(
+        label = "Essentiels Réseau & Admin",
+        description = "SSH, HTTP/S, DNS, NTP, SNMP, VPN, WinBox, API",
+        ports = listOf(21, 22, 23, 53, 80, 123, 161, 443, 500, 1701, 1723, 8080, 8291, 8443, 8728, 8729)
     ),
     COMMON_SERVICES(
         label = "Top 32 Services",
@@ -44,10 +44,15 @@ enum class PortScanProfile(
             5900, 6379, 8000, 8080, 8291, 8443, 8728
         )
     ),
+    SERVERS_DB(
+        label = "Serveurs, AD & Bases",
+        description = "Active Directory, SMB, RDP, VNC, MySQL, PostgreSQL, Redis",
+        ports = listOf(22, 25, 53, 88, 135, 139, 389, 443, 445, 587, 636, 1433, 3306, 3389, 5432, 5900, 6379, 8080, 27017)
+    ),
     WEB_CAMERAS_NAS(
         label = "Web, Caméras & NAS",
-        description = "HTTP/HTTPS, RTSP, Dahua/Hikvision, NAS",
-        ports = listOf(80, 81, 443, 554, 1935, 3000, 5000, 5001, 7000, 8000, 8080, 8081, 8443, 8888, 9000, 37777)
+        description = "HTTP/HTTPS, RTSP, Dahua/Hikvision, Imprimantes, NAS",
+        ports = listOf(80, 81, 443, 554, 1883, 1935, 3000, 5000, 5001, 7000, 8000, 8080, 8081, 8443, 8888, 9000, 9100, 37777)
     ),
     CUSTOM(
         label = "Personnalisé",
@@ -57,7 +62,7 @@ enum class PortScanProfile(
 }
 
 enum class PortCategory {
-    ADMIN_MIKROTIK,
+    ADMIN_NETWORK,
     WEB,
     REMOTE_ACCESS,
     FILE_SHARE,
@@ -180,8 +185,12 @@ object PortScanSnapshotStore {
                 val pArr = o.optJSONArray("openPorts") ?: JSONArray()
                 val ports = (0 until pArr.length()).mapNotNull { j ->
                     val po = pArr.optJSONObject(j) ?: return@mapNotNull null
-                    val cat = runCatching { PortCategory.valueOf(po.optString("category")) }
-                        .getOrDefault(PortCategory.OTHER)
+                    val rawCat = po.optString("category")
+                    val cat = if (rawCat == "ADMIN_MIKROTIK") {
+                        PortCategory.ADMIN_NETWORK
+                    } else {
+                        runCatching { PortCategory.valueOf(rawCat) }.getOrDefault(PortCategory.OTHER)
+                    }
                     OpenPortService(
                         port = po.optInt("port"),
                         serviceName = po.optString("serviceName", "TCP"),
@@ -290,30 +299,33 @@ object SubnetPortScannerEngine {
         22 -> Triple("SSH", PortCategory.REMOTE_ACCESS, false)
         23 -> Triple("Telnet", PortCategory.INSECURE_LEGACY, false)
         25 -> Triple("SMTP", PortCategory.OTHER, false)
-        53 -> Triple("DNS", PortCategory.ADMIN_MIKROTIK, false)
+        53 -> Triple("DNS", PortCategory.ADMIN_NETWORK, false)
         80 -> Triple("HTTP", PortCategory.WEB, true)
         81 -> Triple("HTTP Alt", PortCategory.WEB, true)
+        88 -> Triple("Kerberos (AD)", PortCategory.ADMIN_NETWORK, false)
         110 -> Triple("POP3", PortCategory.INSECURE_LEGACY, false)
-        123 -> Triple("NTP", PortCategory.ADMIN_MIKROTIK, false)
+        123 -> Triple("NTP", PortCategory.ADMIN_NETWORK, false)
+        135 -> Triple("MS-RPC", PortCategory.FILE_SHARE, false)
         139 -> Triple("NetBIOS", PortCategory.FILE_SHARE, false)
         143 -> Triple("IMAP", PortCategory.OTHER, false)
-        161 -> Triple("SNMP-TCP", PortCategory.ADMIN_MIKROTIK, false)
-        389 -> Triple("LDAP", PortCategory.OTHER, false)
+        161 -> Triple("SNMP-TCP", PortCategory.ADMIN_NETWORK, false)
+        389 -> Triple("LDAP (AD)", PortCategory.ADMIN_NETWORK, false)
         443 -> Triple("HTTPS", PortCategory.WEB, true)
         445 -> Triple("SMB / Samba", PortCategory.FILE_SHARE, false)
-        500 -> Triple("ISAKMP", PortCategory.ADMIN_MIKROTIK, false)
+        500 -> Triple("ISAKMP", PortCategory.ADMIN_NETWORK, false)
         514 -> Triple("Syslog/RSH", PortCategory.OTHER, false)
         554 -> Triple("RTSP Caméra", PortCategory.MEDIA_IOT, false)
         587 -> Triple("SMTP-TLS", PortCategory.OTHER, false)
         631 -> Triple("IPP Imprimante", PortCategory.MEDIA_IOT, false)
+        636 -> Triple("LDAPS", PortCategory.ADMIN_NETWORK, false)
         993 -> Triple("IMAPS", PortCategory.OTHER, false)
         995 -> Triple("POP3S", PortCategory.OTHER, false)
         1433 -> Triple("SQL Server", PortCategory.DATABASE, false)
-        1701 -> Triple("L2TP", PortCategory.ADMIN_MIKROTIK, false)
+        1701 -> Triple("L2TP", PortCategory.ADMIN_NETWORK, false)
         1723 -> Triple("PPTP VPN", PortCategory.INSECURE_LEGACY, false)
         1883 -> Triple("MQTT IoT", PortCategory.MEDIA_IOT, false)
         1935 -> Triple("RTMP Stream", PortCategory.MEDIA_IOT, false)
-        2000 -> Triple("Bandwidth Test", PortCategory.ADMIN_MIKROTIK, false)
+        2000 -> Triple("Bandwidth Test", PortCategory.ADMIN_NETWORK, false)
         3000 -> Triple("Web App (3000)", PortCategory.WEB, true)
         3306 -> Triple("MySQL / MariaDB", PortCategory.DATABASE, false)
         3389 -> Triple("RDP Bureau", PortCategory.REMOTE_ACCESS, false)
@@ -327,16 +339,69 @@ object SubnetPortScannerEngine {
         8000 -> Triple("HTTP / DVR", PortCategory.WEB, true)
         8080 -> Triple("HTTP Proxy / Web", PortCategory.WEB, true)
         8081 -> Triple("HTTP Alt (8081)", PortCategory.WEB, true)
-        8291 -> Triple("MikroTik WinBox", PortCategory.ADMIN_MIKROTIK, false)
+        8291 -> Triple("MikroTik WinBox", PortCategory.ADMIN_NETWORK, false)
         8443 -> Triple("HTTPS Alt", PortCategory.WEB, true)
-        8728 -> Triple("API RouterOS", PortCategory.ADMIN_MIKROTIK, false)
-        8729 -> Triple("API-SSL MikroTik", PortCategory.ADMIN_MIKROTIK, false)
+        8728 -> Triple("API RouterOS", PortCategory.ADMIN_NETWORK, false)
+        8729 -> Triple("API-SSL MikroTik", PortCategory.ADMIN_NETWORK, false)
         8888 -> Triple("HTTP Alt (8888)", PortCategory.WEB, true)
-        8999 -> Triple("RouterOS Alt", PortCategory.ADMIN_MIKROTIK, false)
+        8999 -> Triple("RouterOS Alt", PortCategory.ADMIN_NETWORK, false)
         9000 -> Triple("Admin / Portainer", PortCategory.WEB, true)
         9100 -> Triple("Imprimante RAW", PortCategory.MEDIA_IOT, false)
+        27017 -> Triple("MongoDB", PortCategory.DATABASE, false)
         37777 -> Triple("Dahua NVR/DVR", PortCategory.MEDIA_IOT, false)
         else -> Triple("TCP $port", PortCategory.OTHER, false)
+    }
+
+    suspend fun discoverLocalLanHosts(): Pair<List<ScanTargetHost>, String?> = withContext(Dispatchers.IO) {
+        val map = linkedMapOf<String, ScanTargetHost>()
+        val gw = NetsUtil.getSuggestedRouterIp()
+        if (!gw.isNullOrBlank()) {
+            map[gw] = ScanTargetHost(gw, "Passerelle LAN", "")
+        }
+
+        // 1. Kernel neighbor table via `/system/bin/ip neigh`
+        runCatching {
+            val proc = ProcessBuilder("/system/bin/ip", "neigh", "show").redirectErrorStream(true).start()
+            val lines = BufferedReader(InputStreamReader(proc.inputStream)).use { it.readLines() }
+            proc.waitFor()
+            val macRegex = Regex("""([0-9a-fA-F]{2}:){5}[0-9a-fA-F]{2}""")
+            lines.forEach { line ->
+                val parts = line.trim().split(Regex("\\s+"))
+                val ip = parts.firstOrNull().orEmpty()
+                if (ip.count { it == '.' } == 3 && !ip.startsWith("127.") &&
+                    !line.contains("FAILED", ignoreCase = true)
+                ) {
+                    val mac = macRegex.find(line)?.value?.uppercase(Locale.ROOT).orEmpty()
+                    if (ip !in map) {
+                        map[ip] = ScanTargetHost(ip, if (ip == gw) "Passerelle LAN" else "Voisin ARP", mac)
+                    } else if (mac.isNotEmpty()) {
+                        map[ip] = map[ip]!!.copy(mac = mac)
+                    }
+                }
+            }
+        }
+
+        // 2. Fallback `/proc/net/arp`
+        runCatching {
+            val f = java.io.File("/proc/net/arp")
+            if (f.canRead()) {
+                f.readLines().drop(1).forEach { line ->
+                    val cols = line.trim().split(Regex("\\s+"))
+                    if (cols.size >= 4) {
+                        val ip = cols[0]
+                        val mac = cols[3].uppercase(Locale.ROOT)
+                        if (ip.count { it == '.' } == 3 && mac != "00:00:00:00:00:00" && ip !in map) {
+                            map[ip] = ScanTargetHost(ip, "ARP Local", mac)
+                        }
+                    }
+                }
+            }
+        }
+
+        if (map.isEmpty()) {
+            return@withContext emptyList<ScanTargetHost>() to "Aucun hôte trouvé dans la table ARP locale. Lancez directement le scan CIDR."
+        }
+        map.values.sortedBy { runCatching { ScannerEngine.ipToLong(it.ip) }.getOrDefault(0L) }.take(MAX_HOSTS) to null
     }
 
     suspend fun fetchMikroTikConnectedHosts(site: MikhmonSite): Pair<List<ScanTargetHost>, String?> =
