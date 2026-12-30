@@ -8,6 +8,7 @@ import android.print.PrintManager
 import android.webkit.WebView
 import android.webkit.WebViewClient
 import com.aesoltec.afrowebserv.data.routeros.HotspotUser
+import java.lang.ref.WeakReference
 
 enum class VoucherTemplate(val label: String, val columns: Int, val isThermal: Boolean) {
     A4_STANDARD("Grille A4 Standard (3 col.)", 3, false),
@@ -16,8 +17,7 @@ enum class VoucherTemplate(val label: String, val columns: Int, val isThermal: B
 }
 
 object VoucherPrinter {
-    // Keep strong reference while printing so GC does not collect WebView before onPageFinished
-    private var activePrintWebView: WebView? = null
+    private var activePrintWebView: WeakReference<WebView>? = null
 
     fun buildTicketsHtml(
         users: List<HotspotUser>,
@@ -95,14 +95,22 @@ object VoucherPrinter {
         template: VoucherTemplate
     ) {
         val html = buildTicketsHtml(users, siteName, dnsName, priceLabel, template)
-        Handler(Looper.getMainLooper()).post {
+        val mainHandler = Handler(Looper.getMainLooper())
+        mainHandler.post {
             val pm = context.getSystemService(Context.PRINT_SERVICE) as? PrintManager ?: return@post
             val webView = WebView(context)
-            activePrintWebView = webView
+            activePrintWebView?.get()?.let { old ->
+                runCatching {
+                    old.stopLoading()
+                    old.destroy()
+                }
+            }
+            activePrintWebView = WeakReference(webView)
             webView.webViewClient = object : WebViewClient() {
                 override fun onPageFinished(view: WebView?, url: String?) {
+                    val target = activePrintWebView?.get() ?: return
                     val jobName = "Tickets_${siteName.replace(" ", "_")}"
-                    val adapter = webView.createPrintDocumentAdapter(jobName)
+                    val adapter = target.createPrintDocumentAdapter(jobName)
                     val attrs = PrintAttributes.Builder()
                         .setMediaSize(
                             if (template.isThermal) PrintAttributes.MediaSize.NA_INDEX_3X5
@@ -110,6 +118,12 @@ object VoucherPrinter {
                         )
                         .build()
                     pm.print(jobName, adapter, attrs)
+                    mainHandler.postDelayed({
+                        if (activePrintWebView?.get() === target) {
+                            activePrintWebView = null
+                        }
+                        runCatching { target.destroy() }
+                    }, 30_000L)
                 }
             }
             webView.loadDataWithBaseURL(null, html, "text/html", "UTF-8", null)

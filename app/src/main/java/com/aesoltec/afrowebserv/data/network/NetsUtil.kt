@@ -238,6 +238,60 @@ object NetsUtil {
         return "${(bc ushr 24) and 255}.${(bc ushr 16) and 255}.${(bc ushr 8) and 255}.${bc and 255}"
     }
 
+    fun isIpInCidr(ip: String, cidr: String): Boolean {
+        val parts = cidr.trim().split('/')
+        if (parts.size != 2) return false
+        val cand = ipv4ToInt(ip) ?: return false
+        val net = ipv4ToInt(parts[0]) ?: return false
+        val prefix = parts[1].toIntOrNull()?.takeIf { it in 0..32 } ?: return false
+        val mask = when (prefix) {
+            0 -> 0
+            32 -> -1
+            else -> -1 shl (32 - prefix)
+        }
+        return (cand and mask) == (net and mask)
+    }
+
+    fun slash24Prefix(cidrOrIp: String): String {
+        val ipPart = cidrOrIp.trim().substringBefore('/')
+        val octets = ipPart.split('.')
+        return if (octets.size == 4 && octets.all { it.toIntOrNull() in 0..255 }) {
+            "${octets[0]}.${octets[1]}.${octets[2]}."
+        } else {
+            ipPart
+        }
+    }
+
+    fun enumerateCidrHosts(cidr: String, maxHosts: Int = 254): List<String> {
+        val parts = cidr.trim().split('/')
+        val baseIp = ipv4ToInt(parts[0]) ?: return emptyList()
+        val prefix = parts.getOrNull(1)?.toIntOrNull()?.takeIf { it in 16..30 } ?: 24
+        val mask = -1 shl (32 - prefix)
+        val network = baseIp and mask
+        val broadcast = network or mask.inv()
+        val totalUsable = (broadcast.toLong() and 0xFFFFFFFFL) - (network.toLong() and 0xFFFFFFFFL) - 1L
+        if (totalUsable <= 0L) return emptyList()
+        val cap = maxHosts.coerceIn(1, 1024).toLong()
+        val firstHost = (network.toLong() and 0xFFFFFFFFL) + 1L
+        val lastHost = (broadcast.toLong() and 0xFFFFFFFFL) - 1L
+        val start = if (totalUsable <= cap) {
+            firstHost
+        } else {
+            // Center window around the host's /24 when subnet is larger than /24
+            val hostUnsigned = baseIp.toLong() and 0xFFFFFFFFL
+            (hostUnsigned - cap / 2L).coerceIn(firstHost, lastHost - cap + 1L)
+        }
+        val end = minOf(lastHost, start + cap - 1L)
+        val out = ArrayList<String>((end - start + 1L).toInt())
+        var cur = start
+        while (cur <= end) {
+            val v = cur.toInt()
+            out.add("${(v ushr 24) and 255}.${(v ushr 16) and 255}.${(v ushr 8) and 255}.${v and 255}")
+            cur++
+        }
+        return out
+    }
+
     fun isSafeHostOrIp(rawHost: String): Boolean {
         val host = rawHost.trim()
         if (host.isEmpty() || host.length > 253 || host.startsWith("-")) return false

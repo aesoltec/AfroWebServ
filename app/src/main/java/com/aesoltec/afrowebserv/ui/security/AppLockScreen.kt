@@ -22,6 +22,7 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
@@ -35,6 +36,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -51,14 +53,19 @@ import com.aesoltec.afrowebserv.ui.theme.AfroError
 import com.aesoltec.afrowebserv.ui.theme.AfroGreenPrimary
 import com.aesoltec.afrowebserv.ui.theme.AfroTextInk
 import com.aesoltec.afrowebserv.ui.theme.AfroTextMuted
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 @Composable
 fun AppLockOverlay(
     onUnlocked: () -> Unit
 ) {
     val context = LocalContext.current
+    val scope = rememberCoroutineScope()
     var pinInput by remember { mutableStateOf("") }
+    var isVerifying by remember { mutableStateOf(false) }
     var errorMsg by remember { mutableStateOf<String?>(null) }
     var lockoutSec by remember { mutableLongStateOf(AppLockManager.getRemainingLockoutSeconds(context)) }
     val bioEnabled = remember { AppLockManager.isBiometricEnabled(context) }
@@ -134,25 +141,40 @@ fun AppLockOverlay(
 
                 Button(
                     onClick = {
-                        if (AppLockManager.verifyPin(context, pinInput)) {
-                            onUnlocked()
-                        } else {
-                            lockoutSec = AppLockManager.getRemainingLockoutSeconds(context)
-                            val tries = AppLockManager.getFailedAttempts(context)
-                            errorMsg = if (lockoutSec > 0L) {
-                                "Verrouillage temporaire ($lockoutSec s)"
-                            } else {
-                                "Code PIN incorrect ($tries/5)"
+                        if (isVerifying) return@Button
+                        isVerifying = true
+                        val entered = pinInput
+                        scope.launch {
+                            val ok = withContext(Dispatchers.Default) {
+                                AppLockManager.verifyPin(context, entered)
                             }
-                            pinInput = ""
+                            isVerifying = false
+                            if (ok) {
+                                onUnlocked()
+                            } else {
+                                lockoutSec = AppLockManager.getRemainingLockoutSeconds(context)
+                                val tries = AppLockManager.getFailedAttempts(context)
+                                errorMsg = if (lockoutSec > 0L) {
+                                    "Verrouillage temporaire ($lockoutSec s)"
+                                } else {
+                                    "Code PIN incorrect ($tries/5)"
+                                }
+                                pinInput = ""
+                            }
                         }
                     },
-                    enabled = lockoutSec <= 0L && pinInput.length >= 4,
+                    enabled = lockoutSec <= 0L && pinInput.length >= 4 && !isVerifying,
                     colors = ButtonDefaults.buttonColors(containerColor = AfroGreenPrimary),
                     shape = RoundedCornerShape(12.dp),
                     modifier = Modifier.fillMaxWidth().height(48.dp).testTag("applock_unlock_button")
                 ) {
-                    Text("Déverrouiller", fontWeight = FontWeight.Bold)
+                    if (isVerifying) {
+                        CircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.dp, color = Color.White)
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Text("Vérification…", fontWeight = FontWeight.Bold)
+                    } else {
+                        Text("Déverrouiller", fontWeight = FontWeight.Bold)
+                    }
                 }
 
                 if (bioEnabled && context is Activity) {
@@ -185,9 +207,11 @@ fun SecurityLockSettingsDialog(
     onDismiss: () -> Unit
 ) {
     val context = LocalContext.current
+    val scope = rememberCoroutineScope()
     var enabled by remember { mutableStateOf(AppLockManager.isLockEnabled(context)) }
     var bio by remember { mutableStateOf(AppLockManager.isBiometricEnabled(context)) }
     var newPin by remember { mutableStateOf("") }
+    var isSaving by remember { mutableStateOf(false) }
     var feedback by remember { mutableStateOf<String?>(null) }
 
     AlertDialog(
@@ -227,11 +251,20 @@ fun SecurityLockSettingsDialog(
         },
         confirmButton = {
             Button(
+                enabled = !isSaving,
                 onClick = {
                     if (newPin.length >= 4) {
-                        AppLockManager.setPinAndEnable(context, newPin, bio)
-                        enabled = true
-                        onDismiss()
+                        isSaving = true
+                        val pinToSave = newPin
+                        val bioToSave = bio
+                        scope.launch {
+                            withContext(Dispatchers.Default) {
+                                AppLockManager.setPinAndEnable(context, pinToSave, bioToSave)
+                            }
+                            isSaving = false
+                            enabled = true
+                            onDismiss()
+                        }
                     } else if (enabled) {
                         AppLockManager.setBiometricEnabled(context, bio)
                         onDismiss()
@@ -241,7 +274,7 @@ fun SecurityLockSettingsDialog(
                 },
                 colors = ButtonDefaults.buttonColors(containerColor = AfroGreenPrimary)
             ) {
-                Text("Enregistrer")
+                Text(if (isSaving) "Enregistrement…" else "Enregistrer")
             }
         },
         dismissButton = {

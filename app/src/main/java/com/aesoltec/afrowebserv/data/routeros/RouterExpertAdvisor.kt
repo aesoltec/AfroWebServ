@@ -225,6 +225,16 @@ object RouterExpertAdvisor {
                     fixLabel = "Configurer DNS 1.1.1.1 / 8.8.8.8"
                 )
             } else if (!allowRemote && (dhcpServers.isNotEmpty() || hotspots.isNotEmpty())) {
+                val wanDnsBlocked = filters.any { r ->
+                    r["chain"] == "input" &&
+                        r["disabled"] != "true" &&
+                        (r["action"] == "drop" || r["action"] == "reject") &&
+                        (r["dst-port"]?.split(',')?.any { it.trim() == "53" } == true) &&
+                        (r["in-interface-list"]?.contains("WAN", ignoreCase = true) == true ||
+                            r["in-interface-list"]?.contains("!LAN", ignoreCase = true) == true ||
+                            r["in-interface"]?.contains("wan", ignoreCase = true) == true ||
+                            r["in-interface"]?.contains("pppoe", ignoreCase = true) == true)
+                }
                 score -= 10
                 findings += ExpertFinding(
                     id = "exp_dns_remote_off",
@@ -233,11 +243,23 @@ object RouterExpertAdvisor {
                     severity = ExpertSeverity.WARNING,
                     confidencePercent = 88,
                     rootCause = "Le DHCP ou Hotspot utilise souvent l'IP du routeur comme DNS, mais le routeur refuse les requêtes clientes.",
-                    evidence = listOf("allow-remote-requests=false", "Serveurs DHCP : ${dhcpServers.size}"),
-                    recommendation = "Activez allow-remote-requests=yes tout en bloquant le port 53 en entrée depuis l'interface WAN.",
-                    cliPreview = "/ip dns set allow-remote-requests=yes",
-                    fixSentence = listOf("/ip/dns/set", "=allow-remote-requests=yes"),
-                    fixLabel = "Activer relais DNS LAN"
+                    evidence = listOf(
+                        "allow-remote-requests=false",
+                        "Serveurs DHCP : ${dhcpServers.size}",
+                        "Blocage pare-feu port 53 WAN : ${if (wanDnsBlocked) "détecté" else "NON détecté"}"
+                    ),
+                    recommendation = if (wanDnsBlocked) {
+                        "Le port 53 WAN est déjà filtré : vous pouvez activer allow-remote-requests=yes."
+                    } else {
+                        "Sécurité : bloquez d'abord UDP/TCP 53 en entrée depuis l'interface WAN avant d'activer allow-remote-requests=yes (risque de résolveur ouvert)."
+                    },
+                    cliPreview = if (wanDnsBlocked) {
+                        "/ip dns set allow-remote-requests=yes"
+                    } else {
+                        "/ip firewall filter add chain=input protocol=udp dst-port=53 in-interface-list=WAN action=drop\n/ip firewall filter add chain=input protocol=tcp dst-port=53 in-interface-list=WAN action=drop\n/ip dns set allow-remote-requests=yes"
+                    },
+                    fixSentence = if (wanDnsBlocked) listOf("/ip/dns/set", "=allow-remote-requests=yes") else emptyList(),
+                    fixLabel = if (wanDnsBlocked) "Activer relais DNS LAN" else ""
                 )
             }
 
@@ -492,6 +514,17 @@ object RouterExpertAdvisor {
         try {
             if (!client.connectAndLogin(user.trim(), pass)) {
                 return@withContext false to "Impossible de se connecter à $host:$port"
+            }
+            if (sentence.firstOrNull() == "/ip/firewall/mangle/add" && sentence.contains("=action=change-mss")) {
+                val existingMangle = client.queryMaps("/ip/firewall/mangle/print")
+                val alreadyExists = existingMangle.any {
+                    it["action"] == "change-mss" &&
+                        it["disabled"] != "true" &&
+                        it["comment"] == "AfroWebServ MSS Clamp"
+                }
+                if (alreadyExists) {
+                    return@withContext true to "Règle MSS Clamp déjà présente sur $host (aucun doublon créé)."
+                }
             }
             val (ok, msg) = client.executeRawSentence(sentence)
             if (ok) {

@@ -1,6 +1,7 @@
 package com.aesoltec.afrowebserv.data.routeros
 
 import android.content.Context
+import com.aesoltec.afrowebserv.data.util.CsvUtils
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import org.json.JSONArray
@@ -51,7 +52,12 @@ object RouterBackupEngine {
     private val sensitiveKeys = setOf(
         "password", "secret", "shared-secret", "preshared-key", "pre-shared-key",
         "private-key", "wpa2-pre-shared-key", "wpa-pre-shared-key", "passphrase",
-        "ipsec-secret", "radius-secret"
+        "ipsec-secret", "radius-secret", "authentication-password", "encryption-password",
+        "snmp-community", "community", "api-key", "token", "auth-key"
+    )
+
+    private val sensitiveSuffixes = listOf(
+        "password", "secret", "passphrase", "community", "token", "api-key", "auth-key", "private-key", "shared-key"
     )
 
     private val reportSections = listOf(
@@ -88,22 +94,17 @@ object RouterBackupEngine {
         return raw.replace(Regex("[^a-zA-Z0-9._-]"), "_").ifBlank { "router" }
     }
 
-    private fun sanitizeValue(key: String, value: String): String {
-        return if (key.lowercase(Locale.ROOT) in sensitiveKeys && value.isNotEmpty()) {
+    internal fun sanitizeValue(key: String, value: String): String {
+        val k = key.lowercase(Locale.ROOT)
+        val isSensitive = k in sensitiveKeys || sensitiveSuffixes.any { k.endsWith(it) }
+        return if (isSensitive && value.isNotEmpty()) {
             "***MASKED***"
         } else {
             value
         }
     }
 
-    private fun csvEscape(value: String): String {
-        val needsQuotes = value.contains(',') || value.contains('"') || value.contains('\n') || value.contains('\r')
-        return if (needsQuotes) {
-            "\"${value.replace("\"", "\"\"")}\""
-        } else {
-            value
-        }
-    }
+    private fun csvEscape(value: String): String = CsvUtils.escape(value)
 
     fun listSnapshots(context: Context, routerKey: String? = null): List<BackupSnapshotMeta> {
         val root = backupRoot(context)
@@ -135,9 +136,11 @@ object RouterBackupEngine {
         port: Int,
         user: String,
         pass: String,
-        alsoSaveOnRouter: Boolean = true
+        alsoSaveOnRouter: Boolean = true,
+        useTls: Boolean = (port == 8729),
+        backupEncryptionPassword: String? = null
     ): Pair<Boolean, String> = withContext(Dispatchers.IO) {
-        val client = RouterOsApiClient(host.trim(), port)
+        val client = RouterOsApiClient(host.trim(), port, useTls = useTls)
         if (!client.connectAndLogin(user.trim(), pass)) {
             client.close()
             return@withContext false to "Impossible de se connecter à l'API $host:$port"
@@ -146,8 +149,16 @@ object RouterBackupEngine {
             val res = client.getSystemResource()
             val stamp = SimpleDateFormat("yyyyMMdd_HHmmss", Locale.ROOT).format(Date())
 
+            var encryptedBackup = false
             if (alsoSaveOnRouter) {
-                client.executeRawSentence(listOf("/system/backup/save", "=name=afro-$stamp"))
+                val saveWords = mutableListOf("/system/backup/save", "=name=afro-$stamp")
+                val encPwd = backupEncryptionPassword?.takeIf { it.isNotBlank() } ?: pass.takeIf { it.isNotBlank() }
+                if (encPwd != null) {
+                    saveWords.add("=encryption=aes-sha256")
+                    saveWords.add("=password=$encPwd")
+                    encryptedBackup = true
+                }
+                client.executeRawSentence(saveWords)
             }
 
             val sb = StringBuilder()
@@ -192,7 +203,11 @@ object RouterBackupEngine {
             val file = File(dir, "snapshot_$stamp.rsc")
             file.writeText(sb.toString(), Charsets.UTF_8)
 
-            true to "Sauvegarde enregistrée (${file.name}, ${file.length()} o)" + if (alsoSaveOnRouter) " + backup .backup créé sur le routeur." else ""
+            val encNote = if (alsoSaveOnRouter) {
+                if (encryptedBackup) " + backup .backup chiffré (aes-sha256) créé sur le routeur."
+                else " + backup .backup créé sur le routeur."
+            } else ""
+            true to "Sauvegarde enregistrée (${file.name}, ${file.length()} o)$encNote"
         } catch (e: Exception) {
             false to "Erreur backup : ${e.message}"
         } finally {
@@ -209,10 +224,11 @@ object RouterBackupEngine {
         port: Int,
         user: String,
         pass: String,
-        fallbackName: String = "MikroTik"
+        fallbackName: String = "MikroTik",
+        useTls: Boolean = (port == 8729)
     ): ComprehensiveReport = withContext(Dispatchers.IO) {
         val nowIso = SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss", Locale.ROOT).format(Date())
-        val client = RouterOsApiClient(host.trim(), port)
+        val client = RouterOsApiClient(host.trim(), port, useTls = useTls)
         if (!client.connectAndLogin(user.trim(), pass)) {
             client.close()
             return@withContext ComprehensiveReport(

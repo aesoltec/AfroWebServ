@@ -94,4 +94,22 @@ class NetsUtilTest {
         assertFalse(NetsUtil.isPrivateOrLocalAddress("8.8.8.8"))
         assertFalse(NetsUtil.isPrivateOrLocalAddress("172.32.0.1"))
     }
+
+    @Test
+    fun cidrHelpers_handleArbitraryPrefixes() {
+        assertTrue(NetsUtil.isIpInCidr("192.168.3.10", "192.168.0.0/22"))
+        assertFalse(NetsUtil.isIpInCidr("192.168.4.1", "192.168.0.0/22"))
+        assertTrue(NetsUtil.isIpInCidr("10.0.0.70", "10.0.0.64/26"))
+        assertFalse(NetsUtil.isIpInCidr("10.0.0.130", "10.0.0.64/26"))
+        assertEquals("192.168.10.", NetsUtil.slash24Prefix("192.168.10.0/24"))
+        assertEquals("10.5.2.", NetsUtil.slash24Prefix("10.5.2.0/22"))
+
+        val s26 = NetsUtil.enumerateCidrHosts("10.0.0.64/26", maxHosts = 254)
+        assertEquals(62, s26.size)
+        assertEquals("10.0.0.65", s26.first())
+        assertEquals("10.0.0.126", s26.last())
+
+        val s22 = NetsUtil.enumerateCidrHosts("192.168.1.50/22", maxHosts = 254)
+        assertEquals(254, s22.size)
+    }
 }

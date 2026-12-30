@@ -2,6 +2,7 @@ package com.aesoltec.afrowebserv.data.network
 
 import android.content.Context
 import com.aesoltec.afrowebserv.data.routeros.RouterOsApiClient
+import com.aesoltec.afrowebserv.data.util.CsvUtils
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
@@ -356,19 +357,24 @@ object NetworkDiagEngine {
             .getOrDefault(cleanTarget)
         if (!NetsUtil.isSafeHostOrIp(targetIp)) return@withContext emptyList()
         val hops = mutableListOf<TraceHop>()
-        val fromRegex = Regex("""(?:From|from)\s+([0-9.]+)""")
+        val fromRegex = Regex("""(?:From|from)\s+([0-9a-fA-F:.]+)""")
         val timeRegex = Regex("""time=([0-9.]+)\s*ms""")
         var consecutiveTimeouts = 0
 
         for (ttl in 1..maxHops.coerceIn(1, 30)) {
             val startNs = System.nanoTime()
             val out = runCatching {
-                val proc = ProcessBuilder(
-                    "/system/bin/ping", "-c", "1", "-t", ttl.toString(), "-W", timeoutSec.toString(), targetIp
-                ).redirectErrorStream(true).start()
-                val text = BufferedReader(InputStreamReader(proc.inputStream)).use { it.readText() }
-                proc.waitFor()
-                text
+                var proc: Process? = null
+                try {
+                    proc = ProcessBuilder(
+                        "/system/bin/ping", "-c", "1", "-t", ttl.toString(), "-W", timeoutSec.toString(), targetIp
+                    ).redirectErrorStream(true).start()
+                    val text = BufferedReader(InputStreamReader(proc.inputStream)).use { it.readText() }
+                    proc.waitFor()
+                    text
+                } finally {
+                    runCatching { proc?.destroy() }
+                }
             }.getOrDefault("")
             val elapsedMs = (System.nanoTime() - startNs) / 1_000_000.0
 
@@ -430,10 +436,12 @@ object NetworkDiagEngine {
         user: String,
         pass: String,
         target: String,
-        maxHops: Int = 20
+        maxHops: Int = 20,
+        useTls: Boolean = (port == 8729)
     ): Pair<Boolean, List<TraceHop>> = withContext(Dispatchers.IO) {
-        if (host.isBlank()) return@withContext false to emptyList()
-        val client = RouterOsApiClient(host.trim(), port, timeoutMs = 15000)
+        val cleanTarget = target.trim()
+        if (host.isBlank() || !NetsUtil.isSafeHostOrIp(cleanTarget)) return@withContext false to emptyList()
+        val client = RouterOsApiClient(host.trim(), port, timeoutMs = 15000, useTls = useTls)
         if (!client.connectAndLogin(user.trim(), pass)) {
             client.close()
             return@withContext false to emptyList()
@@ -442,7 +450,7 @@ object NetworkDiagEngine {
             val (ok, rows) = client.executeSentenceMaps(
                 listOf(
                     "/tool/traceroute",
-                    "=address=${target.trim()}",
+                    "=address=$cleanTarget",
                     "=count=1",
                     "=max-hops=${maxHops.coerceIn(1, 30)}"
                 )
@@ -522,9 +530,10 @@ object NetworkDiagEngine {
         val openPorts = results.filter { it.open }.map { it.port }.toSet()
         return when {
             openPorts.isEmpty() -> "Aucun port TCP ouvert sur $host : vérifiez l'alimentation, le câble Ethernet/Wi-Fi, le sous-réseau ou le pare-feu."
-            8291 in openPorts && 8728 !in openPorts -> "WinBox (8291) est actif mais l'API RouterOS (8728) est fermée : activez /ip service enable api."
+            8291 in openPorts && 8729 !in openPorts && 8728 !in openPorts -> "WinBox (8291) est actif mais l'API RouterOS (api-ssl 8729) est fermée : privilégiez /ip service enable api-ssl avec certificat."
+            21 in openPorts -> "Attention : le port FTP en clair (21) est ouvert sur $host. Préférez SFTP/SSH (22) ou HTTPS (443) pour limiter l'exposition."
+            8728 in openPorts && 8729 !in openPorts -> "API en clair (8728) active : il est recommandé de migrer vers api-ssl (8729) et de restreindre 8728 au LAN/VPN."
             80 in openPorts && 8291 !in openPorts -> "WebFig/HTTP (80) est actif mais WinBox (8291) est filtré ou sur un port personnalisé."
-            21 !in openPorts && 8728 in openPorts -> "API (8728) active. Le port FTP (21) est fermé (requis uniquement pour l'upload de portail ou /import .rsc)."
             else -> "${openPorts.size} service(s) joignable(s) sur $host (${openPorts.sorted().joinToString(", ")})."
         }
     }
@@ -567,7 +576,7 @@ object NetworkDiagEngine {
 
     fun exportTraceCsv(target: String, source: String, hops: List<TraceHop>): String {
         val sb = StringBuilder()
-        fun esc(s: String) = "\"${s.replace("\"", "\"\"")}\""
+        fun esc(s: String) = CsvUtils.quote(s)
         val now = SimpleDateFormat("yyyy-MM-dd HH:mm:ss", Locale.US).format(Date())
         sb.append("# Rapport Packet Tracer AfroWebServ,$now\n")
         sb.append("# Source,${esc(source)},Cible,${esc(target)},Sauts,${hops.size}\n")
@@ -589,7 +598,7 @@ object NetworkDiagEngine {
         deviceIpInfo: DeviceIpInfo? = null
     ): String {
         val sb = StringBuilder()
-        fun esc(s: String) = "\"${s.replace("\"", "\"\"")}\""
+        fun esc(s: String) = CsvUtils.quote(s)
         val now = SimpleDateFormat("yyyy-MM-dd HH:mm:ss", Locale.US).format(Date())
         sb.append("# Journal Diagnostic Reseau AfroWebServ,$now\n")
         if (deviceIpInfo != null) {

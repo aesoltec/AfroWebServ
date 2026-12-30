@@ -153,7 +153,7 @@ class MikhmonRepository(context: Context) {
         return true
     }
 
-    fun addOrUpdateSite(site: MikhmonSite) {
+    fun addOrUpdateSite(site: MikhmonSite): Boolean {
         val fixed = site.copy(isDefaultPassword = site.pass == "1234")
         val current = getSites().toMutableList()
         val index = current.indexOfFirst { it.id == fixed.id }
@@ -162,19 +162,19 @@ class MikhmonRepository(context: Context) {
         } else {
             current.add(fixed)
         }
-        saveSites(current)
+        return saveSites(current)
     }
 
-    fun removeSite(id: String) {
+    fun removeSite(id: String): Boolean {
         val current = getSites().filter { it.id != id }
-        saveSites(current)
+        return saveSites(current)
     }
 
-    fun renameSite(id: String, newName: String) {
+    fun renameSite(id: String, newName: String): Boolean {
         val current = getSites().map {
             if (it.id == id) it.copy(name = newName) else it
         }
-        saveSites(current)
+        return saveSites(current)
     }
 
     fun exportToJson(): String {

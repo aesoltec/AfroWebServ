@@ -1,6 +1,9 @@
 package com.aesoltec.afrowebserv.data.network
 
 import android.content.Context
+import android.util.Log
+import com.aesoltec.afrowebserv.data.security.KeystorePrefsCrypto
+import com.aesoltec.afrowebserv.data.util.CsvUtils
 import org.json.JSONArray
 import org.json.JSONObject
 import java.text.SimpleDateFormat
@@ -33,8 +36,20 @@ object SnmpMonitorStore {
     private const val KEY_POLL_SEC = "poll_interval_sec"
 
     fun loadDevices(context: Context): List<SnmpWatchedDevice> {
-        val raw = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
-            .getString(KEY_DEVICES, null) ?: return emptyList()
+        val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+        val stored = prefs.getString(KEY_DEVICES, null) ?: return emptyList()
+        val raw = if (KeystorePrefsCrypto.isEncryptedValue(stored)) {
+            KeystorePrefsCrypto.decrypt(stored) ?: run {
+                Log.e("SnmpMonitorStore", "Failed to decrypt SNMP fleet configuration.")
+                return emptyList()
+            }
+        } else {
+            // Transparent migration of legacy plaintext JSON
+            runCatching { KeystorePrefsCrypto.encrypt(stored) }.getOrNull()?.let { enc ->
+                prefs.edit().putString(KEY_DEVICES, enc).apply()
+            }
+            stored
+        }
         return runCatching {
             val arr = JSONArray(raw)
             (0 until arr.length()).mapNotNull { i ->
@@ -58,7 +73,7 @@ object SnmpMonitorStore {
         }.getOrDefault(emptyList())
     }
 
-    fun saveDevices(context: Context, devices: List<SnmpWatchedDevice>) {
+    fun saveDevices(context: Context, devices: List<SnmpWatchedDevice>): Boolean {
         val arr = JSONArray()
         devices.forEach { d ->
             arr.put(JSONObject().apply {
@@ -73,10 +88,14 @@ object SnmpMonitorStore {
                 put("enabled", d.enabled)
             })
         }
+        val encrypted = runCatching { KeystorePrefsCrypto.encrypt(arr.toString()) }
+            .onFailure { Log.e("SnmpMonitorStore", "Keystore encryption failed for SNMP devices: ${it.message}") }
+            .getOrNull() ?: return false
         context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
             .edit()
-            .putString(KEY_DEVICES, arr.toString())
+            .putString(KEY_DEVICES, encrypted)
             .apply()
+        return true
     }
 
     fun loadPollIntervalSec(context: Context): Int =
@@ -96,13 +115,7 @@ object SnmpMonitorStore {
         snapshots: Map<String, SnmpSnapshot>
     ): String {
         val sb = StringBuilder()
-        fun esc(s: String): String {
-            val cleaned = s.replace("\"", "\"\"")
-            val safe = if (cleaned.startsWith("=") || cleaned.startsWith("+") || cleaned.startsWith("-") ||
-                cleaned.startsWith("@") || cleaned.startsWith("\t") || cleaned.startsWith("\r")
-            ) "'$cleaned" else cleaned
-            return "\"$safe\""
-        }
+        fun esc(s: String): String = CsvUtils.quote(s)
         val now = SimpleDateFormat("yyyy-MM-dd HH:mm:ss", Locale.US).format(Date())
         sb.append("# Rapport Supervision SNMP AfroWebServ,$now\n")
         sb.append("Nom,IP,Port,Version,Role,Statut,Latence_ms,CPU_pct,RAM_pct,Rx_Mbps,Tx_Mbps,Pic_Util_pct,Erreurs,Pertes,Uptime,Interfaces_Up\n")

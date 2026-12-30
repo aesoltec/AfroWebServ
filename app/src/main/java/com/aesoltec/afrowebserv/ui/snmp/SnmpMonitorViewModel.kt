@@ -301,12 +301,15 @@ class SnmpMonitorViewModel(application: Application) : AndroidViewModel(applicat
                 devInfo?.gatewayIp?.takeIf { it.isNotBlank() }?.let { set.add(it) }
                 // Existing ARP table
                 ScannerEngine(ctx).readArpNeighbors().keys.forEach { set.add(it) }
-                // Optional CIDR /24-bounded sweep on active subnet
+                // Optional CIDR-bounded sweep on active subnet (handles non-/24 CIDRs)
                 if (fullSubnetSweep) {
-                    val prefix = NetsUtil.getPrimaryPrefix()
-                    if (prefix != null) {
-                        for (i in 1..254) {
-                            set.add("$prefix$i")
+                    val primary = NetsUtil.getPrimaryWifiNetwork()
+                    if (primary != null) {
+                        NetsUtil.enumerateCidrHosts(primary.subnet, maxHosts = 254).forEach { set.add(it) }
+                    } else {
+                        val prefix = NetsUtil.getPrimaryPrefix()
+                        if (prefix != null) {
+                            for (i in 1..254) set.add("$prefix$i")
                         }
                     }
                 }
@@ -363,10 +366,13 @@ class SnmpMonitorViewModel(application: Application) : AndroidViewModel(applicat
         }
     }
 
+    private fun makeDeviceId(host: String): String =
+        "snmp_" + host.trim().lowercase().replace(Regex("[^a-z0-9_-]"), "_")
+
     fun addDiscoveredHit(hit: SnmpDiscoveryHit) {
         addOrUpdateDevice(
             SnmpWatchedDevice(
-                id = "snmp_${hit.host.replace(".", "_")}",
+                id = makeDeviceId(hit.host),
                 label = hit.sysName.ifBlank { hit.host },
                 host = hit.host,
                 port = 161,
@@ -378,7 +384,33 @@ class SnmpMonitorViewModel(application: Application) : AndroidViewModel(applicat
     }
 
     fun addAllDiscoveredHits() {
-        _uiState.value.discoveryHits.forEach { addDiscoveredHit(it) }
+        val hits = _uiState.value.discoveryHits
+        if (hits.isEmpty()) return
+        val existingByHost = _uiState.value.devices.associateBy { it.host }.toMutableMap()
+        hits.forEach { hit ->
+            val host = hit.host.trim()
+            if (host.isNotEmpty() && !existingByHost.containsKey(host)) {
+                existingByHost[host] = SnmpWatchedDevice(
+                    id = makeDeviceId(host),
+                    label = hit.sysName.ifBlank { host },
+                    host = host,
+                    port = 161,
+                    community = hit.community,
+                    version = hit.version,
+                    roleHint = hit.role
+                )
+            }
+        }
+        val merged = existingByHost.values.toList()
+        SnmpMonitorStore.saveDevices(getApplication(), merged)
+        _uiState.update {
+            it.copy(
+                devices = merged,
+                selectedHost = it.selectedHost ?: merged.firstOrNull()?.host,
+                statusNotice = "${hits.size} équipement(s) SNMP synchronisé(s)"
+            )
+        }
+        pollAll()
     }
 
     fun clearNotice() {

@@ -239,27 +239,47 @@ object LocalMikhmonServer {
                     )
                     if (lanEnabled) {
                         val guardFile = File(ctx.filesDir, "lan_guard.php")
-                        val safeToken = sessionLanToken.replace("'", "")
                         guardFile.writeText(
                             """<?php
+${'$'}rawUri = ${'$'}_SERVER['REQUEST_URI'] ?? '/';
+${'$'}path = parse_url(${'$'}rawUri, PHP_URL_PATH) ?: '/';
+${'$'}decoded = rawurldecode(${'$'}path);
+${'$'}lower = strtolower(${'$'}decoded);
 ${'$'}ip = ${'$'}_SERVER['REMOTE_ADDR'] ?? '';
 ${'$'}clean = preg_replace('/^::ffff:/', '', trim(${'$'}ip));
-if (${'$'}clean === '127.0.0.1' || ${'$'}clean === '::1') { return false; }
-${'$'}expected = '$safeToken';
-${'$'}q = trim(${'$'}_GET['token'] ?? '');
-${'$'}h = trim(${'$'}_SERVER['HTTP_X_AFRO_TOKEN'] ?? '');
-${'$'}c = trim(${'$'}_COOKIE['afro_lan_token'] ?? '');
-if (hash_equals(${'$'}expected, ${'$'}q)) {
-    setcookie('afro_lan_token', ${'$'}expected, ['path' => '/', 'httponly' => true, 'samesite' => 'Strict']);
-    return false;
+${'$'}isLoopback = (${'$'}clean === '127.0.0.1' || ${'$'}clean === '::1');
+if (!${'$'}isLoopback) {
+    ${'$'}expected = getenv('AFRO_LAN_TOKEN') ?: '';
+    ${'$'}q = trim(${'$'}_GET['token'] ?? '');
+    ${'$'}h = trim(${'$'}_SERVER['HTTP_X_AFRO_TOKEN'] ?? '');
+    ${'$'}c = trim(${'$'}_COOKIE['afro_lan_token'] ?? '');
+    if (${'$'}expected !== '' && hash_equals(${'$'}expected, ${'$'}q)) {
+        setcookie('afro_lan_token', ${'$'}expected, ['path' => '/', 'httponly' => true, 'samesite' => 'Strict']);
+        ${'$'}params = ${'$'}_GET;
+        unset(${'$'}params['token']);
+        ${'$'}qs = http_build_query(${'$'}params);
+        ${'$'}dest = ${'$'}path . (${'$'}qs !== '' ? '?' . ${'$'}qs : '');
+        header('Location: ' . ${'$'}dest, true, 302);
+        return true;
+    }
+    if (${'$'}expected === '' || (!hash_equals(${'$'}expected, ${'$'}h) && !hash_equals(${'$'}expected, ${'$'}c))) {
+        http_response_code(401);
+        header('Content-Type: text/html; charset=utf-8');
+        echo '<!doctype html><html lang="fr"><meta charset="utf-8"><title>Accès LAN protégé</title><body style="font-family:sans-serif;padding:24px;"><h2>Accès LAN protégé</h2><p>Ajoutez <code>?token=&lt;jeton&gt;</code> (visible dans AfroWebServ &rarr; Serveur Web) pour accéder au serveur depuis le Wi-Fi.</p></body></html>';
+        return true;
+    }
 }
-if (hash_equals(${'$'}expected, ${'$'}h) || hash_equals(${'$'}expected, ${'$'}c)) {
-    return false;
+${'$'}blockedPath = (strpos(${'$'}lower, '..') !== false)
+    || preg_match('#(^|/)(include|sessions|travail|router_backups)(/|${'$'})#', ${'$'}lower)
+    || preg_match('#(^|/)\.[^/]+#', ${'$'}lower)
+    || preg_match('#\.(env|sql|sqlite|sqlite3|db|bak|log|zip|rsc|aws|ini|pem|key)${'$'}#', ${'$'}lower);
+if (${'$'}blockedPath) {
+    http_response_code(403);
+    header('Content-Type: text/plain; charset=utf-8');
+    echo 'Forbidden';
+    return true;
 }
-http_response_code(401);
-header('Content-Type: text/html; charset=utf-8');
-echo '<!doctype html><html lang="fr"><meta charset="utf-8"><title>Accès LAN protégé</title><body style="font-family:sans-serif;padding:24px;"><h2>Accès LAN protégé</h2><p>Ajoutez <code>?token=&lt;jeton&gt;</code> (visible dans AfroWebServ &rarr; Serveur Web) pour accéder au serveur depuis le Wi-Fi.</p></body></html>';
-return true;
+return false;
 """,
                             Charsets.UTF_8
                         )
@@ -267,6 +287,9 @@ return true;
                     }
                     val pb = ProcessBuilder(cmd).directory(htdocsDir).redirectErrorStream(true)
                     pb.environment()["TMPDIR"] = tmpDir.absolutePath
+                    if (lanEnabled) {
+                        pb.environment()["AFRO_LAN_TOKEN"] = sessionLanToken
+                    }
                     val proc = pb.start()
 
                     synchronized(lock) {

@@ -321,7 +321,7 @@ class RouterHealthViewModel(application: Application) : AndroidViewModel(applica
             val port = site?.port ?: 8728
             val user = site?.user.orEmpty().ifBlank { "admin" }
             val pass = site?.pass.orEmpty()
-            val client = RouterOsApiClient(host, port, timeoutMs = 2600)
+            val client = RouterOsApiClient(host, port, timeoutMs = 2600, useTls = (site?.useTls == true || port == 8729))
             val snap = client.pollHealthSnapshot(user, pass, preferredIface)
             if (snap.reachable) {
                 applyMikroTikSnapshot(snap, timeStr)

@@ -2,6 +2,7 @@ package com.aesoltec.afrowebserv.data.network
 
 import android.content.Context
 import android.net.wifi.WifiManager
+import com.aesoltec.afrowebserv.data.util.CsvUtils
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
@@ -803,11 +804,7 @@ class ScannerEngine(private val context: Context) {
         }
     }
 
-    private fun csvEscape(s: String): String {
-        var clean = s
-        if (clean.isNotEmpty() && "=+-@\t\r".contains(clean[0])) clean = "'$clean"
-        return "\"${clean.replace("\"", "\"\"")}\""
-    }
+    private fun csvEscape(s: String): String = CsvUtils.quote(s)
 
     private fun xmlEscape(s: String): String {
         return s.replace("&", "&amp;")

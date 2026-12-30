@@ -93,6 +93,7 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import com.aesoltec.afrowebserv.data.network.DhcpStatus
 import com.aesoltec.afrowebserv.data.network.LatencySource
 import com.aesoltec.afrowebserv.data.network.LatencyTier
+import com.aesoltec.afrowebserv.data.network.NetsUtil
 import com.aesoltec.afrowebserv.data.network.PingTestSummary
 import com.aesoltec.afrowebserv.data.network.ScannedHost
 import com.aesoltec.afrowebserv.ui.theme.AfroBackground
@@ -720,7 +721,7 @@ private fun SubnetScannerTabContent(
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 uiState.subnets.forEach { net ->
-                    val isActive = uiState.startIp.startsWith(net.subnet.removeSuffix("0/24"))
+                    val isActive = NetsUtil.isIpInCidr(uiState.startIp, net.subnet)
                     FilterChip(
                         selected = isActive,
                         onClick = { onSelectSubnet(net) },

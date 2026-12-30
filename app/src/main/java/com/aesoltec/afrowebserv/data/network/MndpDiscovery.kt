@@ -159,9 +159,9 @@ object MndpDiscovery {
         val deviceInfo = NetsUtil.getDeviceIpInfo()
         val prefixes = buildList {
             nets.filter { !it.isVpn }.forEach { n ->
-                add(n.subnet.removeSuffix("0/24"))
+                add(NetsUtil.slash24Prefix(n.subnet))
             }
-            if (isEmpty() && primaryNet != null) add(primaryNet.subnet.removeSuffix("0/24"))
+            if (isEmpty() && primaryNet != null) add(NetsUtil.slash24Prefix(primaryNet.subnet))
         }.distinct()
 
         withContext(Dispatchers.Main) {

@@ -1,6 +1,8 @@
 package com.aesoltec.afrowebserv.data.network
 
 import android.content.Context
+import android.util.Log
+import com.aesoltec.afrowebserv.data.security.KeystorePrefsCrypto
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import org.json.JSONObject
@@ -118,8 +120,19 @@ object SnmpConfigStore {
     private const val KEY_JSON = "snmp_config_json"
 
     fun load(context: Context): SnmpConfig {
-        val raw = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
-            .getString(KEY_JSON, null) ?: return SnmpConfig()
+        val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+        val stored = prefs.getString(KEY_JSON, null) ?: return SnmpConfig()
+        val raw = if (KeystorePrefsCrypto.isEncryptedValue(stored)) {
+            KeystorePrefsCrypto.decrypt(stored) ?: run {
+                Log.e("SnmpConfigStore", "Failed to decrypt SNMP config.")
+                return SnmpConfig()
+            }
+        } else {
+            runCatching { KeystorePrefsCrypto.encrypt(stored) }.getOrNull()?.let { enc ->
+                prefs.edit().putString(KEY_JSON, enc).apply()
+            }
+            stored
+        }
         return runCatching {
             val o = JSONObject(raw)
             SnmpConfig(
@@ -133,7 +146,7 @@ object SnmpConfigStore {
         }.getOrDefault(SnmpConfig())
     }
 
-    fun save(context: Context, config: SnmpConfig) {
+    fun save(context: Context, config: SnmpConfig): Boolean {
         val o = JSONObject().apply {
             put("host", config.host.trim())
             put("port", config.port.coerceIn(1, 65535))
@@ -141,10 +154,14 @@ object SnmpConfigStore {
             put("timeoutMs", config.timeoutMs.coerceIn(500, 6000))
             put("version", config.version.name)
         }
+        val encrypted = runCatching { KeystorePrefsCrypto.encrypt(o.toString()) }
+            .onFailure { Log.e("SnmpConfigStore", "Keystore encryption failed for SNMP config: ${it.message}") }
+            .getOrNull() ?: return false
         context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
             .edit()
-            .putString(KEY_JSON, o.toString())
+            .putString(KEY_JSON, encrypted)
             .apply()
+        return true
     }
 }
 

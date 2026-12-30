@@ -122,13 +122,12 @@ class AntennaEngine(private val context: Context) {
             // 1. Ubiquiti UDP 10001
             detectUbiquiti(net.broadcast, found)
 
-            // 2. HTTP / HTTPS / quick SNMP probing on subnet /24
-            val prefix = net.subnet.removeSuffix("0/24")
+            // 2. HTTP / HTTPS / quick SNMP probing across actual CIDR (bounded to 254 hosts)
+            val hosts = NetsUtil.enumerateCidrHosts(net.subnet, maxHosts = 254)
             coroutineScope {
-                val deferreds = (1..254).map { i ->
+                val deferreds = hosts.map { ip ->
                     async {
                         sem.withPermit {
-                            val ip = "$prefix$i"
                             if (!found.containsKey(ip)) {
                                 probeHttpOrHttps(ip, found)
                             }
