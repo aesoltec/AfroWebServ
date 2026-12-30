@@ -375,6 +375,30 @@ Les fonctionnalités actuelles couvrent déjà Mikhmon local, l’API RouterOS, 
   - Ajouter un graphe Compose `Canvas` (arche gaussienne / largeur 20/40/80 MHz, graduations mémoïsées, `contentDescription` TalkBack) dans `WifiRealtimeTab`.
   - Calculer un score d’interférence pondéré par RSSI et chevauchement de canal pour proposer le meilleur canal **non-DFS / DFS** au technicien.
 
+### `INNOV-17` — Alertes de Seuils SNMP (Erreurs CRC, Pertes, Saturation Lien, CPU) & Journalisation Room
+- **Valeur terrain** : Transformer le nouveau moniteur parc `SnmpMonitorScreen` en véritable outil d’astreinte terrain capable de détecter instantanément une baisse de qualité sur un switch/routeur/backhaul (paquets en erreur, discards, saturation > 85 %, CPU > 90 %) et d’en conserver la preuve horodatée hors-ligne dans `FieldLogDatabase`.
+- **Pistes techniques** :
+  - Déclencher une alerte visuelle (badge / synthèse en haut d’écran) uniquement après 2 cycles consécutifs hors seuil pour éviter les faux positifs.
+  - Ajouter une option d’enregistrement automatique des incidents dans `FieldLogRepository` (lien IP, interface, débit, erreurs/s, horodatage).
+
+### `INNOV-18` — Unification des Profils OID Radio Multi-Marques dans `SnmpMonitorScreen`
+- **Valeur terrain** : `AntennaAlignmentEngine.kt:383-388` interroge déjà les OID RF propriétaires **Ubiquiti airMAX**, **MikroTik** et **Cambium ePMP**, mais `SnmpMonitorScreen` n’affiche encore que les OID génériques (`MIB-II` / `HOST-RESOURCES` / `IF-MIB`). Fusionner ces profils (et ajouter Mimosa / OpenWrt) permet au technicien de corréler **signal RSSI / bruit / CCQ** et **débit / erreurs Ethernet** sur une seule fiche équipement.
+- **Pistes techniques** :
+  - Extraire un registre partagé `SnmpVendorProfiles` consommé à la fois par `AntennaAlignmentEngine` et `SnmpClient.pollRouter()`.
+  - Afficher une section radio dédiée lorsque `deviceRole == SnmpDeviceRole.ACCESS_POINT` ou qu’un OID RF répond.
+
+### `INNOV-19` — Helper `CsvUtils` Unifié & Rapports Terrain Horodatés par Site
+- **Valeur terrain** : Les exports CSV sont actuellement dupliqués dans 4 moteurs (`ScannerEngine`, `SnmpMonitorStore`, `RouterBackupEngine`, `NetworkDiagEngine`) avec des niveaux de protection inégaux contre l’injection de formules tableur. Centraliser l’échappement CSV + le nommage `site_AAAA-MM-JJ_type.csv` fiabilise tous les rapports remis au client final ou ouverts dans Excel/LibreOffice.
+- **Pistes techniques** :
+  - Créer `data/util/CsvUtils.kt` couvrant guillemets RFC 4180 et préfixes `=`, `+`, `-`, `@`, `\t`, `\r` + tests JUnit 4 dédiés.
+  - Remplacer les 4 fonctions locales `esc()`/`csvEscape()` par ce helper unique.
+
+### `INNOV-20` — Sauvegardes RouterOS Chiffrées (`aes-sha256`), Politique de Rétention & Coffre Local
+- **Valeur terrain** : Protéger les sauvegardes `.backup` sur le routeur client et les snapshots `.rsc` stockés sur le téléphone du technicien (en cas de perte/vol de l’appareil ou de compte `read`/`ftp` compromis), tout en évitant la saturation mémoire après des dizaines d’interventions.
+- **Pistes techniques** :
+  - Proposer le chiffrement natif RouterOS sur `/system/backup/save` (`=encryption=aes-sha256 =password=...`) et stocker les snapshots `.rsc` locaux chiffrés via `KeystorePrefsCrypto` (ou optionnellement dans un `.zip` AES).
+  - Ajouter une rétention configurable (ex. conserver les 10 derniers snapshots par routeur).
+
 ---
 
 ## Lot 7 — Corrections Issues du Second Audit (`INNOV-02`, `RoomSyncStatusIndicator`, `MissionPdfReportGenerator`)
@@ -468,6 +492,62 @@ Les fonctionnalités actuelles couvrent déjà Mikhmon local, l’API RouterOS, 
 
 ---
 
+## Lot 9 — Corrections Issues du Quatrième Audit (`lan_guard.php`, SNMP Fleet Monitor, `VoucherPrinter`, Résidus `/24`)
+
+### `AUDIT-17` — Durcir `lan_guard.php` (`AUDIT-02`), chiffrer les communautés SNMP & propager l’échec Keystore
+- **Constat vérifié** :
+  - `LocalMikhmonServer.kt:241-266` (`lan_guard.php`) : sur appareils ARM, dès qu’un client LAN possède le jeton, `return false;` laisse le serveur PHP intégré servir **tous** les fichiers du dossier `htdocs`, y compris les fichiers sensibles (`include/config.php`, `.env`, `.sql`, `.sqlite`, `.bak`, `.log`, `sessions/`, `travail/`) — alors que le fallback Kotlin les bloque. De plus, le jeton est interpolé directement dans le code PHP (`'$safeToken'`) au lieu d’être lu via `getenv('AFRO_LAN_TOKEN')`, et `?token=...` reste dans l’URL (historique / `Referer`) faute de redirection après `setcookie(...)`.
+  - `SnmpMonitorStore.kt:61-80` & `SnmpConfigStore` (`SnmpClient.kt:136-148`) : les chaînes de communauté SNMP (`community`) sont persistées en **texte clair** dans `SharedPreferences` (`afro_snmp_fleet_prefs`, `afro_snmp_prefs`) au lieu d’être chiffrées via `KeystorePrefsCrypto`.
+  - `MikhmonRepository.kt:156-178` : `addOrUpdateSite`, `removeSite` et `renameSite` ignorent le `Boolean` retourné par `saveSites(...)` ; l’UI ne peut donc pas informer le technicien en cas d’échec de chiffrement Keystore.
+- **Action attendue** :
+  - Bloquer explicitement les chemins/extensions sensibles dans `lan_guard.php` (403), injecter `AFRO_LAN_TOKEN` par `pb.environment()` et rediriger vers l’URL sans `?token=` après `setcookie(...)`.
+  - Chiffrer les configurations SNMP via `KeystorePrefsCrypto` (migration transparente comme `MikhmonRepository`) et retourner `Boolean` sur `addOrUpdateSite` / `removeSite` / `renameSite`.
+
+### `AUDIT-18` — Fuite `WebView` dans `VoucherPrinter.kt`, résidus `/24` & améliorations `SnmpMonitorViewModel`
+- **Constat vérifié** :
+  - `VoucherPrinter.kt:20, 100-115` : retient statiquement `private var activePrintWebView: WebView? = null` (même fuite mémoire d’activité que celle corrigée dans `MissionPdfReportGenerator.kt` lors d’`AUDIT-11`).
+  - `ScannerScreen.kt:723` : contient toujours `net.subnet.removeSuffix("0/24")` (le chip de sous-réseau actif est mal surligné hors `/24`), tout comme `MndpDiscovery.kt:162, 164` et `AntennaEngine.kt:126`.
+  - `SnmpMonitorViewModel.kt:305-311` : le balayage `fullSubnetSweep` utilise `NetsUtil.getPrimaryPrefix()` + `1..254` (suppose `/24`) au lieu du CIDR réel borné.
+  - `SnmpMonitorViewModel.kt:369, 380-382` : `id = "snmp_${hit.host.replace(".", "_")}"` ne normalise pas `:` (IPv6) et `addAllDiscoveredHits()` lance un `pollSingle` par équipement au lieu d’un seul `pollAll()`.
+  - `SnmpMonitorScreen.kt` totalise **1 097 lignes** (à intégrer à `ARCH-03`).
+- **Action attendue** :
+  - Remplacer `activePrintWebView` par `WeakReference<WebView>` + libération après création/impression dans `VoucherPrinter.kt`.
+  - Remplacer tous les `removeSuffix("0/24")` restants par un helper CIDR `NetsUtil` commun.
+  - Normaliser les IDs SNMP (IPv4/IPv6) et regrouper le polling dans `addAllDiscoveredHits()`.
+
+### `AUDIT-19` — Traçabilité `mission.md` & derniers écarts `AUDIT-01` / `AUDIT-06` / `AUDIT-08` / `AUDIT-09`
+- **Constat vérifié** :
+  - `mission.md:655` indique `RouterOsApiClient.forSite(site)` déployé dans `RouterHealthViewModel.kt`, mais la ligne `324` instancie encore `RouterOsApiClient(host, port, timeoutMs = 2600)` sans `useTls`.
+  - Les nouveaux fichiers SNMP (`SnmpMonitorStore.kt`, `SnmpMonitorScreen.kt`, `SnmpMonitorViewModel.kt`, `SnmpClient.kt`, `SnmpClientTest.kt`) et `RouterOsBandwidthParserTest.kt` ont été ajoutés **sans entrée** dans `mission.md` ; la suite réelle compte désormais **23/23 tests verts** (et non 15/15).
+  - `AppLockScreen.kt:137` exécute toujours `verifyPin()` (PBKDF2) sur le thread UI (`AUDIT-06`).
+- **Action attendue** :
+  - Journaliser systématiquement chaque lot (y compris SNMP et le vrai nombre de tests exécutés) et finaliser `AUDIT-01`, `AUDIT-06`, `AUDIT-08`, `AUDIT-09` + `RouterHealthViewModel.kt:324`.
+
+---
+
+## Lot 10 — Corrections Issues du Cinquième Audit (`RouterBackupEngine`, `NetworkDiagEngine`)
+
+### `AUDIT-20` — Injection de formules CSV, masquage incomplet & sauvegarde `.backup` non chiffrée
+- **Constat vérifié** :
+  - `RouterBackupEngine.kt:99-106`, `NetworkDiagEngine.kt:570` et `NetworkDiagEngine.kt:592` : leurs fonctions `csvEscape()` / `esc()` ne neutralisent **pas** les préfixes dangereux `=`, `+`, `-`, `@`, `\t`, `\r` (risque d’exécution de formules Excel/LibreOffice à l’ouverture d’un rapport contenant des commentaires ou noms d’hôtes/utilisateurs).
+  - `RouterBackupEngine.kt:51-55` : `sensitiveKeys` omet plusieurs clés sensibles RouterOS (`authentication-password`, `encryption-password`, `snmp-community`, `community`, `api-key`, `token`, `auth-key`).
+  - `RouterBackupEngine.kt:150` : `/system/backup/save =name=afro-$stamp` crée un fichier `.backup` binaire **non chiffré** (aucun `=encryption=aes-sha256` ni `=password=`). Les snapshots `.rsc` locaux (`filesDir/router_backups`) sont aussi écrits en clair.
+- **Action attendue** :
+  - Unifier l’échappement CSV via `CsvUtils` (`INNOV-19`).
+  - Compléter `sensitiveKeys` (plus comparaison par suffixe `password`/`secret`/`key`/`token`/`community`) et proposer le chiffrement `aes-sha256` sur `/system/backup/save` (`INNOV-20`).
+
+### `AUDIT-21` — Fuite de processus `ping` (`traceFromDevice`), validation & conseils sécurité `NetworkDiagEngine`
+- **Constat vérifié** :
+  - `NetworkDiagEngine.kt:366-371` : `traceFromDevice()` lance jusqu’à 30 sous-processus `/system/bin/ping` dans une boucle `for (ttl in ...)` **sans `try/finally { proc.destroy() }`** (même fuite que celle corrigée dans `ScannerEngine` lors d’`AUDIT-16`).
+  - `NetworkDiagEngine.kt:445` : `traceFromRouter()` transmet `target.trim()` à RouterOS sans contrôle préalable `NetsUtil.isSafeHostOrIp()`.
+  - `NetworkDiagEngine.kt:359` : `fromRegex` ne capture que les adresses IPv4 (`[0-9.]+`) et ignore les sauts IPv6.
+  - `NetworkDiagEngine.kt:525, 527` : `buildPortDiagnosticSummary()` recommande encore d’activer **API en clair (8728)** et mentionne **FTP en clair (21)** au lieu de privilégier **`api-ssl` (8729)** et SFTP/HTTPS.
+- **Action attendue** :
+  - Encadrer `ProcessBuilder` dans `traceFromDevice()` par `try { ... } finally { runCatching { proc?.destroy() } }`, valider `target` dans `traceFromRouter()` et élargir la regex de saut à IPv6.
+  - Mettre à jour les messages de diagnostic de ports pour recommander `api-ssl` (8729) et signaler les risques des ports en clair (21/8728).
+
+---
+
 ## Journal des modifications (À remplir par le LLM Codeur)
 
 ### Tableau de suivi des tâches
@@ -483,27 +563,27 @@ Les fonctionnalités actuelles couvrent déjà Mikhmon local, l’API RouterOS, 
 | `SEC-02` | Sécurité | `[~]` Partiel | 2026-12-30 | `RouterOsApiClient.forSite(site)` branché sur les écrans/moteurs `site` ; appels `(host, port)` & UI `resetPin()` restants (`AUDIT-01`) |
 | `SEC-03` | Sécurité | `[x]` Terminé | 2026-12-30 | `Afro.networks()` protégé par origine `AtomicReference` + cookies tiers désactivés (`AUDIT-04`) |
 | `SEC-04` | Sécurité | `[x]` Terminé | 2026-12-30 | Vérifié OK — TLS toléré LAN/privé ; noter `chainTrusted` sur `inspectTlsCertificate` (`AUDIT-08`) |
-| `SEC-05` | Sécurité | `[x]` Terminé | 2026-12-30 | Routeur `lan_guard.php` (`libphp.so`) + comparaison temps constant & cookie `HttpOnly` (`AUDIT-02`) |
-| `SEC-06` | Sécurité | `[x]` Terminé | 2026-12-30 | Validation IPv4/IPv6 stricte RFC 4291 ajoutée dans `NetsUtil.kt` (`AUDIT-08` partiel) |
+| `SEC-05` | Sécurité | `[~]` Partiel | 2026-12-30 | `lan_guard.php` ajouté, mais manque filtrage fichiers sensibles / `getenv` / redirection 302 (`AUDIT-17`) |
+| `SEC-06` | Sécurité | `[x]` Terminé | 2026-12-30 | Vérifié OK — validation IPv4/IPv6 stricte RFC 4291 dans `NetsUtil.kt` |
 | `SEC-07` | Sécurité | `[~]` Partiel | 2026-12-30 | Ancres `system` OK mais `base-config cleartextTrafficPermitted="true"` (`AUDIT-08`) |
 | `PLAY-01` | Google Play | `[x]` Terminé | 2026-12-30 | Vérifié OK — permissions restreintes retirées du Manifeste |
 | `PLAY-02` | Google Play/APK | `[ ]` À faire | — | `libmactelnet.so` (~4,3 Mo) présent + ELF 16 Ko `libphp.so` à vérifier via NDK |
 | `PLAY-03` | Build Release | `[ ]` À faire | — | Activer R8 (`isMinifyEnabled` / `isShrinkResources`) |
 | `PLAY-04` | Widget | `[x]` Terminé | 2026-12-30 | URL dynamique + `goAsync()` sur `Dispatchers.IO` (`AUDIT-05`) |
-| `ARCH-01` | Architecture | `[ ]` À faire | — | Découper `LocalMikhmonServer.kt` (2 015 l.) |
+| `ARCH-01` | Architecture | `[ ]` À faire | — | Découper `LocalMikhmonServer.kt` (2 051 l.) |
 | `ARCH-02` | Architecture | `[ ]` À faire | — | Extraire `AfroNavGraph` & supprimer `activeDashboardVm` |
-| `ARCH-03` | Architecture | `[ ]` À faire | — | Modulariser les fichiers > 1 000 lignes |
-| `ARCH-04` | Tests | `[x]` Terminé | 2026-12-30 | Suite JUnit 4 créée dans `app/src/test/` : **15/15 tests verts** (`AUDIT-12`) |
+| `ARCH-03` | Architecture | `[ ]` À faire | — | Modulariser les fichiers > 1 000 l. (`ScannerScreen`, `DhcpTopologyMap`, `SnmpMonitorScreen`) |
+| `ARCH-04` | Tests | `[x]` Terminé | 2026-12-30 | Vérifié OK — **23/23 tests JUnit 4 verts** (`DeviceTaxonomy`, `NetsUtil`, `SnmpClient`, `WifiRealtime`, `BandwidthParser`) |
 | `ARCH-05` | Architecture/Tests | `[ ]` À faire | — | Worker sync Room HTTPS + `exportSchema=true` + tests Robolectric |
 | `INNOV-01` | Innovation | `[ ]` À faire | — | Impression Bluetooth ESC/POS + QR Code auto-login |
-| `INNOV-02` | Innovation | `[~]` Partiel | 2026-12-30 | PDF de `mission.md` livré (`MissionPdfReportGenerator`), mais PV site réel + `.rsc` manquent (`INNOV-13`, `AUDIT-11`) |
+| `INNOV-02` | Innovation | `[~]` Partiel | 2026-12-30 | PDF de `mission.md` livré (`MissionPdfReportGenerator`), mais PV site réel + `.rsc` manquent (`INNOV-13`) |
 | `INNOV-03` | Innovation | `[ ]` À faire | — | Éditeur visuel de portail captif pour déploiement site |
 | `INNOV-04` | Innovation | `[ ]` À faire | — | Diff `.rsc` + Safe Mode / Auto-Rollback |
 | `INNOV-05` | Innovation | `[x]` Terminé | 2026-12-30 | Vérifié OK (avec `AlertDialog`) ; sécuriser fix DNS WAN & idempotence MSS (`AUDIT-08`) |
 | `INNOV-06` | Innovation | `[ ]` À faire | — | Pointage d’antennes capteurs + calcul Fresnel |
-| `INNOV-07` | Innovation | `[~]` Partiel | 2026-12-30 | Cartographie DHCP + Wi-Fi Direct livrés (avec corrections `AUDIT-13..16`) ; profils SNMP OID multi-marques restent à faire |
-| `INNOV-08` | Innovation | `[x]` Terminé | 2026-12-30 | Base Room/écran OK + fausse synchro remplacée par un export JSON SAF réel (`AUDIT-10`) |
-| `INNOV-09` | Innovation | `[x]` Terminé | 2026-12-30 | Axe Y recalibré, `Path`/`PathEffect` mémoïsés, TalkBack et état vide ajoutés (`AUDIT-07`) |
+| `INNOV-07` | Innovation | `[~]` Partiel | 2026-12-30 | Carte DHCP + Wi-Fi + `SnmpMonitorScreen` (MIB-II/IF-MIB/HC 64b) livrés ; profils OID radio unifiés restent (`INNOV-18`) |
+| `INNOV-08` | Innovation | `[x]` Terminé | 2026-12-30 | Vérifié OK — export JSON SAF réel, `NetworkCallback` & `48.dp` (`AUDIT-10`) |
+| `INNOV-09` | Innovation | `[x]` Terminé | 2026-12-30 | Vérifié OK — axe Y recalibré, mémoïsation, TalkBack & état vide (`AUDIT-07`) |
 | `INNOV-10` | Innovation | `[ ]` À faire | — | Fiche Site & transfert chiffré `.afrosite` / QR entre techniciens |
 | `INNOV-11` | Innovation | `[ ]` À faire | — | Corrélation RF ↔ latence/pertes ICMP sur oscilloscope + snapshot PNG |
 | `INNOV-12` | Innovation | `[ ]` À faire | — | Assistant 1-clic d'activation `api-ssl` (8729) & épinglage certificat |
@@ -511,22 +591,31 @@ Les fonctionnalités actuelles couvrent déjà Mikhmon local, l’API RouterOS, 
 | `INNOV-14` | Innovation | `[ ]` À faire | — | Synchronisation réelle Webhook HTTPS signée HMAC pour `FieldLogDatabase` |
 | `INNOV-15` | Innovation | `[ ]` À faire | — | Journalisation Room des alertes Rogue DHCP & historique site (avant / après) |
 | `INNOV-16` | Innovation | `[ ]` À faire | — | Analyseur de congestion des canaux Wi-Fi (2,4/5/6 GHz) & canal optimal |
-| `AUDIT-01` | Audit/Sécu | `[~]` Partiel | 2026-12-30 | `RouterOsApiClient.forSite(site)` créé et déployé sur 11 fichiers `site` ; appels `(host, port)` & UI `resetPin()` restants |
-| `AUDIT-02` | Audit/Sécu | `[x]` Terminé | 2026-12-30 | `lan_guard.php` pour `libphp.so` LAN + `MessageDigest.isEqual()` + cookie `HttpOnly; SameSite=Strict` + filtrage statique |
-| `AUDIT-03` | Audit/Sécu | `[x]` Terminé | 2026-12-30 | `lastDecryptError`, refus d'écrasement si illisible, suppression du fallback texte clair dans `MikhmonRepository` |
-| `AUDIT-04` | Audit/Sécu | `[x]` Terminé | 2026-12-30 | Garde d'origine `AtomicReference` sur `Afro.networks()` + `setAcceptThirdPartyCookies(..., false)` |
-| `AUDIT-05` | Audit/Play | `[x]` Terminé | 2026-12-30 | `onTimeout()` FGS (`LocalServerService`, `RouterWatchdogService`), gardes `POST_NOTIFICATIONS` & `goAsync()` Widget |
-| `AUDIT-06` | Audit/Perf | `[~]` Partiel | 2026-12-30 | Cooldown résistant à l'horloge (`elapsedRealtime()`) ajouté ; déplacement PBKDF2 sur `Dispatchers.Default` à vérifier |
-| `AUDIT-07` | Audit/UI | `[x]` Terminé | 2026-12-30 | Graduations Y calibrées (`BoxWithConstraints`), `Path`/`PathEffect` mémoïsés, TalkBack & état vide |
-| `AUDIT-08` | Audit/Sécu | `[~]` Partiel | 2026-12-30 | Parsing IPv6 strict RFC 4291 + maths CIDR dans `NetsUtil` ; règles `RouterExpertAdvisor` & `chainTrusted` restants |
-| `AUDIT-09` | Audit/Métier | `[ ]` À faire | — | Libellés tarif/vente + warning `assets.srcDir` à traiter ultérieurement |
-| `AUDIT-10` | Audit/Fiabilité | `[x]` Terminé | 2026-12-30 | Fausse synchro supprimée ; export JSON SAF réel, `NetworkCallback`, `RotatingSyncIcon` & `48.dp` |
-| `AUDIT-11` | Audit/PDF | `[x]` Terminé | 2026-12-30 | `WeakReference<WebView>`, `MissionLot.AUDIT`, version `PackageManager`, `totalTasks` dynamique, `FileProvider` & `appendLogEntry` |
-| `AUDIT-12` | Audit/Tests | `[x]` Terminé | 2026-12-30 | `app/src/test/` créé (**15/15 tests JUnit 4 verts**) + erratum journal `NO-SOURCE`/`observeMetricsCount()` |
-| `AUDIT-13` | Audit/Sécu | `[x]` Terminé | 2026-12-30 | `RouterOsApiClient.forSite(candidate)` dans `DhcpRogueDetector`, maths CIDR réelles & `chaddr` unicast valide |
-| `AUDIT-14` | Audit/Perf | `[~]` Partiel | 2026-12-30 | Polling Wi-Fi `Dispatchers.IO`/onglet actif, animations conditionnelles, `48.dp`, TalkBack & `Locale.ROOT` ; découpage fichiers (`ARCH-03`) restant |
-| `AUDIT-15` | Audit/Fiabilité | `[x]` Terminé | 2026-12-30 | `"hap"`/`"engenius"`, regex `\b...\b`, `"adresse privée"` retiré, `oui.txt`, perm Wi-Fi & persistance dérogations DHCP |
-| `AUDIT-16` | Audit/Fiabilité | `[x]` Terminé | 2026-12-30 | `waitFor()`/`destroy()` ARP, RSSI limité à `isSelf`/BSSID, échappement CSV/XML & fallback `Ping GW` `NONE` |
+| `INNOV-17` | Innovation | `[ ]` À faire | — | Alertes de seuils SNMP (CRC/drops/CPU/saturation) & journalisation Room |
+| `INNOV-18` | Innovation | `[ ]` À faire | — | Unifier les profils OID radio (UBNT/MikroTik/Cambium/Mimosa/OpenWrt) dans SNMP |
+| `INNOV-19` | Innovation | `[ ]` À faire | — | Helper `CsvUtils` unifié & nommage des rapports par site |
+| `INNOV-20` | Innovation | `[ ]` À faire | — | Sauvegardes RouterOS chiffrées (`aes-sha256`), coffre local & rétention |
+| `AUDIT-01` | Audit/Sécu | `[~]` Partiel | 2026-12-30 | `RouterOsApiClient.forSite(site)` créé ; 18+ appels `(host, port)` (dont `RouterHealthViewModel:324`) & UI `resetPin()` restants |
+| `AUDIT-02` | Audit/Sécu | `[~]` Partiel | 2026-12-30 | `lan_guard.php` ajouté, mais manque filtrage fichiers sensibles, `getenv` & redirection 302 (`AUDIT-17`) |
+| `AUDIT-03` | Audit/Sécu | `[x]` Terminé | 2026-12-30 | Vérifié OK — `lastDecryptError`, pas de fallback clair (remonter `Boolean` sur helpers : `AUDIT-17`) |
+| `AUDIT-04` | Audit/Sécu | `[x]` Terminé | 2026-12-30 | Vérifié OK — `AtomicReference` sur `Afro.networks()` + cookies tiers désactivés |
+| `AUDIT-05` | Audit/Play | `[x]` Terminé | 2026-12-30 | Vérifié OK — `onTimeout()` FGS, `POST_NOTIFICATIONS` & `goAsync()` Widget |
+| `AUDIT-06` | Audit/Perf | `[~]` Partiel | 2026-12-30 | `elapsedRealtime()` ajouté ; `verifyPin()` (PBKDF2) encore sur thread UI (`AppLockScreen.kt:137`) |
+| `AUDIT-07` | Audit/UI | `[x]` Terminé | 2026-12-30 | Vérifié OK — graduations Y calibrées, `Path`/`PathEffect` mémoïsés, TalkBack & état vide |
+| `AUDIT-08` | Audit/Sécu | `[~]` Partiel | 2026-12-30 | IPv6 RFC 4291 + CIDR dans `NetsUtil` ; règles `RouterExpertAdvisor` & `chainTrusted` restants |
+| `AUDIT-09` | Audit/Métier | `[ ]` À faire | — | Libellés tarif/vente + warning Gradle (`android.disallowKotlinSourceSets=false` toujours actif) |
+| `AUDIT-10` | Audit/Fiabilité | `[x]` Terminé | 2026-12-30 | Vérifié OK — fausse synchro supprimée, export JSON SAF réel, `NetworkCallback`, `48.dp` |
+| `AUDIT-11` | Audit/PDF | `[x]` Terminé | 2026-12-30 | Vérifié OK — `WeakReference<WebView>`, `MissionLot.AUDIT`, `FileProvider`, version & `appendLogEntry` |
+| `AUDIT-12` | Audit/Tests | `[x]` Terminé | 2026-12-30 | Vérifié OK — `app/src/test/` exécuté réellement (**23/23 tests JUnit 4 verts**) |
+| `AUDIT-13` | Audit/Sécu | `[~]` Partiel | 2026-12-30 | `DhcpRogueDetector` & `selectSubnet` OK ; `ScannerScreen.kt:723` (`removeSuffix("0/24")`) encore présent (`AUDIT-18`) |
+| `AUDIT-14` | Audit/Perf | `[~]` Partiel | 2026-12-30 | Polling `Dispatchers.IO`/onglet, animations conditionnelles, `48.dp`, TalkBack OK ; découpage (`ARCH-03`) restant |
+| `AUDIT-15` | Audit/Fiabilité | `[x]` Terminé | 2026-12-30 | Vérifié OK — `"hap"`/`"engenius"`, regex `\b...\b`, `oui.txt`, perm Wi-Fi & persistance dérogations DHCP |
+| `AUDIT-16` | Audit/Fiabilité | `[x]` Terminé | 2026-12-30 | Vérifié OK — `waitFor()`/`destroy()` ARP, RSSI limité `isSelf`/BSSID, échappement CSV/XML |
+| `AUDIT-17` | Audit/Sécu | `[ ]` À faire | — | Filtrage fichiers sensibles / `getenv` dans `lan_guard.php`, chiffrer SNMP `community` & `Boolean` `MikhmonRepository` |
+| `AUDIT-18` | Audit/Fiabilité | `[ ]` À faire | — | Fuite `WebView` `VoucherPrinter`, résidus `removeSuffix("0/24")`, sweep CIDR & IDs IPv6 SNMP |
+| `AUDIT-19` | Audit/Traçabilité | `[ ]` À faire | — | Corriger note `RouterHealthViewModel:324`, journaliser SNMP (23 tests) & finir `AUDIT-01/06/08/09` |
+| `AUDIT-20` | Audit/Sécu | `[ ]` À faire | — | Injection CSV (`RouterBackupEngine`/`NetworkDiagEngine`), clés sensibles & backup RouterOS non chiffré |
+| `AUDIT-21` | Audit/Fiabilité | `[ ]` À faire | — | `destroy()` `ping` (`traceFromDevice`), garde IP `traceFromRouter`, IPv6 & reco `api-ssl` (8729) |
 
 ---
 
@@ -668,4 +757,23 @@ Les fonctionnalités actuelles couvrent déjà Mikhmon local, l’API RouterOS, 
   - `AUDIT-08` (suite) : garde port 53 WAN + idempotence `change-mss` dans `RouterExpertAdvisor.kt`, `chainTrusted` sur `SslCertificateReport` (`NetworkDiagEngine.kt`).
   - `AUDIT-09` : libellés tarif/vente résiduels et avertissement `assets.srcDir` dans `app/build.gradle.kts`.
   - `AUDIT-14` / `ARCH-03` : découper `ScannerScreen.kt` et `DhcpTopologyMap.kt` ; puis `PLAY-02/03` et `INNOV-10..16`.
+
+#### [2026-12-30] — Revue Analyste / Architecte #4 : Audit des correctifs `AUDIT-01..16` & du nouveau moniteur SNMP Fleet
+- **Périmètre vérifié** : Contrôle direct dans le code de `LocalMikhmonServer.kt`, `MikhmonRepository.kt`, `RoomSyncStatusIndicator.kt`, `WebFigScreen.kt`, `DhcpRogueDetector.kt`, `ScannerEngine.kt`, `ScannerViewModel.kt`, `ScannerScreen.kt`, `WifiRealtimeTab.kt`, `AppLockScreen.kt`, `VoucherPrinter.kt`, `MissionRepository.kt`, `MissionPdfReportGenerator.kt`, des nouveaux fichiers SNMP (`SnmpClient.kt`, `SnmpMonitorStore.kt`, `SnmpMonitorViewModel.kt`, `SnmpMonitorScreen.kt`) et exécution réelle de `./gradlew :app:testDebugUnitTest --console=plain`.
+- **Verdict global** : **Très forte progression réelle** — la majorité des corrections critiques sont effectives et propres, et la suite de tests unitaires JVM passe réellement à **23/23 tests verts** (`DeviceTaxonomyTest` 6, `NetsUtilTest` 6, `SnmpClientTest` 6, `WifiRealtimeScannerTest` 3, `RouterOsBandwidthParserTest` 2).
+- **Points validés conformes** : `AUDIT-03` (Keystore sans fallback clair ni écrasement), `AUDIT-04` (`AtomicReference` + `onPageStarted`/`onPageFinished` + cookies tiers désactivés), `AUDIT-10` (export JSON SAF réel, `NetworkCallback`, `RotatingSyncIcon`, `48.dp`), `AUDIT-11` (`MissionLot.AUDIT`, `WeakReference<WebView>`, `FileProvider`, `appendLogEntry`), `AUDIT-12` (tests réels verts + erratum honnête), `AUDIT-15`, `AUDIT-16` (`waitFor()`/`destroy()` ARP, RSSI exact).
+- **Écarts résiduels & nouveaux constats consignés dans le Lot 9 (`AUDIT-17` à `AUDIT-19`)** :
+  1. **Sécurité `lan_guard.php` & SNMP (`AUDIT-17`)** : `lan_guard.php` ne bloque pas les fichiers sensibles (`config.php`, `.env`, `.sql`, `.bak`, `sessions/`) une fois le jeton validé, interpole le jeton en dur au lieu de `getenv()` et laisse `?token=` dans l’URL ; les communautés SNMP sont stockées en clair dans `SharedPreferences` ; `MikhmonRepository` ignore le `Boolean` retourné par `saveSites()`.
+  2. **Fuite mémoire, résidus `/24` & SNMP (`AUDIT-18`)** : `VoucherPrinter.kt:20` conserve une référence statique forte vers `WebView` ; `removeSuffix("0/24")` subsiste dans `ScannerScreen.kt:723`, `MndpDiscovery.kt:162,164` et `AntennaEngine.kt:126` ; `SnmpMonitorViewModel` balaie en `/24` fixe, génère des IDs non normalisés pour IPv6 et lance N `pollSingle` sur `addAllDiscoveredHits()`.
+  3. **Traçabilité (`AUDIT-19`)** : `RouterHealthViewModel.kt:324` n’utilise toujours pas `useTls` malgré la note du journal ; le nouveau moniteur SNMP et ses 8 nouveaux tests (`SnmpClientTest`, `RouterOsBandwidthParserTest`) n’étaient pas encore journalisés ; `AppLockScreen.kt:137` laisse PBKDF2 sur le thread UI.
+- **Innovations ajoutées** : `INNOV-17` (alertes de seuils SNMP avec journalisation automatique Room) et `INNOV-18` (unification des profils OID radio Ubiquiti / MikroTik / Cambium / Mimosa / OpenWrt entre `AntennaAlignmentEngine` et `SnmpMonitorScreen`).
+- **Prochain ordre recommandé au LLM Codeur** : `AUDIT-17` (filtrage `lan_guard.php` + chiffrement SNMP) → `AUDIT-18` (`VoucherPrinter` + résidus `/24`) → `AUDIT-19` / fin d’`AUDIT-01` (`RouterHealthViewModel` + 18 appels + UI `resetPin()`), `AUDIT-06` (`Dispatchers.Default`), `AUDIT-08` (`RouterExpertAdvisor` + `chainTrusted`) → `INNOV-17` / `INNOV-18` → `PLAY-02/03` & `ARCH-01..03`.
+
+#### [2026-12-30] — Revue Analyste / Architecte #5 : Vérification d’exécution post-Audit #4 & Audit `RouterBackupEngine` / `NetworkDiagEngine`
+- **Constat d’exécution** : **Aucune modification du code ni du journal n’a été effectuée depuis l’audit #4** — les tâches du **Lot 9 (`AUDIT-17`, `AUDIT-18`, `AUDIT-19`)** ainsi que les restes d’`AUDIT-01`, `AUDIT-06`, `AUDIT-08` et `AUDIT-09` sont toujours en attente (`AFRO_LAN_TOKEN` absent, `VoucherPrinter.kt:20` toujours en référence forte, `removeSuffix("0/24")` encore présent dans 4 fichiers, `KeystorePrefsCrypto` utilisé uniquement dans `MikhmonRepository.kt`, `Dispatchers.Default` absent de `ui/security/`, `RouterHealthViewModel.kt:324` sans `useTls`).
+- **Audit approfondi complémentaire (`Lot 10 : AUDIT-20` à `AUDIT-21`)** :
+  1. **`RouterBackupEngine.kt` & `NetworkDiagEngine.kt` (`AUDIT-20`)** : échappement CSV vulnérable aux injections de formules Excel (`=+-@\t\r`) à 3 endroits (`RouterBackupEngine.kt:99-106`, `NetworkDiagEngine.kt:570, 592`) ; liste `sensitiveKeys` incomplète (`authentication-password`, `encryption-password`, `snmp-community`, `api-key`, `token`, etc.) ; `/system/backup/save` génère des fichiers `.backup` binaires non chiffrés sur le routeur et les snapshots `.rsc` locaux sont stockés en clair.
+  2. **`NetworkDiagEngine.kt` (`AUDIT-21`)** : `traceFromDevice()` lance jusqu’à 30 sous-processus `ping` sans `try/finally { proc.destroy() }` ; `traceFromRouter()` ne valide pas `target` avec `NetsUtil.isSafeHostOrIp()` ; `fromRegex` ignore les sauts IPv6 ; `buildPortDiagnosticSummary()` recommande encore API (8728) et FTP (21) en clair au lieu de `api-ssl` (8729) / SFTP.
+- **Innovations ajoutées** : `INNOV-19` (`CsvUtils` unifié + nommage rapports par site) et `INNOV-20` (sauvegardes RouterOS chiffrées `aes-sha256`, coffre local `.rsc` & rétention automatique par routeur).
+- **Prochain ordre d’exécution recommandé au LLM Codeur** : `AUDIT-17` → `AUDIT-18` → `AUDIT-20` + `AUDIT-21` → `AUDIT-19` / fin d’`AUDIT-01` / `AUDIT-06` / `AUDIT-08` / `AUDIT-09` → `INNOV-19` / `INNOV-20` / `INNOV-17` / `INNOV-18` → `PLAY-02/03` & `ARCH-01..03`.
 
