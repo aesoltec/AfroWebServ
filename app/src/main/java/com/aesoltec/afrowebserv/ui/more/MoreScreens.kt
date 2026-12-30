@@ -92,6 +92,7 @@ fun PlusHubScreen(
     onOpenLicence: () -> Unit,
     onOpenCharte: () -> Unit,
     onOpenLibres: () -> Unit,
+    onOpenMission: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     LazyColumn(
@@ -186,6 +187,15 @@ fun PlusHubScreen(
                 title = "Logiciels libres",
                 subtitle = "Mikhmon, PHP 7.4 et licences libres",
                 onClick = onOpenLibres
+            )
+        }
+
+        item {
+            InfoRowCard(
+                icon = Icons.Default.Info,
+                title = "Mission & Roadmap (mission.md)",
+                subtitle = "Consulter, suivre les tâches et éditer /mission/mission.md",
+                onClick = onOpenMission
             )
         }
     }

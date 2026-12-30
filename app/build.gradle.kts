@@ -59,6 +59,12 @@ android {
             useLegacyPackaging = true
         }
     }
+
+    sourceSets {
+        getByName("main") {
+            assets.srcDir(rootProject.file("mission"))
+        }
+    }
 }
 
 dependencies {

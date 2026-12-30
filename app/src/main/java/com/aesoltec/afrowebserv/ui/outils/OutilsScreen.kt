@@ -89,6 +89,7 @@ fun OutilsScreen(
     onOpenScriptRunner: () -> Unit = {},
     onOpenFleetDeploy: () -> Unit = {},
     onOpenAppLockSettings: () -> Unit = {},
+    onOpenMission: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     LazyColumn(
@@ -397,6 +398,17 @@ fun OutilsScreen(
                 icon = Icons.Default.Fingerprint,
                 testTag = "tool_app_lock",
                 onClick = onOpenAppLockSettings
+            )
+        }
+
+        item {
+            ToolCard(
+                title = "Mission & Roadmap (mission.md)",
+                subtitle = "Suivi d’audit, corrections, innovations & journal d’interventions",
+                color = AfroOrange,
+                icon = Icons.Default.History,
+                testTag = "tool_mission_manager",
+                onClick = onOpenMission
             )
         }
     }

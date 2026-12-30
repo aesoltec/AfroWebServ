@@ -71,6 +71,7 @@ import com.aesoltec.afrowebserv.ui.browser.WebFigScreen
 import com.aesoltec.afrowebserv.ui.health.RouterHealthScreen
 import com.aesoltec.afrowebserv.ui.home.DashboardViewModel
 import com.aesoltec.afrowebserv.ui.home.HomeScreen
+import com.aesoltec.afrowebserv.ui.mission.MissionScreen
 import com.aesoltec.afrowebserv.ui.more.AProposScreen
 import com.aesoltec.afrowebserv.ui.more.CharteScreen
 import com.aesoltec.afrowebserv.ui.more.ContactScreen
@@ -129,6 +130,7 @@ import kotlinx.serialization.Serializable
 @Serializable data class WanAlertRulesRoute(val siteId: String = "")
 @Serializable data class WanFailoverLogRoute(val siteId: String = "")
 @Serializable object FleetDeployRoute
+@Serializable object MissionRoute
 @Serializable data class MoreDetailRoute(val page: String)
 
 class MainActivity : ComponentActivity() {
@@ -136,6 +138,7 @@ class MainActivity : ComponentActivity() {
     private var activeDashboardVm: DashboardViewModel? = null
     private var pendingExportData: String? = null
     private var pendingExportZip: ByteArray? = null
+    private var pendingMarkdownImportCallback: ((java.io.InputStream) -> Unit)? = null
     private var pendingVaultPassword = ""
 
     private fun writePendingText(dest: Uri, data: String?, successMsg: String) {
@@ -298,6 +301,21 @@ class MainActivity : ComponentActivity() {
                 Toast.makeText(this, "Erreur de lecture ZIP : ${e.message}", Toast.LENGTH_LONG).show()
             }
         }
+    }
+
+    private val openMarkdownDocLauncher = registerForActivityResult(
+        ActivityResultContracts.OpenDocument()
+    ) { uri: Uri? ->
+        uri?.let { source ->
+            try {
+                contentResolver.openInputStream(source)?.use { stream ->
+                    pendingMarkdownImportCallback?.invoke(stream)
+                }
+            } catch (e: Exception) {
+                Toast.makeText(this, "Erreur de lecture Markdown : ${e.message}", Toast.LENGTH_LONG).show()
+            }
+        }
+        pendingMarkdownImportCallback = null
     }
 
     private val notifPermissionLauncher = registerForActivityResult(
@@ -659,7 +677,8 @@ class MainActivity : ComponentActivity() {
                                     },
                                     onOpenScriptRunner = { navController.navigate(ScriptRunnerRoute(fallbackSite().id)) },
                                     onOpenFleetDeploy = { navController.navigate(FleetDeployRoute) },
-                                    onOpenAppLockSettings = { showAppLockSettings = true }
+                                    onOpenAppLockSettings = { showAppLockSettings = true },
+                                    onOpenMission = { navController.navigate(MissionRoute) }
                                 )
                             }
 
@@ -671,7 +690,8 @@ class MainActivity : ComponentActivity() {
                                     onOpenFaq = { navController.navigate(MoreDetailRoute("faq")) },
                                     onOpenLicence = { navController.navigate(MoreDetailRoute("licence")) },
                                     onOpenCharte = { navController.navigate(MoreDetailRoute("charte")) },
-                                    onOpenLibres = { navController.navigate(MoreDetailRoute("libres")) }
+                                    onOpenLibres = { navController.navigate(MoreDetailRoute("libres")) },
+                                    onOpenMission = { navController.navigate(MissionRoute) }
                                 )
                             }
 
@@ -975,6 +995,20 @@ class MainActivity : ComponentActivity() {
 
                             composable<FleetDeployRoute> {
                                 FleetDeployScreen(onNavigateBack = { navController.popBackStack() })
+                            }
+
+                            composable<MissionRoute> {
+                                MissionScreen(
+                                    onNavigateBack = { navController.popBackStack() },
+                                    onExportMarkdown = { md, filename ->
+                                        pendingExportData = md
+                                        createExportDocLauncher.launch(filename)
+                                    },
+                                    onImportMarkdown = { onLoaded ->
+                                        pendingMarkdownImportCallback = onLoaded
+                                        openMarkdownDocLauncher.launch(arrayOf("text/markdown", "text/plain", "*/*"))
+                                    }
+                                )
                             }
 
                             composable<MoreDetailRoute> { backStackEntry ->
