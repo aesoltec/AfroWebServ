@@ -573,7 +573,7 @@ Les fonctionnalités actuelles couvrent déjà Mikhmon local, l’API RouterOS, 
 | `ARCH-01` | Architecture | `[ ]` À faire | — | Découper `LocalMikhmonServer.kt` (2 051 l.) |
 | `ARCH-02` | Architecture | `[ ]` À faire | — | Extraire `AfroNavGraph` & supprimer `activeDashboardVm` |
 | `ARCH-03` | Architecture | `[ ]` À faire | — | Modulariser les fichiers > 1 000 l. (`ScannerScreen`, `DhcpTopologyMap`, `SnmpMonitorScreen`) |
-| `ARCH-04` | Tests | `[x]` Terminé | 2026-12-30 | Vérifié OK — **40/40 tests JUnit 4 verts** (+7 `EscPosCommandBuilderTest`) |
+| `ARCH-04` | Tests | `[x]` Terminé | 2026-12-30 | Vérifié OK — **45/45 tests JUnit 4 verts** (+5 `SecurityAssessmentEngineTest`) |
 | `ARCH-05` | Architecture/Tests | `[ ]` À faire | — | Worker sync Room HTTPS + `exportSchema=true` + tests Robolectric |
 | `INNOV-01` | Innovation | `[x]` Terminé | 2026-12-30 | Gestionnaire ESC/POS Bluetooth SPP & USB OTG (`58/80 mm`), QR Code `GS ( k`, tickets réseau & rapports scan IP Room |
 | `INNOV-02` | Innovation | `[~]` Partiel | 2026-12-30 | PDF de `mission.md` livré (`MissionPdfReportGenerator`), mais PV site réel + `.rsc` manquent (`INNOV-13`) |
@@ -825,5 +825,19 @@ Les fonctionnalités actuelles couvrent déjà Mikhmon local, l’API RouterOS, 
 - **Vérifications exécutées** :
   - Build (`compile_applet` & `./gradlew :app:assembleDebug --console=plain`) : **OK** — `/apk/AfroWebServ-v10.8.apk` généré (32 Mo).
   - Tests unitaires (`./gradlew :app:testDebugUnitTest --console=plain`) : **OK — 40/40 tests passés** (0 échec, 0 ignoré, 0 erreur).
+
+#### [2026-12-30] — Lot / Tâches : Modules d'Évaluation de Sécurité Défensive & `v10.9`
+- **Fichiers modifiés / créés** :
+  - `data/security/assessment/ServiceExposureEngine.kt` : matrice défensive de 16 ports critiques (Telnet, FTP, SMB, RDP, API 8728, WinBox, BDD…), vérification TCP limitée en débit ou import du dernier snapshot `PortScanSnapshotStore`, score d'exposition /100 et recommandations.
+  - `data/security/assessment/HttpSecurityHeaderAuditor.kt` : inspecteur standard HTTP/HTTPS (HSTS, CSP, X-Frame-Options, X-Content-Type-Options, Referrer-Policy, Permissions-Policy, masquage `Server`, CORS `*`, confiance/expiration/version TLS) avec notation `A+` à `F`.
+  - `data/security/assessment/PasswordStrengthEngine.kt` : analyseur hors-ligne d'entropie et détection de motifs faibles + générateur `SecureRandom`.
+  - `data/security/assessment/ComplianceChecklistEngine.kt` & `SecurityAssessmentStore.kt` : référentiel de 14 contrôles défensifs (RouterOS, Wi-Fi, LAN, Services, Sauvegarde), score pondéré, persistance locale `SharedPreferences` et export CSV/TXT (protégé par `CsvUtils.quote`).
+  - `ui/security/SecurityAssessmentViewModel.kt`, `SecurityAssessmentScreen.kt`, `MainActivity.kt`, `ui/outils/OutilsScreen.kt` : écran Material 3 à 4 onglets avec case de confirmation d'autorisation préalable, câblé via `SecurityAssessmentRoute` sous la catégorie *Sécurité, Coffres & Sauvegardes*.
+  - `app/build.gradle.kts` : passage à `versionCode = 41`, `versionName = "10.9"` (export automatique `/apk/AfroWebServ-v10.9.apk`).
+  - `app/src/test/java/com/aesoltec/afrowebserv/data/security/assessment/SecurityAssessmentEngineTest.kt` : 5 tests unitaires (entropie/motifs/générateur, notation HTTP/TLS, score d'exposition, conformité pondérée & sécurité CSV).
+- **Vérifications exécutées** :
+  - Build (`compile_applet`) : **OK** — `/apk/AfroWebServ-v10.9.apk` généré (32 Mo).
+  - Tests unitaires (`./gradlew :app:testDebugUnitTest --console=plain`) : **OK — 45/45 tests passés** (0 échec, 0 ignoré, 0 erreur).
+
 
 

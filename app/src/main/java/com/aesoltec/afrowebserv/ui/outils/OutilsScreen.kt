@@ -177,6 +177,7 @@ fun OutilsScreen(
     onOpenAntennes: () -> Unit,
     onOpenAntennaAlignment: () -> Unit = {},
     onOpenSecurityAudit: () -> Unit = {},
+    onOpenSecurityAssessment: () -> Unit = {},
     onOpenBackupsTerminal: () -> Unit = {},
     onOpenNetworkDiag: () -> Unit = {},
     onOpenSubnetVlan: () -> Unit = {},
@@ -217,6 +218,7 @@ fun OutilsScreen(
         onOpenAntennes,
         onOpenAntennaAlignment,
         onOpenSecurityAudit,
+        onOpenSecurityAssessment,
         onOpenBackupsTerminal,
         onOpenNetworkDiag,
         onOpenSubnetVlan,
@@ -484,6 +486,16 @@ fun OutilsScreen(
                 testTag = "tool_security_audit",
                 keywords = "audit securite score pare-feu firewall",
                 onClick = onOpenSecurityAudit
+            ),
+            CategorizedToolItem(
+                category = ToolCategoryId.SECURITY,
+                title = "Évaluation Sécurité Défensive (Exposition · HTTP/TLS)",
+                subtitle = "Surface de ports · En-têtes HTTP/TLS (A+..F) · Entropie mots de passe · Checklist conformité",
+                color = Color(0xFFAD1457),
+                icon = Icons.Default.EnhancedEncryption,
+                testTag = "tool_security_assessment",
+                keywords = "securite pentest audit exposition headers hsts csp tls mot de passe entropie conformite",
+                onClick = onOpenSecurityAssessment
             ),
             CategorizedToolItem(
                 category = ToolCategoryId.SECURITY,

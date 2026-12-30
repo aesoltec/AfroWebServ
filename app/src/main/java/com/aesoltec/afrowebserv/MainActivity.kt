@@ -107,6 +107,7 @@ import com.aesoltec.afrowebserv.ui.noc.WanProbeConfigScreen
 import com.aesoltec.afrowebserv.ui.outils.OutilsScreen
 import com.aesoltec.afrowebserv.ui.scanner.ScannerScreen
 import com.aesoltec.afrowebserv.ui.security.AppLockOverlay
+import com.aesoltec.afrowebserv.ui.security.SecurityAssessmentScreen
 import com.aesoltec.afrowebserv.ui.security.SecurityLockSettingsDialog
 import com.aesoltec.afrowebserv.ui.server.ServerManagerScreen
 import com.aesoltec.afrowebserv.ui.printer.ThermalPrinterScreen
@@ -133,6 +134,7 @@ import kotlinx.serialization.Serializable
 @Serializable data class AfroBoxRoute(val siteId: String)
 @Serializable data class RouterHealthRoute(val siteId: String)
 @Serializable data class SecurityAuditRoute(val siteId: String)
+@Serializable object SecurityAssessmentRoute
 @Serializable data class BackupsTerminalRoute(val siteId: String)
 @Serializable data class NetworkDiagRoute(val siteId: String)
 @Serializable object SubnetVlanRoute
@@ -713,6 +715,7 @@ class MainActivity : ComponentActivity() {
                                         navController.navigate(AntennaAlignmentRoute(siteId))
                                     },
                                     onOpenSecurityAudit = { navController.navigate(SecurityAuditRoute(fallbackSite().id)) },
+                                    onOpenSecurityAssessment = { navController.navigate(SecurityAssessmentRoute) },
                                     onOpenBackupsTerminal = { navController.navigate(BackupsTerminalRoute(fallbackSite().id)) },
                                     onOpenNetworkDiag = { navController.navigate(NetworkDiagRoute(fallbackSite().id)) },
                                     onOpenSubnetVlan = { navController.navigate(SubnetVlanRoute) },
@@ -924,6 +927,20 @@ class MainActivity : ComponentActivity() {
                                 SecurityAuditScreen(
                                     site = site,
                                     onNavigateBack = { navController.popBackStack() }
+                                )
+                            }
+
+                            composable<SecurityAssessmentRoute> {
+                                SecurityAssessmentScreen(
+                                    onNavigateBack = { navController.popBackStack() },
+                                    onExportCsv = { csv, filename ->
+                                        pendingExportData = csv
+                                        createCsvDocLauncher.launch(filename)
+                                    },
+                                    onExportTxt = { txt, filename ->
+                                        pendingExportData = txt
+                                        createExportDocLauncher.launch(filename)
+                                    }
                                 )
                             }
 
