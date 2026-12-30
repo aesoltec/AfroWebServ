@@ -3,28 +3,54 @@ package com.aesoltec.afrowebserv.ui.scanner
 import android.app.Application
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
+import com.aesoltec.afrowebserv.data.network.ActiveDhcpContext
+import com.aesoltec.afrowebserv.data.network.DeviceTaxonomy
+import com.aesoltec.afrowebserv.data.network.DhcpRogueDetector
+import com.aesoltec.afrowebserv.data.network.DhcpStatus
 import com.aesoltec.afrowebserv.data.network.LatencySource
 import com.aesoltec.afrowebserv.data.network.NetsUtil
 import com.aesoltec.afrowebserv.data.network.NetworkInfo
+import com.aesoltec.afrowebserv.data.network.PingTestSummary
 import com.aesoltec.afrowebserv.data.network.ScanEvent
 import com.aesoltec.afrowebserv.data.network.ScannedHost
 import com.aesoltec.afrowebserv.data.network.ScannerEngine
+import com.aesoltec.afrowebserv.data.network.WifiBand
+import com.aesoltec.afrowebserv.data.network.WifiRealtimeScanner
+import com.aesoltec.afrowebserv.data.network.WifiScanSnapshot
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import java.util.Locale
+
+enum class ScannerTab(val label: String) {
+    MAP("Carte DHCP"),
+    SUBNET("Sous-réseau"),
+    WIFI("Wi-Fi Direct")
+}
+
+enum class TopologyLayoutMode(val label: String) {
+    RADIAL("Carte Étoile"),
+    GROUPED("Par Type")
+}
 
 enum class ScannerFilter(val label: String) {
     ALL("Tous"),
+    ROGUE_DHCP("Rogue DHCP"),
+    DHCP_CAPABLE("DHCP possible"),
     MIKROTIK("MikroTik"),
     PINGABLE("Ping OK"),
     PORTS("Ports ouverts")
 }
 
 data class ScannerUiState(
+    val activeTab: ScannerTab = ScannerTab.MAP,
+    val layoutMode: TopologyLayoutMode = TopologyLayoutMode.RADIAL,
     val startIp: String = "",
     val endIp: String = "",
     val subnets: List<NetworkInfo> = emptyList(),
@@ -41,33 +67,59 @@ data class ScannerUiState(
     val extendedPortScan: Boolean = false,
     val pingingHostIp: String? = null,
     val lastRePingText: String? = null,
-    val wolFeedback: String? = null
+    val lastPingSummary: PingTestSummary? = null,
+    val wolFeedback: String? = null,
+    // DHCP & Rogue detection state
+    val dhcpContext: ActiveDhcpContext = ActiveDhcpContext(),
+    val manualAuthorizedDhcpIps: Set<String> = emptySet(),
+    val manualRogueDhcpIps: Set<String> = emptySet(),
+    // Real-time Wi-Fi scanner state
+    val wifiSnapshot: WifiScanSnapshot = WifiScanSnapshot(),
+    val wifiRssiHistory: List<Int> = emptyList(),
+    val wifiBandFilter: WifiBand = WifiBand.ALL,
+    val isWifiLive: Boolean = true,
+    val wifiScanTick: Int = 0
 ) {
+    val rogueDhcpCount: Int get() = hosts.count { it.dhcpStatus == DhcpStatus.ROGUE_UNAUTHORIZED }
+    val dhcpCapableCount: Int get() = hosts.count { it.dhcpStatus == DhcpStatus.CAPABLE_IDLE }
+    val authorizedDhcpCount: Int get() = hosts.count { it.dhcpStatus == DhcpStatus.AUTHORIZED }
+
     val filteredHosts: List<ScannedHost>
         get() {
-            val q = searchQuery.trim().lowercase()
+            val q = searchQuery.trim().lowercase(Locale.ROOT)
             return hosts.filter { h ->
                 val matchesFilter = when (selectedFilter) {
                     ScannerFilter.ALL -> true
+                    ScannerFilter.ROGUE_DHCP -> h.dhcpStatus == DhcpStatus.ROGUE_UNAUTHORIZED
+                    ScannerFilter.DHCP_CAPABLE -> h.dhcpStatus == DhcpStatus.CAPABLE_IDLE
                     ScannerFilter.MIKROTIK -> h.isMikroTik
                     ScannerFilter.PINGABLE -> h.ping
                     ScannerFilter.PORTS -> h.ports.isNotEmpty()
                 }
                 val matchesQuery = q.isEmpty() ||
-                    h.ip.lowercase().contains(q) ||
-                    h.mac.lowercase().contains(q) ||
-                    h.name.lowercase().contains(q) ||
-                    h.vendor.lowercase().contains(q) ||
-                    h.os.lowercase().contains(q) ||
+                    h.ip.lowercase(Locale.ROOT).contains(q) ||
+                    h.mac.lowercase(Locale.ROOT).contains(q) ||
+                    h.name.lowercase(Locale.ROOT).contains(q) ||
+                    h.vendor.lowercase(Locale.ROOT).contains(q) ||
+                    h.os.lowercase(Locale.ROOT).contains(q) ||
+                    h.deviceType.label.lowercase(Locale.ROOT).contains(q) ||
+                    h.dhcpNote.lowercase(Locale.ROOT).contains(q) ||
                     h.portsString.contains(q)
                 matchesFilter && matchesQuery
             }
+        }
+
+    val filteredWifiAps
+        get() = wifiSnapshot.accessPoints.filter { ap ->
+            wifiBandFilter == WifiBand.ALL || ap.band == wifiBandFilter
         }
 }
 
 class ScannerViewModel(application: Application) : AndroidViewModel(application) {
     private val scannerEngine = ScannerEngine(application)
+    private val wifiScanner = WifiRealtimeScanner(application)
     private var scanJob: Job? = null
+    private var wifiLoopJob: Job? = null
 
     private val _uiState = MutableStateFlow(ScannerUiState())
     val uiState: StateFlow<ScannerUiState> = _uiState.asStateFlow()
@@ -75,18 +127,108 @@ class ScannerViewModel(application: Application) : AndroidViewModel(application)
     init {
         val nets = NetsUtil.getLocalNetworks()
         val prefix = NetsUtil.getPrimaryPrefix()
+        val baseDhcp = DhcpRogueDetector.readActiveDhcpContext(application)
+        val initialWifi = wifiScanner.readSnapshot(triggerActiveScan = false)
         _uiState.update {
             it.copy(
                 subnets = nets,
                 startIp = if (prefix != null) "${prefix}1" else "",
-                endIp = if (prefix != null) "${prefix}254" else ""
+                endIp = if (prefix != null) "${prefix}254" else "",
+                dhcpContext = baseDhcp,
+                wifiSnapshot = initialWifi,
+                wifiRssiHistory = if (initialWifi.connected.isConnected) {
+                    listOf(initialWifi.connected.rssiDbm)
+                } else emptyList()
             )
+        }
+        startWifiRealtimeLoop()
+    }
+
+    fun selectTab(tab: ScannerTab) {
+        _uiState.update { it.copy(activeTab = tab) }
+        if (tab == ScannerTab.WIFI) {
+            refreshWifiNow(triggerActiveScan = true)
+        }
+    }
+
+    fun toggleLayoutMode() {
+        _uiState.update {
+            it.copy(
+                layoutMode = if (it.layoutMode == TopologyLayoutMode.RADIAL) {
+                    TopologyLayoutMode.GROUPED
+                } else {
+                    TopologyLayoutMode.RADIAL
+                }
+            )
+        }
+    }
+
+    fun setWifiBandFilter(band: WifiBand) {
+        _uiState.update { it.copy(wifiBandFilter = band) }
+    }
+
+    fun toggleWifiLive() {
+        val enable = !_uiState.value.isWifiLive
+        _uiState.update { it.copy(isWifiLive = enable) }
+        if (enable) {
+            startWifiRealtimeLoop()
+        } else {
+            wifiLoopJob?.cancel()
+            wifiLoopJob = null
+        }
+    }
+
+    fun refreshWifiNow(triggerActiveScan: Boolean = true) {
+        viewModelScope.launch {
+            val snap = wifiScanner.readSnapshot(triggerActiveScan = triggerActiveScan)
+            val dhcpCtx = DhcpRogueDetector.readActiveDhcpContext(getApplication())
+            _uiState.update { state ->
+                val updatedHistory = if (snap.connected.isConnected) {
+                    (state.wifiRssiHistory + snap.connected.rssiDbm).takeLast(32)
+                } else {
+                    state.wifiRssiHistory
+                }
+                state.copy(
+                    wifiSnapshot = snap,
+                    wifiRssiHistory = updatedHistory,
+                    dhcpContext = if (state.hosts.isEmpty()) dhcpCtx else state.dhcpContext,
+                    wifiScanTick = state.wifiScanTick + 1
+                )
+            }
+        }
+    }
+
+    private fun startWifiRealtimeLoop() {
+        wifiLoopJob?.cancel()
+        wifiLoopJob = viewModelScope.launch {
+            var tick = 0
+            while (isActive && _uiState.value.isWifiLive) {
+                // Trigger active OS scan every 15s (respects Android throttle), poll RSSI every 2.5s
+                val triggerOsScan = (tick % 6 == 0) && (_uiState.value.activeTab == ScannerTab.WIFI)
+                val snap = wifiScanner.readSnapshot(triggerActiveScan = triggerOsScan)
+                _uiState.update { state ->
+                    val updatedHistory = if (snap.connected.isConnected) {
+                        (state.wifiRssiHistory + snap.connected.rssiDbm).takeLast(32)
+                    } else {
+                        state.wifiRssiHistory
+                    }
+                    state.copy(
+                        wifiSnapshot = snap,
+                        wifiRssiHistory = updatedHistory,
+                        wifiScanTick = state.wifiScanTick + 1
+                    )
+                }
+                tick++
+                delay(2500L)
+            }
         }
     }
 
     fun refreshSubnets() {
         val nets = NetsUtil.getLocalNetworks()
-        _uiState.update { it.copy(subnets = nets) }
+        val baseDhcp = DhcpRogueDetector.readActiveDhcpContext(getApplication())
+        _uiState.update { it.copy(subnets = nets, dhcpContext = baseDhcp) }
+        refreshWifiNow(triggerActiveScan = false)
     }
 
     fun selectSubnet(net: NetworkInfo) {
@@ -120,6 +262,45 @@ class ScannerViewModel(application: Application) : AndroidViewModel(application)
         _uiState.update { it.copy(extendedPortScan = !it.extendedPortScan) }
     }
 
+    fun markDhcpAsAuthorized(ip: String) {
+        _uiState.update { state ->
+            val newAuth = state.manualAuthorizedDhcpIps + ip
+            val newRogue = state.manualRogueDhcpIps - ip
+            reclassifyState(state.copy(manualAuthorizedDhcpIps = newAuth, manualRogueDhcpIps = newRogue))
+        }
+    }
+
+    fun markDhcpAsRogue(ip: String) {
+        _uiState.update { state ->
+            val newRogue = state.manualRogueDhcpIps + ip
+            val newAuth = state.manualAuthorizedDhcpIps - ip
+            reclassifyState(state.copy(manualAuthorizedDhcpIps = newAuth, manualRogueDhcpIps = newRogue))
+        }
+    }
+
+    fun resetDhcpOverride(ip: String) {
+        _uiState.update { state ->
+            val newRogue = state.manualRogueDhcpIps - ip
+            val newAuth = state.manualAuthorizedDhcpIps - ip
+            reclassifyState(state.copy(manualAuthorizedDhcpIps = newAuth, manualRogueDhcpIps = newRogue))
+        }
+    }
+
+    private fun reclassifyState(state: ScannerUiState): ScannerUiState {
+        val updatedHosts = state.hosts.map { host ->
+            val (type, dStatus, dNote) = DeviceTaxonomy.classifyHost(
+                host = host,
+                authorizedDhcpIps = state.dhcpContext.authorizedServerIps,
+                confirmedActiveDhcpServers = state.dhcpContext.confirmedActiveServers,
+                gatewayIp = state.dhcpContext.gatewayIp,
+                manualRogueIps = state.manualRogueDhcpIps,
+                manualAuthorizedIps = state.manualAuthorizedDhcpIps
+            )
+            host.copy(deviceType = type, dhcpStatus = dStatus, dhcpNote = dNote)
+        }
+        return state.copy(hosts = updatedHosts)
+    }
+
     fun startScan() {
         if (_uiState.value.isScanning) return
         val start = _uiState.value.startIp.trim()
@@ -137,9 +318,9 @@ class ScannerViewModel(application: Application) : AndroidViewModel(application)
                 totalCount = 0,
                 arpRestricted = false,
                 statusMessage = if (extended) {
-                    "Découverte MNDP + ICMP + scan 32 ports TCP…"
+                    "Découverte MNDP + DHCP + ICMP + 32 ports TCP…"
                 } else {
-                    "Découverte MNDP + ICMP + 17 ports TCP…"
+                    "Découverte MNDP + DHCP + ICMP + 17 ports TCP…"
                 }
             )
         }
@@ -150,8 +331,8 @@ class ScannerViewModel(application: Application) : AndroidViewModel(application)
                     when (event) {
                         is ScanEvent.Progress -> {
                             val pct = if (event.total > 0) event.completed.toFloat() / event.total else 0f
-                            _uiState.update {
-                                it.copy(
+                            _uiState.update { state ->
+                                state.copy(
                                     hosts = event.hosts,
                                     progress = pct,
                                     completedCount = event.completed,
@@ -166,21 +347,31 @@ class ScannerViewModel(application: Application) : AndroidViewModel(application)
                                     hosts = event.hosts,
                                     isEnriching = true,
                                     progress = 1f,
-                                    statusMessage = "Enrichissement ARP, UPnP et base OUI…"
+                                    statusMessage = "Audit DHCP/Rogue, ARP, UPnP et base OUI…"
                                 )
                             }
                         }
                         is ScanEvent.Completed -> {
-                            val mtCount = event.hosts.count { it.isMikroTik }
-                            _uiState.update {
-                                it.copy(
+                            _uiState.update { state ->
+                                val temp = state.copy(
                                     hosts = event.hosts,
+                                    dhcpContext = event.dhcpContext,
                                     isScanning = false,
                                     isEnriching = false,
                                     progress = 1f,
-                                    arpRestricted = event.arpRestricted,
-                                    statusMessage = "${event.hosts.size} appareil(s) détecté(s) · $mtCount MikroTik"
+                                    arpRestricted = event.arpRestricted
                                 )
+                                val finalState = reclassifyState(temp)
+                                val rogueCount = finalState.rogueDhcpCount
+                                val capCount = finalState.dhcpCapableCount
+                                val mtCount = finalState.hosts.count { it.isMikroTik }
+                                val summary = buildString {
+                                    append("${finalState.hosts.size} appareil(s)")
+                                    if (mtCount > 0) append(" · $mtCount MikroTik")
+                                    if (rogueCount > 0) append(" · ⚠ $rogueCount ROGUE DHCP")
+                                    else if (capCount > 0) append(" · $capCount DHCP possible")
+                                }
+                                finalState.copy(statusMessage = summary)
                             }
                         }
                     }
@@ -211,30 +402,35 @@ class ScannerViewModel(application: Application) : AndroidViewModel(application)
         }
     }
 
-    fun rePingHost(ip: String) {
-        _uiState.update { it.copy(pingingHostIp = ip, lastRePingText = null) }
+    fun rePingHost(ip: String, burstCount: Int = 4) {
+        _uiState.update { it.copy(pingingHostIp = ip, lastRePingText = null, lastPingSummary = null) }
         viewModelScope.launch {
-            val ms = scannerEngine.measurePingLatency(ip)
+            val summary = scannerEngine.runMultiPingTest(ip, count = burstCount)
             _uiState.update { state ->
                 val updatedHosts = state.hosts.map { host ->
-                    if (host.ip == ip && ms != null) {
+                    if (host.ip == ip) {
+                        val avg = summary.avgMs
                         host.copy(
-                            ping = true,
-                            latencyMs = ms,
-                            latencySource = if (host.latencySource == LatencySource.NONE) LatencySource.ICMP else host.latencySource
+                            ping = avg != null,
+                            latencyMs = avg ?: host.latencyMs,
+                            latencySource = if (avg != null && host.latencySource == LatencySource.NONE) LatencySource.ICMP else host.latencySource,
+                            pingHistoryMs = if (summary.samplesMs.isNotEmpty()) (host.pingHistoryMs + summary.samplesMs).takeLast(12) else host.pingHistoryMs,
+                            packetLossPct = summary.packetLossPct
                         )
                     } else host
                 }
-                val text = if (ms != null) {
-                    val formatted = if (ms < 10.0) String.format("%.1f ms", ms) else String.format("%.0f ms", ms)
-                    "Réponse en $formatted"
+                val text = if (summary.avgMs != null) {
+                    val avgStr = if (summary.avgMs < 10.0) String.format(Locale.ROOT, "%.1f", summary.avgMs) else String.format(Locale.ROOT, "%.0f", summary.avgMs)
+                    val jitStr = summary.jitterMs?.let { String.format(Locale.ROOT, "%.1f", it) } ?: "0"
+                    "Moy: $avgStr ms · Jitter: $jitStr ms · Pertes: ${summary.packetLossPct}%"
                 } else {
-                    "Aucune réponse ICMP/TCP reçue"
+                    "Aucune réponse ICMP/TCP reçue (100% perte)"
                 }
                 state.copy(
                     hosts = updatedHosts,
                     pingingHostIp = null,
-                    lastRePingText = text
+                    lastRePingText = text,
+                    lastPingSummary = summary
                 )
             }
         }
@@ -259,7 +455,7 @@ class ScannerViewModel(application: Application) : AndroidViewModel(application)
     }
 
     fun clearRePingText() {
-        _uiState.update { it.copy(lastRePingText = null) }
+        _uiState.update { it.copy(lastRePingText = null, lastPingSummary = null) }
     }
 
     fun exportData(format: String): String {
@@ -268,6 +464,7 @@ class ScannerViewModel(application: Application) : AndroidViewModel(application)
 
     override fun onCleared() {
         scanJob?.cancel()
+        wifiLoopJob?.cancel()
         super.onCleared()
     }
 }

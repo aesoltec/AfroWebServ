@@ -298,6 +298,22 @@ Les fonctionnalités actuelles couvrent déjà Mikhmon local, l’API RouterOS, 
 
 ### Historique détaillé des interventions
 
+#### [2026-12-30] — Lot / Tâches : `INNOV-07` (Scanner Wi-Fi Temps Réel & Cartographie DHCP / Rogue DHCP)
+- **Fichiers modifiés / créés** :
+  - `AndroidManifest.xml` : ajout `CHANGE_WIFI_STATE`, `ACCESS_COARSE_LOCATION`, `ACCESS_FINE_LOCATION` et `NEARBY_WIFI_DEVICES` (`neverForLocation`) avec demande runtime propre dans Compose.
+  - `data/network/DeviceTaxonomy.kt` : taxonomie complète des équipements réseau (`ROGUE_DHCP`, `DHCP_CAPABLE`, `ROUTER_GATEWAY`, `ACCESS_POINT`, `SWITCH`, `SERVER_NAS`, `CAMERA_IOT`, `PRINTER`, `VOIP_PHONE`, `COMPUTER_PC`, `PHONE_TABLET`, `UNKNOWN`) + règles de détection DHCP autorisé (vert), capable de diffuser (orange) et non autorisé/rogue (rouge).
+  - `data/network/DhcpRogueDetector.kt` : lecture dynamique du bail DHCP actif (`LinkProperties` / `WifiManager.dhcpInfo`), sonde UDP DHCPDISCOVER best-effort et interrogation native `/ip/dhcp-server/alert/print` & baux RouterOS quand un routeur MikroTik enregistré est joignable.
+  - `data/network/WifiRealtimeScanner.kt` : analyseur Wi-Fi temps réel (RSSI dBm, jauge, sparkline 32 mesures, bande 2.4/5/6 GHz, canal, largeur, débit, sécurité WPA3/WPA2/WEP/Ouvert et alerte SSID mixte / Evil-Twin).
+  - `data/network/ScannerEngine.kt` & `ui/scanner/ScannerViewModel.kt` : enrichissement des hôtes avec `deviceType`, `dhcpStatus`, `dhcpNote`, `signalDbm`, test multi-ping x4 (`PingTestSummary` : min/moy/max/jitter/pertes), dérogations manuelles technicien (Autoriser DHCP / Marquer Rogue / Auto) et exports CSV/XML enrichis.
+  - `ui/scanner/DeviceVisuals.kt`, `ui/scanner/DhcpTopologyMap.kt`, `ui/scanner/WifiRealtimeTab.kt`, `ui/scanner/ScannerScreen.kt` : interface 3 onglets (**Carte DHCP**, **Sous-réseau**, **Wi-Fi Direct**) avec cartographie virtuelle interactive pan/zoom (étoile radiale + grille par type), icônes/couleurs distinctes par équipement, radar pulsant **rouge** pour DHCP rogue/illégal et alerte **orange** pour équipements pouvant diffuser du DHCP.
+- **Résumé technique** :
+  - Aucune IP figée : la référence DHCP est détectée dynamiquement depuis le lien réseau actif et modifiable manuellement par le technicien.
+  - Les restrictions Android (anti-throttle scan Wi-Fi, permissions localisation, restriction bind UDP 68, table ARP) sont gérées proprement avec messages d'information explicites sans données simulées.
+- **Vérifications exécutées** :
+  - Build Gradle (`compile_applet`) : OK — compilation KSP + Room + Compose réussie, 0 erreur.
+- **Points d’attention / Reste à faire** :
+  - Poursuivre `PLAY-02`, `PLAY-03` et `ARCH-01..05`.
+
 #### [2026-12-30] — Lot / Tâches : `INNOV-02`, `INNOV-08` (Extension Indicateur Sync Room & Rapport PDF A4)
 - **Fichiers modifiés / créés** :
   - `data/mission/MissionPdfReportGenerator.kt` : moteur natif de génération de rapport A4 et d'export PDF/impression via `PrintManager` et HTML vectoriel complet (entête officiel AESOLTEC AFRIQUE, cartouches statistiques, avancement par lot, tableau exhaustif des 26 tâches, audit de code, journal des interventions et visas de signature technicien / direction).

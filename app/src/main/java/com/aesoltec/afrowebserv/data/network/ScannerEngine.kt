@@ -35,6 +35,20 @@ enum class LatencyTier {
     EXCELLENT, GOOD, SLOW, TCP_ONLY
 }
 
+data class PingTestSummary(
+    val ip: String,
+    val samplesMs: List<Double>,
+    val sentCount: Int,
+    val receivedCount: Int,
+    val minMs: Double?,
+    val avgMs: Double?,
+    val maxMs: Double?,
+    val jitterMs: Double?
+) {
+    val packetLossPct: Int
+        get() = if (sentCount <= 0) 100 else (((sentCount - receivedCount) * 100) / sentCount).coerceIn(0, 100)
+}
+
 data class ScannedHost(
     val key: Long,
     val ip: String,
@@ -50,7 +64,16 @@ data class ScannedHost(
     val latencyMs: Double? = null,
     val latencySource: LatencySource = LatencySource.NONE,
     val isMikroTik: Boolean = false,
-    val mndpInfo: String = ""
+    val mndpInfo: String = "",
+    val deviceType: NetworkDeviceType = NetworkDeviceType.UNKNOWN,
+    val dhcpStatus: DhcpStatus = DhcpStatus.NONE,
+    val dhcpNote: String = "",
+    val isGateway: Boolean = false,
+    val isLocalDevice: Boolean = false,
+    val signalDbm: Int? = null,
+    val pingHistoryMs: List<Double> = emptyList(),
+    val packetLossPct: Int = 0,
+    val leaseStatus: String = ""
 ) {
     val portsString: String get() = ports.joinToString(",")
 
@@ -87,7 +110,13 @@ data class ScannedHost(
         val sb = StringBuilder()
         sb.append(ip)
         if (name.isNotEmpty()) sb.append("  ·  ").append(name)
+        sb.append("\nType : ").append(deviceType.label)
+        if (dhcpStatus != DhcpStatus.NONE) {
+            sb.append("\nDHCP : ").append(dhcpStatus.label)
+            if (dhcpNote.isNotEmpty()) sb.append(" (").append(dhcpNote).append(')')
+        }
         sb.append("\nLatence : ").append(if (latencyMs != null) "${formattedLatency()} (${latencySource.name})" else "TCP ouvert")
+        if (signalDbm != null) sb.append("\nSignal Wi-Fi : ").append(signalDbm).append(" dBm")
         sb.append("\nMAC : ").append(mac.ifEmpty { "non disponible" })
         sb.append("\nFabricant : ").append(vendor.ifEmpty { "inconnu" })
         sb.append("\nSystème (estimé) : ").append(os.ifEmpty { "inconnu" })
@@ -136,7 +165,11 @@ data class ScannedHost(
 sealed class ScanEvent {
     data class Progress(val completed: Int, val total: Int, val hosts: List<ScannedHost>) : ScanEvent()
     data class Enriching(val hosts: List<ScannedHost>) : ScanEvent()
-    data class Completed(val hosts: List<ScannedHost>, val arpRestricted: Boolean) : ScanEvent()
+    data class Completed(
+        val hosts: List<ScannedHost>,
+        val arpRestricted: Boolean,
+        val dhcpContext: ActiveDhcpContext = ActiveDhcpContext()
+    ) : ScanEvent()
 }
 
 class ScannerEngine(private val context: Context) {
@@ -259,25 +292,91 @@ class ScannerEngine(private val context: Context) {
 
             val arpMap = readArpNeighbors()
             val upnpMap = withMulticastLock { readUpnp() }
+            val baseDhcpCtx = DhcpRogueDetector.readActiveDhcpContext(context)
+            val dhcpCtx = withMulticastLock { DhcpRogueDetector.detectActiveDhcpAndAlerts(context, baseDhcpCtx) }
+            val wifiSnapshot = WifiRealtimeScanner(context).readSnapshot(triggerActiveScan = false)
 
-            val enriched = initialSorted.map { h ->
+            // Ensure any rogue DHCP server reported by RouterOS or UDP probe appears on the map
+            val mergedByKey = hostMap.toMutableMap()
+            dhcpCtx.confirmedActiveServers.forEach { (srvIp, _) ->
+                runCatching {
+                    val k = ipToLong(srvIp)
+                    if (!mergedByKey.containsKey(k)) {
+                        mergedByKey[k] = ScannedHost(
+                            key = k,
+                            ip = srvIp,
+                            name = dhcpCtx.leaseNamesByIp[srvIp].orEmpty(),
+                            mac = arpMap[srvIp].orEmpty(),
+                            ping = false,
+                            latencySource = LatencySource.NONE
+                        )
+                    }
+                }
+            }
+
+            // Ensure local gateway appears if known and inside or adjacent to the scan
+            dhcpCtx.gatewayIp?.let { gw ->
+                runCatching {
+                    val k = ipToLong(gw)
+                    if (k in a..b && !mergedByKey.containsKey(k)) {
+                        mergedByKey[k] = ScannedHost(
+                            key = k,
+                            ip = gw,
+                            name = "Passerelle active",
+                            mac = arpMap[gw].orEmpty()
+                        )
+                    }
+                }
+            }
+
+            val enriched = mergedByKey.values.sortedBy { it.key }.map { h ->
                 val resolvedMac = h.mac.ifEmpty { arpMap[h.ip] ?: "" }
                 val resolvedUpnp = h.upnp.ifEmpty { upnpMap[h.ip] ?: "" }
-                val temp = h.copy(mac = resolvedMac, upnp = resolvedUpnp)
+                val resolvedName = h.name.ifEmpty { dhcpCtx.leaseNamesByIp[h.ip] ?: "" }
+                val temp = h.copy(
+                    mac = resolvedMac,
+                    upnp = resolvedUpnp,
+                    name = resolvedName,
+                    leaseStatus = dhcpCtx.leaseStatusByIp[h.ip].orEmpty()
+                )
                 val resolvedVendor = resolveVendor(temp)
                 val resolvedOs = estimateSystem(temp)
                 val isMt = temp.isMikroTik ||
                     resolvedVendor.contains("MikroTik", ignoreCase = true) ||
                     resolvedOs.contains("MikroTik", ignoreCase = true) ||
                     temp.ports.contains(8291) || temp.ports.contains(8728)
-                temp.copy(
+                val isGw = !dhcpCtx.gatewayIp.isNullOrBlank() && temp.ip == dhcpCtx.gatewayIp
+                val isSelf = !dhcpCtx.localIp.isNullOrBlank() && temp.ip == dhcpCtx.localIp
+                val matchedSignal = when {
+                    isSelf && wifiSnapshot.connected.isConnected -> wifiSnapshot.connected.rssiDbm
+                    isGw && wifiSnapshot.connected.isConnected -> wifiSnapshot.connected.rssiDbm
+                    resolvedMac.isNotEmpty() -> wifiSnapshot.accessPoints
+                        .firstOrNull { it.bssid.equals(resolvedMac, ignoreCase = true) }?.rssiDbm
+                    else -> null
+                }
+                val preClassified = temp.copy(
                     vendor = resolvedVendor,
                     os = resolvedOs,
-                    isMikroTik = isMt
+                    isMikroTik = isMt,
+                    isGateway = isGw,
+                    isLocalDevice = isSelf,
+                    signalDbm = matchedSignal,
+                    pingHistoryMs = temp.latencyMs?.let { listOf(it) } ?: emptyList()
+                )
+                val (devType, dStatus, dNote) = DeviceTaxonomy.classifyHost(
+                    host = preClassified,
+                    authorizedDhcpIps = dhcpCtx.authorizedServerIps,
+                    confirmedActiveDhcpServers = dhcpCtx.confirmedActiveServers,
+                    gatewayIp = dhcpCtx.gatewayIp
+                )
+                preClassified.copy(
+                    deviceType = devType,
+                    dhcpStatus = dStatus,
+                    dhcpNote = dNote
                 )
             }
 
-            trySend(ScanEvent.Completed(enriched, arpRestricted = arpMap.isEmpty()))
+            trySend(ScanEvent.Completed(enriched, arpRestricted = arpMap.isEmpty(), dhcpContext = dhcpCtx))
         }
     }
 
@@ -295,6 +394,34 @@ class ScannerEngine(private val context: Context) {
             } catch (_: IOException) { }
         }
         null
+    }
+
+    suspend fun runMultiPingTest(ip: String, count: Int = 4): PingTestSummary = withContext(Dispatchers.IO) {
+        val samples = mutableListOf<Double>()
+        repeat(count.coerceIn(1, 8)) {
+            val ms = measurePingLatency(ip)
+            if (ms != null) samples.add(ms)
+        }
+        val minMs = samples.minOrNull()
+        val maxMs = samples.maxOrNull()
+        val avgMs = if (samples.isNotEmpty()) samples.average() else null
+        val jitterMs = if (samples.size >= 2) {
+            var sumDiff = 0.0
+            for (i in 1 until samples.size) {
+                sumDiff += kotlin.math.abs(samples[i] - samples[i - 1])
+            }
+            sumDiff / (samples.size - 1)
+        } else 0.0
+        PingTestSummary(
+            ip = ip,
+            samplesMs = samples,
+            sentCount = count.coerceIn(1, 8),
+            receivedCount = samples.size,
+            minMs = minMs,
+            avgMs = avgMs,
+            maxMs = maxMs,
+            jitterMs = if (samples.isNotEmpty()) jitterMs else null
+        )
     }
 
     suspend fun sendWakeOnLan(macAddress: String, broadcastIp: String = "255.255.255.255"): Boolean = withContext(Dispatchers.IO) {
@@ -626,11 +753,16 @@ class ScannerEngine(private val context: Context) {
     fun exportData(hosts: List<ScannedHost>, format: String): String {
         return when (format.uppercase(Locale.ROOT)) {
             "CSV" -> {
-                val sb = StringBuilder("IP;Ping;Latence_ms;Nom;MAC;Fabricant;Ports;Web;Systeme\n")
+                val sb = StringBuilder("IP;Type_Equipement;Statut_DHCP;Note_DHCP;Signal_dBm;Ping;Latence_ms;Pertes_pct;Nom;MAC;Fabricant;Ports;Web;Systeme\n")
                 for (h in hosts) {
                     sb.append(h.ip).append(';')
+                        .append(csvEscape(h.deviceType.label)).append(';')
+                        .append(csvEscape(h.dhcpStatus.label)).append(';')
+                        .append(csvEscape(h.dhcpNote)).append(';')
+                        .append(h.signalDbm?.toString() ?: "").append(';')
                         .append(if (h.ping) "oui" else "non").append(';')
                         .append(h.latencyMs?.let { String.format(Locale.ROOT, "%.1f", it) } ?: "").append(';')
+                        .append(h.packetLossPct).append(';')
                         .append(csvEscape(h.name)).append(';')
                         .append(h.mac).append(';')
                         .append(csvEscape(h.vendor)).append(';')
@@ -644,6 +776,10 @@ class ScannerEngine(private val context: Context) {
                 val sb = StringBuilder("<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<scan>\n")
                 for (h in hosts) {
                     sb.append("  <host ip=\"").append(xmlEscape(h.ip))
+                        .append("\" type=\"").append(xmlEscape(h.deviceType.label))
+                        .append("\" dhcpStatus=\"").append(xmlEscape(h.dhcpStatus.name))
+                        .append("\" dhcpNote=\"").append(xmlEscape(h.dhcpNote))
+                        .append("\" signalDbm=\"").append(h.signalDbm?.toString() ?: "")
                         .append("\" ping=\"").append(h.ping)
                         .append("\" latencyMs=\"").append(h.latencyMs?.let { String.format(Locale.ROOT, "%.1f", it) } ?: "")
                         .append("\" name=\"").append(xmlEscape(h.name))
