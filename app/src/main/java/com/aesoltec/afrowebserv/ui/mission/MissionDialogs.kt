@@ -25,6 +25,32 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Download
+import androidx.compose.material.icons.filled.PictureAsPdf
+import androidx.compose.material.icons.filled.Print
+import androidx.compose.material.icons.filled.Share
+import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.Icon
+import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import com.aesoltec.afrowebserv.data.mission.ParsedMissionDocument
+import com.aesoltec.afrowebserv.ui.theme.AfroGreenContainer
+import com.aesoltec.afrowebserv.ui.theme.AfroOutline
+import com.aesoltec.afrowebserv.ui.theme.AfroTextInk
+import com.aesoltec.afrowebserv.ui.theme.JetBrainsMonoFontFamily
 import com.aesoltec.afrowebserv.data.mission.MissionLot
 import com.aesoltec.afrowebserv.data.mission.MissionTask
 import com.aesoltec.afrowebserv.data.mission.MissionTaskStatus
@@ -306,3 +332,161 @@ fun ConfirmResetMissionDialog(
         }
     )
 }
+
+@Composable
+fun ExportMissionPdfDialog(
+    doc: ParsedMissionDocument,
+    onDismiss: () -> Unit,
+    onPrintPdf: (technicianName: String) -> Unit,
+    onExportHtml: (technicianName: String) -> Unit,
+    onShareReport: (technicianName: String) -> Unit
+) {
+    var technicianName by remember { mutableStateOf("Technicien Réseaux & Systèmes AESOLTEC") }
+    val totalTasks = doc.tasks.size
+    val doneTasks = doc.tasks.count { it.status == MissionTaskStatus.DONE }
+    val progressPct = if (totalTasks == 0) 100 else (doneTasks * 100) / totalTasks
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Icon(
+                    imageVector = Icons.Default.PictureAsPdf,
+                    contentDescription = null,
+                    tint = AfroGreenPrimary,
+                    modifier = Modifier.size(24.dp)
+                )
+                Text("Dossier de Mission (PDF)", fontWeight = FontWeight.Bold, fontSize = 18.sp)
+            }
+        },
+        text = {
+            Column(
+                verticalArrangement = Arrangement.spacedBy(12.dp),
+                modifier = Modifier.verticalScroll(rememberScrollState())
+            ) {
+                Text(
+                    text = "Générez un rapport officiel d'audit et d'exécution technique prêt pour impression ou enregistrement PDF pour le client et la direction technique.",
+                    fontSize = 12.sp,
+                    color = AfroTextMuted
+                )
+
+                Card(
+                    shape = RoundedCornerShape(12.dp),
+                    colors = CardDefaults.cardColors(containerColor = AfroGreenContainer.copy(alpha = 0.5f)),
+                    border = BorderStroke(1.dp, AfroOutline),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Column(
+                        modifier = Modifier.padding(12.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            Text(
+                                text = "Avancement mission.md",
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                color = AfroTextInk
+                            )
+                            Text(
+                                text = "$doneTasks / $totalTasks ($progressPct%)",
+                                fontSize = 12.sp,
+                                fontFamily = JetBrainsMonoFontFamily,
+                                fontWeight = FontWeight.Bold,
+                                color = AfroGreenPrimary
+                            )
+                        }
+                        LinearProgressIndicator(
+                            progress = { progressPct / 100f },
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(6.dp)
+                                .clip(RoundedCornerShape(3.dp)),
+                            color = AfroGreenPrimary,
+                            trackColor = Color.LightGray.copy(alpha = 0.3f)
+                        )
+                        Text(
+                            text = "Inclut la synthèse par lot, les 26 tâches, l'audit détaillé, le journal d'exécution et les visas de signature.",
+                            fontSize = 11.sp,
+                            color = AfroTextMuted
+                        )
+                    }
+                }
+
+                OutlinedTextField(
+                    value = technicianName,
+                    onValueChange = { technicianName = it },
+                    label = { Text("Nom du technicien / opérateur") },
+                    placeholder = { Text("ex: Nom & Prénom") },
+                    singleLine = true,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("input_mission_pdf_tech_name")
+                )
+
+                // Action buttons inside dialog
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Button(
+                        onClick = { onPrintPdf(technicianName.trim().ifBlank { "Technicien Réseau" }) },
+                        colors = ButtonDefaults.buttonColors(containerColor = AfroGreenPrimary),
+                        shape = RoundedCornerShape(12.dp),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(48.dp)
+                            .testTag("btn_mission_print_pdf_now")
+                    ) {
+                        Icon(Icons.Default.Print, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Text("Imprimer / Enregistrer en PDF (A4)", fontWeight = FontWeight.Bold)
+                    }
+
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        OutlinedButton(
+                            onClick = { onShareReport(technicianName.trim().ifBlank { "Technicien Réseau" }) },
+                            shape = RoundedCornerShape(12.dp),
+                            modifier = Modifier
+                                .weight(1f)
+                                .height(48.dp)
+                                .testTag("btn_mission_share_pdf_report")
+                        ) {
+                            Icon(Icons.Default.Share, contentDescription = null, modifier = Modifier.size(16.dp))
+                            Spacer(modifier = Modifier.width(4.dp))
+                            Text("Partager", fontSize = 12.sp)
+                        }
+
+                        OutlinedButton(
+                            onClick = { onExportHtml(technicianName.trim().ifBlank { "Technicien Réseau" }) },
+                            shape = RoundedCornerShape(12.dp),
+                            modifier = Modifier
+                                .weight(1f)
+                                .height(48.dp)
+                                .testTag("btn_mission_export_html_report")
+                        ) {
+                            Icon(Icons.Default.Download, contentDescription = null, modifier = Modifier.size(16.dp))
+                            Spacer(modifier = Modifier.width(4.dp))
+                            Text("HTML brut", fontSize = 12.sp)
+                        }
+                    }
+                }
+            }
+        },
+        confirmButton = {},
+        dismissButton = {
+            TextButton(
+                onClick = onDismiss,
+                modifier = Modifier.testTag("btn_close_mission_pdf_dialog")
+            ) {
+                Text("Fermer")
+            }
+        }
+    )
+}
+

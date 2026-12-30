@@ -40,6 +40,7 @@ import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.ExpandLess
 import androidx.compose.material.icons.filled.ExpandMore
 import androidx.compose.material.icons.filled.History
+import androidx.compose.material.icons.filled.PictureAsPdf
 import androidx.compose.material.icons.filled.PlayCircleOutline
 import androidx.compose.material.icons.filled.RadioButtonUnchecked
 import androidx.compose.material.icons.filled.RestartAlt
@@ -49,6 +50,7 @@ import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Share
 import androidx.compose.material.icons.filled.UploadFile
 import androidx.compose.material.icons.filled.Visibility
+import com.aesoltec.afrowebserv.data.mission.MissionPdfReportGenerator
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
@@ -130,6 +132,7 @@ fun MissionScreen(
     var showAddTaskDialog by remember { mutableStateOf(false) }
     var showAddLogDialog by remember { mutableStateOf(false) }
     var showResetDialog by remember { mutableStateOf(false) }
+    var showPdfDialog by remember { mutableStateOf(false) }
     var isPreviewMode by remember { mutableStateOf(false) }
 
     BackHandler(onBack = onNavigateBack)
@@ -201,6 +204,12 @@ fun MissionScreen(
                         Icon(Icons.Default.UploadFile, contentDescription = "Importer mission.md", tint = Color.White)
                     }
                     IconButton(
+                        onClick = { showPdfDialog = true },
+                        modifier = Modifier.testTag("btn_mission_pdf")
+                    ) {
+                        Icon(Icons.Default.PictureAsPdf, contentDescription = "Rapport PDF Chantier", tint = Color.White)
+                    }
+                    IconButton(
                         onClick = { onExportMarkdown(uiState.rawMarkdown, "mission.md") },
                         modifier = Modifier.testTag("btn_mission_export")
                     ) {
@@ -249,7 +258,8 @@ fun MissionScreen(
         ) {
             MissionProgressHeader(
                 uiState = uiState,
-                onResetClick = { showResetDialog = true }
+                onResetClick = { showResetDialog = true },
+                onOpenPdfReport = { showPdfDialog = true }
             )
 
             AnimatedVisibility(visible = uiState.statusBanner != null) {
@@ -374,12 +384,43 @@ fun MissionScreen(
             }
         )
     }
+
+    if (showPdfDialog) {
+        ExportMissionPdfDialog(
+            doc = uiState.document,
+            onDismiss = { showPdfDialog = false },
+            onPrintPdf = { techName ->
+                showPdfDialog = false
+                MissionPdfReportGenerator.printReport(context, uiState.document, techName)
+            },
+            onShareReport = { techName ->
+                showPdfDialog = false
+                val html = MissionPdfReportGenerator.buildReportHtml(context, uiState.document, techName)
+                val intent = Intent(Intent.ACTION_SEND).apply {
+                    type = "text/html"
+                    putExtra(Intent.EXTRA_SUBJECT, "Rapport Mission AfroWebServ — $techName")
+                    putExtra(Intent.EXTRA_TEXT, html)
+                }
+                runCatching {
+                    context.startActivity(Intent.createChooser(intent, "Partager le rapport de mission"))
+                }.onFailure {
+                    Toast.makeText(context, "Aucune application de partage disponible", Toast.LENGTH_SHORT).show()
+                }
+            },
+            onExportHtml = { techName ->
+                showPdfDialog = false
+                val html = MissionPdfReportGenerator.buildReportHtml(context, uiState.document, techName)
+                onExportMarkdown(html, "rapport_mission_${System.currentTimeMillis()}.html")
+            }
+        )
+    }
 }
 
 @Composable
 private fun MissionProgressHeader(
     uiState: MissionUiState,
-    onResetClick: () -> Unit
+    onResetClick: () -> Unit,
+    onOpenPdfReport: () -> Unit = {}
 ) {
     val pct = (uiState.completionFraction * 100).toInt()
     Box(
@@ -402,31 +443,63 @@ private fun MissionProgressHeader(
                     fontWeight = FontWeight.Bold,
                     fontSize = 14.sp
                 )
-                if (uiState.isLocallyModified) {
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
                     Surface(
-                        color = AfroGoldSecondary,
+                        color = Color.White.copy(alpha = 0.2f),
                         shape = RoundedCornerShape(10.dp),
                         modifier = Modifier
-                            .clickable(onClick = onResetClick)
-                            .testTag("btn_mission_reset_badge")
+                            .clickable(onClick = onOpenPdfReport)
+                            .testTag("btn_mission_open_pdf_header")
                     ) {
                         Row(
                             modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             Icon(
-                                Icons.Default.Restore,
-                                contentDescription = "Réinitialiser",
-                                tint = AfroOnGoldContainer,
+                                Icons.Default.PictureAsPdf,
+                                contentDescription = "Rapport PDF",
+                                tint = Color.White,
                                 modifier = Modifier.size(14.dp)
                             )
                             Spacer(modifier = Modifier.width(4.dp))
                             Text(
-                                text = "Réinitialiser",
+                                text = "PDF A4",
                                 fontSize = 11.sp,
                                 fontWeight = FontWeight.Bold,
-                                color = AfroOnGoldContainer
+                                color = Color.White
                             )
+                        }
+                    }
+
+                    if (uiState.isLocallyModified) {
+                        Surface(
+                            color = AfroGoldSecondary,
+                            shape = RoundedCornerShape(10.dp),
+                            modifier = Modifier
+                                .clickable(onClick = onResetClick)
+                                .testTag("btn_mission_reset_badge")
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Icon(
+                                    Icons.Default.Restore,
+                                    contentDescription = "Réinitialiser",
+                                    tint = AfroOnGoldContainer,
+                                    modifier = Modifier.size(14.dp)
+                                )
+                                Spacer(modifier = Modifier.width(4.dp))
+                                Text(
+                                    text = "Réinitialiser",
+                                    fontSize = 11.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    color = AfroOnGoldContainer
+                                )
+                            }
                         }
                     }
                 }

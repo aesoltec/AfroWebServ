@@ -608,6 +608,7 @@ class MainActivity : ComponentActivity() {
                                     },
                                     onOpenPortScanner = { navController.navigate(PortScannerRoute()) },
                                     onOpenSwissKnife = { navController.navigate(SwissKnifeRoute) },
+                                    onOpenFieldLog = { navController.navigate(FieldLogRoute) },
                                     onExportHeatmapCsv = {
                                         pendingExportData = dashboardViewModel.exportHeatmapCsv()
                                         createCsvDocLauncher.launch("heatmap-ping-resume.csv")

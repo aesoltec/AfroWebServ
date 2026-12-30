@@ -104,6 +104,7 @@ import com.aesoltec.afrowebserv.data.network.SnmpConfig
 import com.aesoltec.afrowebserv.data.routeros.RouterTelemetry
 import com.aesoltec.afrowebserv.data.server.LocalServerStatus
 import com.aesoltec.afrowebserv.ui.noc.MultiWanLinkStatusWidget
+import com.aesoltec.afrowebserv.ui.telemetry.RoomSyncStatusCard
 import com.aesoltec.afrowebserv.ui.theme.AfroError
 import com.aesoltec.afrowebserv.ui.theme.AfroErrorContainer
 import com.aesoltec.afrowebserv.ui.theme.AfroGoldContainer
@@ -171,6 +172,7 @@ fun HomeScreen(
     onOpenPortScanner: () -> Unit = {},
     onOpenSwissKnife: () -> Unit = {},
     onExportHeatmapCsv: () -> Unit = {},
+    onOpenFieldLog: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
@@ -258,6 +260,15 @@ fun HomeScreen(
                         )
                     }
                 }
+            }
+        }
+
+        // Background Offline Sync Status Card (Room DB & Telemetry)
+        item {
+            Box(modifier = Modifier.padding(horizontal = 16.dp)) {
+                RoomSyncStatusCard(
+                    onOpenJournal = onOpenFieldLog
+                )
             }
         }
 

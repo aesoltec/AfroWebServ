@@ -137,6 +137,7 @@ fun FieldLogScreen(
                     }
                 },
                 actions = {
+                    RoomSyncStatusPill(modifier = Modifier.padding(end = 4.dp))
                     IconButton(
                         onClick = {
                             if (uiState.filteredMetrics.isEmpty()) {

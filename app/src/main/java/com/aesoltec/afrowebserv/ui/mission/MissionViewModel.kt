@@ -57,6 +57,15 @@ data class MissionUiState(
                 task.detailMarkdown.contains(q, ignoreCase = true)
             lotOk && statusOk && queryOk
         }
+
+    val document: ParsedMissionDocument
+        get() = ParsedMissionDocument(
+            rawMarkdown = rawMarkdown,
+            tasks = tasks,
+            logs = logs,
+            isLocallyModified = isLocallyModified,
+            localFilePath = localFilePath
+        )
 }
 
 class MissionViewModel(application: Application) : AndroidViewModel(application) {

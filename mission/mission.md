@@ -285,7 +285,7 @@ Les fonctionnalités actuelles couvrent déjà Mikhmon local, l’API RouterOS, 
 | `ARCH-04` | Tests | `[ ]` À faire | — | Ajouter suite de tests unitaires `app/src/test/` |
 | `ARCH-05` | Architecture/Tests | `[ ]` À faire | — | Worker sync Room HTTPS + tests Robolectric DAO/ExpertAdvisor/Crypto |
 | `INNOV-01` | Innovation | `[ ]` À faire | — | Impression Bluetooth ESC/POS + QR Code auto-login |
-| `INNOV-02` | Innovation | `[ ]` À faire | — | Dossier de réception chantier (PV PDF + `.rsc`) |
+| `INNOV-02` | Innovation | `[x]` Terminé | 2026-12-30 | Rapport PDF d'audit et dossier de chantier (`MissionPdfReportGenerator` + UI) |
 | `INNOV-03` | Innovation | `[ ]` À faire | — | Éditeur visuel de portail captif pour déploiement site |
 | `INNOV-04` | Innovation | `[ ]` À faire | — | Diff `.rsc` + Safe Mode / Auto-Rollback |
 | `INNOV-05` | Innovation | `[x]` Terminé | 2026-12-30 | Assistant diagnostic expert hors-ligne (`RouterExpertAdvisor` + UI) |
@@ -297,6 +297,22 @@ Les fonctionnalités actuelles couvrent déjà Mikhmon local, l’API RouterOS, 
 ---
 
 ### Historique détaillé des interventions
+
+#### [2026-12-30] — Lot / Tâches : `INNOV-02`, `INNOV-08` (Extension Indicateur Sync Room & Rapport PDF A4)
+- **Fichiers modifiés / créés** :
+  - `data/mission/MissionPdfReportGenerator.kt` : moteur natif de génération de rapport A4 et d'export PDF/impression via `PrintManager` et HTML vectoriel complet (entête officiel AESOLTEC AFRIQUE, cartouches statistiques, avancement par lot, tableau exhaustif des 26 tâches, audit de code, journal des interventions et visas de signature technicien / direction).
+  - `ui/telemetry/RoomSyncStatusIndicator.kt` : composants UI `RoomSyncStatusCard` et `RoomSyncStatusPill` surveillant l'état de synchronisation de la base Room `FieldLogDatabase` (badge connectivité réseau, compteur d'éléments en attente vs synchronisés, barre de progression animée, déclencheur de synchronisation et raccourci journal).
+  - `ui/mission/MissionDialogs.kt` : dialogue `ExportMissionPdfDialog` permettant la personnalisation du nom de l'opérateur, le lancement de l'impression PDF système Android, le partage direct et l'export HTML brut.
+  - `ui/mission/MissionScreen.kt` : intégration du déclencheur PDF dans la barre d'action supérieure (`Icons.Default.PictureAsPdf`) et sur le bandeau d'avancement.
+  - `ui/home/HomeScreen.kt` & `MainActivity.kt` : carte d'état de synchronisation hors-ligne Room intégrée sur le tableau de bord d'accueil avec redirection interactive vers `FieldLogRoute`.
+  - `ui/telemetry/FieldLogScreen.kt` : ajout de la pilule d'état de synchronisation en temps réel `RoomSyncStatusPill` dans la TopAppBar.
+- **Résumé technique** :
+  - Utilisation du `PrintManager` d'Android sans dépendance tierce lourde pour garantir la compatibilité universelle A4 / impression PDF.
+  - Surveillance réactive Flow de `FieldLogRepository.observePendingCount()` et `observeMetricsCount()` pour un retour visuel temps réel de la persistance hors-ligne.
+- **Vérifications exécutées** :
+  - Build Gradle (`compile_applet` & `./gradlew :app:testDebugUnitTest`) : OK — compilation KSP + Room + Compose réussie, 0 erreur.
+- **Points d’attention / Reste à faire** :
+  - Poursuivre le traitement des tâches restantes de la feuille de route (`PLAY-02`, `PLAY-03`, `ARCH-01..05`).
 
 #### [2026-12-30] — Lot / Tâches : `CORR-01..05`, `SEC-01..07`, `PLAY-01`, `PLAY-04`, `INNOV-05`, `INNOV-08`, `INNOV-09`
 - **Fichiers modifiés / créés** :
