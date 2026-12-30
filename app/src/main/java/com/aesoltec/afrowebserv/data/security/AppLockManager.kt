@@ -31,11 +31,6 @@ object AppLockManager {
         return context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getBoolean(KEY_BIOMETRIC, true)
     }
 
-    fun hasPin(context: Context): Boolean {
-        val sp = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
-        return !sp.getString(KEY_PIN_HASH, null).isNullOrBlank()
-    }
-
     fun setPinAndEnable(context: Context, pin: String, enableBiometric: Boolean) {
         val salt = ByteArray(16).also { SecureRandom().nextBytes(it) }
         val hash = hashPinPbkdf2(pin, salt)

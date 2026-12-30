@@ -13,7 +13,6 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
-import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -53,7 +52,6 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
@@ -100,7 +98,6 @@ import com.aesoltec.afrowebserv.ui.theme.AfroBackground
 import com.aesoltec.afrowebserv.ui.theme.AfroError
 import com.aesoltec.afrowebserv.ui.theme.AfroErrorContainer
 import com.aesoltec.afrowebserv.ui.theme.AfroGoldDark
-import com.aesoltec.afrowebserv.ui.theme.AfroGoldSecondary
 import com.aesoltec.afrowebserv.ui.theme.AfroGreenContainer
 import com.aesoltec.afrowebserv.ui.theme.AfroGreenDark
 import com.aesoltec.afrowebserv.ui.theme.AfroGreenDeep
@@ -109,7 +106,6 @@ import com.aesoltec.afrowebserv.ui.theme.AfroInfo
 import com.aesoltec.afrowebserv.ui.theme.AfroInfoContainer
 import com.aesoltec.afrowebserv.ui.theme.AfroOutline
 import com.aesoltec.afrowebserv.ui.theme.AfroSuccess
-import com.aesoltec.afrowebserv.ui.theme.AfroSuccessContainer
 import com.aesoltec.afrowebserv.ui.theme.AfroTextInk
 import com.aesoltec.afrowebserv.ui.theme.AfroTextMuted
 import com.aesoltec.afrowebserv.ui.theme.AfroWarningBg

@@ -98,7 +98,6 @@ import com.aesoltec.afrowebserv.ui.theme.AfroWarningBg
 import com.aesoltec.afrowebserv.ui.theme.AfroWarningText
 import com.aesoltec.afrowebserv.ui.theme.JetBrainsMonoFontFamily
 import kotlinx.coroutines.launch
-import java.util.Locale
 import java.util.UUID
 
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)

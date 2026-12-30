@@ -28,7 +28,6 @@ import com.aesoltec.afrowebserv.data.routeros.MultiWanPlan
 import com.aesoltec.afrowebserv.data.routeros.RouterOsApiClient
 import com.aesoltec.afrowebserv.data.routeros.RouterTelemetry
 import com.aesoltec.afrowebserv.data.routeros.WanProbeStore
-import com.aesoltec.afrowebserv.data.routeros.WanRuntimeMetric
 import com.aesoltec.afrowebserv.data.server.LocalMikhmonServer
 import com.aesoltec.afrowebserv.data.server.LocalServerService
 import com.aesoltec.afrowebserv.data.server.LocalServerStatus
@@ -107,14 +106,6 @@ class DashboardViewModel(application: Application) : AndroidViewModel(applicatio
             LocalServerService.stopService(app)
             LocalMikhmonServer.stop()
         }
-    }
-
-    fun restartLocalServer() {
-        val app = getApplication<Application>()
-        LocalMikhmonServer.restart(app)
-        try {
-            LocalServerService.startService(app)
-        } catch (_: Exception) { }
     }
 
     fun refreshLocalNetworks() {

@@ -677,21 +677,6 @@ class RouterOsApiClient(
         )
     }
 
-    suspend fun getInterfaces(): List<String> = withContext(Dispatchers.IO) {
-        val list = mutableListOf<String>()
-        try {
-            writeSentence(listOf("/interface/print"))
-            val replies = readAllSentences()
-            for (s in replies) {
-                if (s.contains("!re")) {
-                    val name = parseSentenceMap(s)["name"]
-                    if (!name.isNullOrEmpty()) list.add(name)
-                }
-            }
-        } catch (_: Exception) { }
-        list
-    }
-
     suspend fun getInterfaceDetails(): List<InterfaceTrafficSample> = withContext(Dispatchers.IO) {
         val list = mutableListOf<InterfaceTrafficSample>()
         try {

@@ -22,7 +22,6 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
@@ -47,7 +46,6 @@ import androidx.compose.material3.Checkbox
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -76,7 +74,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
@@ -84,8 +81,8 @@ import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.platform.LocalLifecycleOwner
 import androidx.compose.ui.platform.testTag
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -93,13 +90,11 @@ import androidx.compose.ui.unit.sp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import com.aesoltec.afrowebserv.data.mikhmon.MikhmonRepository
-import com.aesoltec.afrowebserv.data.mikhmon.MikhmonSite
 import com.aesoltec.afrowebserv.data.network.AcousticAlignmentBeeper
 import com.aesoltec.afrowebserv.data.network.AlignmentLogEntry
 import com.aesoltec.afrowebserv.data.network.AlignmentLogStore
 import com.aesoltec.afrowebserv.data.network.AntennaAlignmentEngine
 import com.aesoltec.afrowebserv.data.network.RadioLinkReading
-import com.aesoltec.afrowebserv.data.network.SignalQuality
 import com.aesoltec.afrowebserv.data.network.SignalSourceMode
 import androidx.compose.runtime.rememberCoroutineScope
 import com.aesoltec.afrowebserv.data.routeros.RouterOsApiClient
@@ -117,7 +112,6 @@ import com.aesoltec.afrowebserv.ui.theme.AfroGreenDark
 import com.aesoltec.afrowebserv.ui.theme.AfroGreenPrimary
 import com.aesoltec.afrowebserv.ui.theme.AfroInfo
 import com.aesoltec.afrowebserv.ui.theme.AfroInfoContainer
-import com.aesoltec.afrowebserv.ui.theme.AfroOrange
 import com.aesoltec.afrowebserv.ui.theme.AfroOutline
 import com.aesoltec.afrowebserv.ui.theme.AfroSuccess
 import com.aesoltec.afrowebserv.ui.theme.AfroSuccessContainer

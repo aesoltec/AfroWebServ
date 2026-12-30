@@ -25,9 +25,9 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.AltRoute
 import androidx.compose.material.icons.filled.AccountTree
 import androidx.compose.material.icons.filled.Add
-import androidx.compose.material.icons.filled.AltRoute
 import androidx.compose.material.icons.filled.Bolt
 import androidx.compose.material.icons.filled.Build
 import androidx.compose.material.icons.filled.CheckCircle
@@ -71,8 +71,6 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
-import androidx.compose.material3.Switch
-import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -89,8 +87,8 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.platform.LocalLifecycleOwner
 import androidx.compose.ui.platform.testTag
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.PasswordVisualTransformation
@@ -118,7 +116,6 @@ import com.aesoltec.afrowebserv.ui.theme.AfroGreenLight
 import com.aesoltec.afrowebserv.ui.theme.AfroGreenPrimary
 import com.aesoltec.afrowebserv.ui.theme.AfroInfo
 import com.aesoltec.afrowebserv.ui.theme.AfroInfoContainer
-import com.aesoltec.afrowebserv.ui.theme.AfroOutline
 import com.aesoltec.afrowebserv.ui.theme.AfroPurple
 import com.aesoltec.afrowebserv.ui.theme.AfroSuccess
 import com.aesoltec.afrowebserv.ui.theme.AfroSuccessContainer
@@ -176,6 +173,7 @@ fun HomeScreen(
     onExportHeatmapCsv: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
+    val context = LocalContext.current
     val lifecycleOwner = LocalLifecycleOwner.current
     DisposableEffect(lifecycleOwner) {
         val observer = LifecycleEventObserver { _, event ->
@@ -275,9 +273,26 @@ fun HomeScreen(
                         if (selectedSite != null) {
                             editingSite = selectedSite
                             isCreatingSite = false
+                        } else {
+                            editingSite = MikhmonSite(
+                                id = "site_${System.currentTimeMillis()}",
+                                name = "",
+                                ip = uiState.deviceIpInfo?.gatewayIp.orEmpty(),
+                                port = 8728,
+                                user = "admin",
+                                pass = ""
+                            )
+                            isCreatingSite = true
                         }
                     },
-                    onOpenAfroBox = { selectedSite?.let(onOpenAfroBox) },
+                    onOpenAfroBox = {
+                        val targetSite = selectedSite ?: MikhmonSite(
+                            id = "default",
+                            name = "Passerelle / Équipement",
+                            ip = uiState.deviceIpInfo?.gatewayIp.orEmpty()
+                        )
+                        onOpenAfroBox(targetSite)
+                    },
                     onRefresh = onRefreshTelemetry
                 )
             }
@@ -366,8 +381,21 @@ fun HomeScreen(
                             .weight(1f)
                             .testTag("btn_quick_voucher_print"),
                         onClick = {
-                            onLoadExistingTickets()
-                            showVoucherDialog = true
+                            if (selectedSite == null) {
+                                Toast.makeText(context, "Configurez d'abord un routeur pour générer des tickets.", Toast.LENGTH_SHORT).show()
+                                editingSite = MikhmonSite(
+                                    id = "site_${System.currentTimeMillis()}",
+                                    name = "",
+                                    ip = uiState.deviceIpInfo?.gatewayIp.orEmpty(),
+                                    port = 8728,
+                                    user = "admin",
+                                    pass = ""
+                                )
+                                isCreatingSite = true
+                            } else {
+                                onLoadExistingTickets()
+                                showVoucherDialog = true
+                            }
                         }
                     )
                     PrimaryActionTile(
@@ -421,7 +449,14 @@ fun HomeScreen(
                         icon = Icons.Default.TableChart,
                         color = AfroPurple,
                         modifier = Modifier.weight(1f).testTag("btn_quick_afrobox"),
-                        onClick = { selectedSite?.let(onOpenAfroBox) }
+                        onClick = {
+                            val targetSite = selectedSite ?: MikhmonSite(
+                                id = "default",
+                                name = "Passerelle / Équipement",
+                                ip = uiState.deviceIpInfo?.gatewayIp.orEmpty()
+                            )
+                            onOpenAfroBox(targetSite)
+                        }
                     )
                     CompactToolChip(
                         title = "WebFig",
@@ -462,7 +497,7 @@ fun HomeScreen(
                 ) {
                     CompactToolChip(
                         title = "Multi-WAN FAI",
-                        icon = Icons.Default.AltRoute,
+                        icon = Icons.AutoMirrored.Filled.AltRoute,
                         color = Color(0xFF0E7490),
                         modifier = Modifier.weight(1f).testTag("btn_quick_multi_wan"),
                         onClick = onOpenMultiWan
@@ -862,7 +897,7 @@ private fun DashboardHeroHeader(
                         color = Color.White
                     )
                     Text(
-                        text = "Gestion MikroTik · par AESOLTEC",
+                        text = "Couteau Suisse Réseaux & MikroTik · par AESOLTEC",
                         style = MaterialTheme.typography.labelMedium,
                         color = Color.White.copy(alpha = 0.85f)
                     )

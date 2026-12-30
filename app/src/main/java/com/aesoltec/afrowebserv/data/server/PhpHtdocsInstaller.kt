@@ -7,13 +7,9 @@ import java.io.File
 import java.io.FileInputStream
 import java.io.FileOutputStream
 import java.io.FileReader
-import java.io.FileWriter
 import java.io.InputStream
-import java.io.OutputStream
 import java.util.Locale
-import java.util.zip.ZipEntry
 import java.util.zip.ZipInputStream
-import java.util.zip.ZipOutputStream
 
 /**
  * Installs, patches, backs up and manages the real PHP Mikhmon instances
@@ -214,18 +210,6 @@ object PhpHtdocsInstaller {
         }
     }
 
-    fun backupConfigs(root: File, out: OutputStream) {
-        ZipOutputStream(out).use { zip ->
-            for (site in listSites(root)) {
-                val cfg = File(site, "include/config.php")
-                if (!cfg.isFile) continue
-                zip.putNextEntry(ZipEntry("${site.name}/include/config.php"))
-                FileInputStream(cfg).use { it.copyTo(zip) }
-                zip.closeEntry()
-            }
-        }
-    }
-
     fun restoreConfigs(source: InputStream, root: File, workDir: File): Int {
         workDir.deleteRecursively()
         workDir.mkdirs()
@@ -258,20 +242,6 @@ object PhpHtdocsInstaller {
         } finally {
             workDir.deleteRecursively()
         }
-    }
-
-    fun changeSite(root: File, site: File, newName: String?) {
-        val oldName = site.name
-        if (newName == null) {
-            site.deleteRecursively()
-        } else {
-            val trimmed = newName.trim()
-            val target = File(root, trimmed)
-            if (!trimmed.matches(Regex("[A-Za-z0-9_-]{1,40}")) || target.exists() || !site.renameTo(target)) {
-                throw IllegalArgumentException("Nom refusé ou déjà utilisé (lettres, chiffres, - et _)")
-            }
-        }
-        FileWriter(File(root, ".removed"), true).use { it.write("$oldName\n") }
     }
 
     private fun ensureRootIndexPhp(root: File) {

@@ -559,12 +559,6 @@ object LocalMikhmonServer {
         return "$base/$slug/"
     }
 
-    fun mikhmonUrlForSite(site: MikhmonSite, tab: String = "dashboard"): String {
-        val base = _status.value.baseUrl
-        val encodedId = URLEncoder.encode(site.id, "UTF-8")
-        return "$base/mikhmon?session=$encodedId&view=app&tab=$tab"
-    }
-
     private fun isPortAvailable(host: String, port: Int): Boolean {
         return try {
             ServerSocket().use { ss ->

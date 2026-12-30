@@ -78,14 +78,10 @@ import com.aesoltec.afrowebserv.ui.theme.AfroBackground
 import com.aesoltec.afrowebserv.ui.theme.AfroError
 import com.aesoltec.afrowebserv.ui.theme.AfroGreenContainer
 import com.aesoltec.afrowebserv.ui.theme.AfroGreenPrimary
-import com.aesoltec.afrowebserv.ui.theme.AfroInfo
-import com.aesoltec.afrowebserv.ui.theme.AfroInfoContainer
 import com.aesoltec.afrowebserv.ui.theme.AfroOutline
 import com.aesoltec.afrowebserv.ui.theme.AfroSuccess
 import com.aesoltec.afrowebserv.ui.theme.AfroTextInk
 import com.aesoltec.afrowebserv.ui.theme.AfroTextMuted
-import com.aesoltec.afrowebserv.ui.theme.AfroWarningBg
-import com.aesoltec.afrowebserv.ui.theme.AfroWarningText
 import com.aesoltec.afrowebserv.ui.theme.JetBrainsMonoFontFamily
 import kotlinx.coroutines.launch
 import java.util.Locale

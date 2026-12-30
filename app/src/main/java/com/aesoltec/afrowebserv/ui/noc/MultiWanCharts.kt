@@ -9,7 +9,6 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -19,7 +18,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.ShowChart
+import androidx.compose.material.icons.automirrored.filled.ShowChart
 import androidx.compose.material.icons.filled.StackedBarChart
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
@@ -113,7 +112,7 @@ fun MultiWanThroughputChartCard(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Icon(Icons.Default.ShowChart, contentDescription = null, tint = AfroGreenPrimary)
+                    Icon(Icons.AutoMirrored.Filled.ShowChart, contentDescription = null, tint = AfroGreenPrimary)
                     Column {
                         Text("Courbes Débit Multi-WAN Temps Réel", style = MaterialTheme.typography.titleSmall, color = AfroTextInk)
                         Text(

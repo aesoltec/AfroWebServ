@@ -5,7 +5,6 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -20,8 +19,10 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.automirrored.filled.List
+import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.DeleteOutline
 import androidx.compose.material.icons.filled.GraphicEq
-import androidx.compose.material.icons.filled.List
 import androidx.compose.material.icons.filled.Router
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material3.AlertDialog
@@ -171,7 +172,7 @@ fun AntennesScreen(
                         Spacer(modifier = Modifier.width(10.dp))
                         Text("Vérification de l'état en ligne…")
                     } else {
-                        Icon(Icons.Default.List, contentDescription = null, modifier = Modifier.size(20.dp))
+                        Icon(Icons.AutoMirrored.Filled.List, contentDescription = null, modifier = Modifier.size(20.dp))
                         Spacer(modifier = Modifier.width(8.dp))
                         Text("Mon parc d'antennes (état en ligne)", fontWeight = FontWeight.Bold, fontSize = 15.sp)
                     }
@@ -388,9 +389,23 @@ fun AntennesScreen(
                                     onOpenWeb("$scheme://${item.ip}")
                                 }
                             ) {
-                                Column(modifier = Modifier.padding(10.dp)) {
-                                    Text(item.ip, fontWeight = FontWeight.Bold, color = AfroGreenPrimary)
-                                    Text(item.info, fontSize = 12.sp, color = AfroTextInk)
+                                Row(
+                                    modifier = Modifier.padding(10.dp),
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Column(modifier = Modifier.weight(1f)) {
+                                        Text(item.ip, fontWeight = FontWeight.Bold, color = AfroGreenPrimary)
+                                        Text(item.info, fontSize = 12.sp, color = AfroTextInk)
+                                    }
+                                    IconButton(onClick = {
+                                        engine.saveToFleet(item.ip, item.info)
+                                    }) {
+                                        Icon(
+                                            Icons.Default.Add,
+                                            contentDescription = "Ajouter ${item.ip} au parc",
+                                            tint = AfroGreenPrimary
+                                        )
+                                    }
                                 }
                             }
                         }
@@ -440,9 +455,21 @@ fun AntennesScreen(
                                     }
                                     TextButton(onClick = {
                                         showFleetDialog = false
-                                        onOpenWeb("http://${item.ip}")
+                                        val scheme = if (item.name.contains("Ubiquiti", true) || item.name.contains("Grandstream", true) || item.name.contains("HTTPS", true)) "https" else "http"
+                                        onOpenWeb("$scheme://${item.ip}")
                                     }) {
                                         Text("Ouvrir", fontSize = 12.sp)
+                                    }
+                                    IconButton(onClick = {
+                                        engine.removeFromFleet(item.ip)
+                                        fleetList = fleetList.filterNot { it.ip == item.ip }
+                                    }) {
+                                        Icon(
+                                            Icons.Default.DeleteOutline,
+                                            contentDescription = "Retirer ${item.ip} du parc",
+                                            tint = Color(0xFFB71C1C),
+                                            modifier = Modifier.size(18.dp)
+                                        )
                                     }
                                 }
                             }

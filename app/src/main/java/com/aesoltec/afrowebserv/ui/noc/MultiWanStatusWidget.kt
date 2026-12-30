@@ -24,8 +24,8 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.AltRoute
+import androidx.compose.material.icons.automirrored.filled.OpenInNew
 import androidx.compose.material.icons.filled.History
-import androidx.compose.material.icons.filled.OpenInNew
 import androidx.compose.material.icons.filled.Radar
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material3.Card
@@ -33,7 +33,6 @@ import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
-import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -85,7 +84,7 @@ fun MultiWanLinkStatusWidget(
     lastUpdated: String = "",
     routerLabel: String = "",
     onRefresh: () -> Unit,
-    onOpenStudio: () -> Unit,
+    onOpenStudio: (() -> Unit)? = null,
     onOpenProbes: () -> Unit = {},
     onOpenFailoverLog: () -> Unit = {},
     modifier: Modifier = Modifier
@@ -189,11 +188,13 @@ fun MultiWanLinkStatusWidget(
                             Icon(Icons.Default.Refresh, contentDescription = "Rafraîchir état Multi-WAN", tint = AfroGreenPrimary)
                         }
                     }
-                    IconButton(
-                        onClick = onOpenStudio,
-                        modifier = Modifier.testTag("btn_widget_multiwan_studio")
-                    ) {
-                        Icon(Icons.Default.OpenInNew, contentDescription = "Ouvrir Studio Multi-WAN", tint = AfroInfo)
+                    if (onOpenStudio != null) {
+                        IconButton(
+                            onClick = onOpenStudio,
+                            modifier = Modifier.testTag("btn_widget_multiwan_studio")
+                        ) {
+                            Icon(Icons.AutoMirrored.Filled.OpenInNew, contentDescription = "Ouvrir Studio Multi-WAN", tint = AfroInfo)
+                        }
                     }
                 }
             }
@@ -206,16 +207,27 @@ fun MultiWanLinkStatusWidget(
                 ) {
                     Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         Text(
-                            text = liveStatus?.errorMessage ?: "Connectez un routeur MikroTik ou ouvrez le Studio Multi-WAN pour visualiser les jauges de trafic FAI en direct.",
+                            text = liveStatus?.errorMessage ?: "Connectez un routeur ou vérifiez vos sondes WAN pour visualiser les jauges de trafic FAI en direct.",
                             fontSize = 12.sp,
                             color = AfroTextMuted
                         )
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
-                            OutlinedButton(
-                                onClick = onOpenStudio,
-                                modifier = Modifier.weight(1f).height(48.dp)
-                            ) {
-                                Text("Studio Multi-WAN", fontSize = 12.sp)
+                            if (onOpenStudio != null) {
+                                OutlinedButton(
+                                    onClick = onOpenStudio,
+                                    modifier = Modifier.weight(1f).height(48.dp)
+                                ) {
+                                    Text("Studio Multi-WAN", fontSize = 12.sp)
+                                }
+                            } else {
+                                OutlinedButton(
+                                    onClick = onOpenProbes,
+                                    modifier = Modifier.weight(1f).height(48.dp)
+                                ) {
+                                    Icon(Icons.Default.Radar, contentDescription = null, modifier = Modifier.size(16.dp))
+                                    Spacer(modifier = Modifier.width(4.dp))
+                                    Text("Sondes WAN", fontSize = 12.sp)
+                                }
                             }
                             OutlinedButton(
                                 onClick = onOpenFailoverLog,

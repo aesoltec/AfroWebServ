@@ -16,7 +16,6 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -57,7 +56,6 @@ import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
-import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
@@ -121,7 +119,6 @@ import com.aesoltec.afrowebserv.ui.theme.AfroGoldDark
 import com.aesoltec.afrowebserv.ui.theme.AfroGreenContainer
 import com.aesoltec.afrowebserv.ui.theme.AfroGreenPrimary
 import com.aesoltec.afrowebserv.ui.theme.AfroInfo
-import com.aesoltec.afrowebserv.ui.theme.AfroInfoContainer
 import com.aesoltec.afrowebserv.ui.theme.AfroOutline
 import com.aesoltec.afrowebserv.ui.theme.AfroPurple
 import com.aesoltec.afrowebserv.ui.theme.AfroSuccess
@@ -1511,7 +1508,7 @@ private fun MultiWanLiveTab(
                 lastUpdated = throughputHistory.lastOrNull()?.timeLabel.orEmpty(),
                 routerLabel = site.name,
                 onRefresh = if (site.ip.isBlank()) onPickRouter else onRefresh,
-                onOpenStudio = { },
+                onOpenStudio = null,
                 onOpenProbes = onOpenProbeConfig,
                 onOpenFailoverLog = onOpenFailoverLog
             )

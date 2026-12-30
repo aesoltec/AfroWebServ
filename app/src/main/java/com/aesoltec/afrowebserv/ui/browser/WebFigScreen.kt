@@ -559,7 +559,7 @@ fun WebFigScreen(
                     }
                 },
                 update = { webView ->
-                    if (readyUrl != null && readyUrl != webView.url && urlText == readyUrl) {
+                    if (readyUrl != webView.url && urlText == readyUrl) {
                         webView.loadUrl(readyUrl)
                     }
                 },
