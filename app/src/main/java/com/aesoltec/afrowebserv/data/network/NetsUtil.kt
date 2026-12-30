@@ -53,7 +53,9 @@ object NetsUtil {
                     } ?: computedBroadcast
 
                     val ipStr = addr.hostAddress ?: ""
-                    val subnetStr = "${ipBytes[0].toInt() and 255}.${ipBytes[1].toInt() and 255}.${ipBytes[2].toInt() and 255}.0/24"
+                    val netInt = value and mask
+                    val netBytes = ByteBuffer.allocate(4).putInt(netInt).array()
+                    val subnetStr = "${netBytes[0].toInt() and 255}.${netBytes[1].toInt() and 255}.${netBytes[2].toInt() and 255}.${netBytes[3].toInt() and 255}/$prefix"
                     val isVpn = name.startsWith("tun") || name.startsWith("zt") ||
                         name.startsWith("ppp") || name.startsWith("wg")
 
@@ -188,7 +190,52 @@ object NetsUtil {
 
     fun getPrimaryPrefix(): String? {
         val preferred = getPrimaryWifiNetwork() ?: return null
-        return preferred.subnet.removeSuffix("0/24")
+        val ipPart = preferred.subnet.substringBefore('/')
+        val octets = ipPart.split('.')
+        return if (octets.size == 4) "${octets[0]}.${octets[1]}.${octets[2]}." else null
+    }
+
+    fun ipv4ToInt(ip: String): Int? {
+        val parts = ip.trim().split('.')
+        if (parts.size != 4) return null
+        var acc = 0
+        for (p in parts) {
+            val v = p.toIntOrNull() ?: return null
+            if (v !in 0..255) return null
+            acc = (acc shl 8) or v
+        }
+        return acc
+    }
+
+    fun netmaskToPrefixLength(netmask: String): Int? {
+        val mask = ipv4ToInt(netmask) ?: return null
+        var prefix = 0
+        var seenZero = false
+        for (bit in 31 downTo 0) {
+            val isOne = ((mask ushr bit) and 1) == 1
+            if (isOne) {
+                if (seenZero) return null
+                prefix++
+            } else {
+                seenZero = true
+            }
+        }
+        return prefix
+    }
+
+    fun isIpInSubnet(candidateIp: String, referenceIp: String, netmask: String?): Boolean {
+        val cand = ipv4ToInt(candidateIp) ?: return false
+        val ref = ipv4ToInt(referenceIp) ?: return false
+        val prefix = netmask?.let { netmaskToPrefixLength(it) }?.takeIf { it in 1..32 } ?: 24
+        val mask = if (prefix == 32) -1 else -1 shl (32 - prefix)
+        return (cand and mask) == (ref and mask)
+    }
+
+    fun computeBroadcastAddress(ip: String, netmask: String?): String? {
+        val addr = ipv4ToInt(ip) ?: return null
+        val mask = netmask?.let { ipv4ToInt(it) } ?: (-1 shl 8)
+        val bc = addr or mask.inv()
+        return "${(bc ushr 24) and 255}.${(bc ushr 16) and 255}.${(bc ushr 8) and 255}.${bc and 255}"
     }
 
     fun isSafeHostOrIp(rawHost: String): Boolean {
@@ -206,10 +253,20 @@ object NetsUtil {
             }
         }
 
-        // Strict IPv6 literal check (no leading '-' or spaces)
+        // Strict IPv6 literal check (RFC 4291 structure, no leading '-', at most one '::')
         val unwrapped = host.removePrefix("[").removeSuffix("]")
-        if (unwrapped.contains(':') && unwrapped.matches(Regex("""^[0-9a-fA-F:]+(%[A-Za-z0-9._-]+)?$"""))) {
-            return true
+        if (unwrapped.contains(':')) {
+            if (host.startsWith("[") != host.endsWith("]")) return false
+            val withoutZone = unwrapped.substringBefore('%')
+            val zone = unwrapped.substringAfter('%', "")
+            if (unwrapped.contains('%') && !zone.matches(Regex("""^[A-Za-z0-9._-]+$"""))) return false
+            if (!withoutZone.matches(Regex("""^[0-9a-fA-F:]+$"""))) return false
+            if (withoutZone.count { it == ':' } < 2 || withoutZone.contains(":::")) return false
+            val doubleColonCount = withoutZone.split("::").size - 1
+            if (doubleColonCount > 1) return false
+            val groups = withoutZone.split(':').filter { it.isNotEmpty() }
+            if (groups.any { it.length > 4 }) return false
+            return if (doubleColonCount == 0) groups.size == 8 else groups.size < 8
         }
 
         // RFC 1123 hostname

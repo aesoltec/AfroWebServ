@@ -406,7 +406,7 @@ object SubnetPortScannerEngine {
 
     suspend fun fetchMikroTikConnectedHosts(site: MikhmonSite): Pair<List<ScanTargetHost>, String?> =
         withContext(Dispatchers.IO) {
-            val client = RouterOsApiClient(site.ip, site.port, timeoutMs = 3000)
+            val client = RouterOsApiClient.forSite(site, timeoutMs = 3000)
             if (!client.connectAndLogin(site.user, site.pass)) {
                 client.close()
                 return@withContext emptyList<ScanTargetHost>() to "Routeur ${site.name} (${site.ip}) injoignable."

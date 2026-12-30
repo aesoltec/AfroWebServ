@@ -29,6 +29,7 @@ import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.Fingerprint
 import androidx.compose.material.icons.filled.GraphicEq
 import androidx.compose.material.icons.filled.History
+import androidx.compose.material.icons.filled.Hub
 import androidx.compose.material.icons.filled.Lan
 import androidx.compose.material.icons.filled.Language
 import androidx.compose.material.icons.filled.NotificationsActive
@@ -90,6 +91,7 @@ fun OutilsScreen(
     onExportDiagnosticReportCsv: () -> Unit = {},
     onOpenScriptRunner: () -> Unit = {},
     onOpenFleetDeploy: () -> Unit = {},
+    onOpenSnmpMonitor: () -> Unit = {},
     onOpenAppLockSettings: () -> Unit = {},
     onOpenFieldLog: () -> Unit = {},
     onOpenExpertAdvisor: () -> Unit = {},
@@ -149,6 +151,17 @@ fun OutilsScreen(
                 icon = Icons.Default.Speed,
                 testTag = "tool_health",
                 onClick = onOpenHealth
+            )
+        }
+
+        item {
+            ToolCard(
+                title = "Supervision SNMP Multi-Équipements",
+                subtitle = "Parc routeurs & switches (SNMPv1/v2c) · Découverte LAN · CPU, RAM & débit 64 bits Rx/Tx",
+                color = AfroInfo,
+                icon = Icons.Default.Hub,
+                testTag = "tool_snmp_monitor",
+                onClick = onOpenSnmpMonitor
             )
         }
 

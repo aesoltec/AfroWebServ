@@ -1,6 +1,8 @@
 package com.aesoltec.afrowebserv.data.network
 
 import android.content.Context
+import com.aesoltec.afrowebserv.data.mikhmon.MikhmonSite
+import com.aesoltec.afrowebserv.data.routeros.RouterOsApiClient
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.flow.Flow
@@ -39,6 +41,7 @@ enum class SpeedTestPreset(val label: String, val subtitle: String) {
     CLOUDFLARE_CDN("Internet CDN (Cloudflare)", "1.1.1.1 · CDN mondial très rapide"),
     FAST_NETFLIX("Fast.com (Netflix OCA)", "fast.com · Serveurs CDN Netflix temps réel"),
     OVH_BACKUP("Internet Secours (OVH EU)", "8.8.8.8 · Serveur test HTTP 10 Mo"),
+    MIKROTIK_ROUTER("MikroTik (API / BTest)", "Benchmark direct latence, jitter & débit /tool/bandwidth-test"),
     LAN_GATEWAY("Passerelle / Routeur LAN", "Latence & jitter vers votre routeur local"),
     CUSTOM("Cible personnalisée", "Domaine libre (ex: fast.com) ou URL HTTP/HTTPS brute")
 }
@@ -569,6 +572,263 @@ object SpeedTestEngine {
                     completedRecord = record
                 )
             )
+        }
+    }
+
+    /**
+     * Benchmarks directly against a registered MikroTik router over RouterOS API / API-SSL:
+     * 1) Latency & RFC 3550 jitter via RouterOS `/ping` (fallback to direct ICMP/TCP if target unreachable from router).
+     * 2) Optional live throughput benchmark via RouterOS `/tool/bandwidth-test` (TCP/UDP, receive/transmit/both).
+     * Never fabricates throughput values: reports real RouterOS traps/errors if BTest server is disabled.
+     */
+    fun runMikroTikBenchmarkFlow(
+        site: MikhmonSite,
+        btestTargetIp: String,
+        protocol: String = "tcp",
+        direction: String = "both",
+        durationSec: Int = 8,
+        btestUser: String = "",
+        btestPass: String = "",
+        includeThroughput: Boolean = true,
+        connectionType: String,
+        deviceIp: String
+    ): Flow<SpeedTestProgress> = channelFlow {
+        withContext(Dispatchers.IO) {
+            val testStartMs = System.currentTimeMillis()
+            val cleanRouterIp = site.ip.trim()
+            val cleanPeerIp = btestTargetIp.trim().ifBlank { cleanRouterIp }
+
+            if (cleanRouterIp.isBlank()) {
+                trySend(
+                    SpeedTestProgress(
+                        phase = SpeedTestPhase.ERROR,
+                        progressFraction = 0f,
+                        errorMessage = "Aucun routeur MikroTik valide sélectionné."
+                    )
+                )
+                return@withContext
+            }
+
+            trySend(
+                SpeedTestProgress(
+                    phase = SpeedTestPhase.LATENCY,
+                    progressFraction = 0.04f,
+                    statusDetail = "Connexion API RouterOS (${site.name} · $cleanRouterIp:${site.port})…"
+                )
+            )
+
+            val client = RouterOsApiClient.forSite(site, timeoutMs = 4500)
+            val loggedIn = client.connectAndLogin(site.user, site.pass)
+            if (!loggedIn) {
+                client.close()
+                trySend(
+                    SpeedTestProgress(
+                        phase = SpeedTestPhase.ERROR,
+                        progressFraction = 0f,
+                        errorMessage = "Connexion API MikroTik refusée sur $cleanRouterIp:${site.port}. Vérifiez identifiants/TLS."
+                    )
+                )
+                return@withContext
+            }
+
+            try {
+                val identity = runCatching { client.getSystemIdentity() }.getOrDefault(site.name)
+                val probeTarget = if (cleanPeerIp != cleanRouterIp) cleanPeerIp else cleanRouterIp
+                val probeResults = mutableListOf<Double?>()
+                val validRtts = mutableListOf<Double>()
+
+                // 1) Latency & jitter burst directly via RouterOS /ping (in 2 bursts of 4 = 8 probes)
+                for (burst in 1..2) {
+                    if (!currentCoroutineContext().isActive) return@withContext
+                    val rosPings = client.runRouterPing(probeTarget, count = 4)
+                    if (rosPings.isNotEmpty()) {
+                        rosPings.forEach { sample ->
+                            probeResults.add(sample.timeMs)
+                            if (sample.timeMs != null) validRtts.add(sample.timeMs)
+                        }
+                    } else {
+                        // Direct mobile fallback if router /ping returned empty
+                        repeat(4) {
+                            val rtt = probeLatencyMs(cleanRouterIp, site.port)
+                            probeResults.add(rtt)
+                            if (rtt != null) validRtts.add(rtt)
+                        }
+                    }
+                    val avg = validRtts.takeIf { it.isNotEmpty() }?.average()
+                    val jitter = computeRfcJitter(validRtts)
+                    val loss = if (probeResults.isEmpty()) 0.0
+                    else ((probeResults.size - validRtts.size).toDouble() / probeResults.size) * 100.0
+                    trySend(
+                        SpeedTestProgress(
+                            phase = SpeedTestPhase.LATENCY,
+                            progressFraction = if (includeThroughput) burst * 0.12f else burst * 0.5f,
+                            pingAvgMs = avg,
+                            pingMinMs = validRtts.minOrNull(),
+                            pingMaxMs = validRtts.maxOrNull(),
+                            jitterMs = jitter,
+                            packetLossPct = loss,
+                            latencyProbesMs = probeResults.toList(),
+                            statusDetail = "Ping RouterOS ($identity) ${probeResults.size}/8 vers $probeTarget…"
+                        )
+                    )
+                }
+
+                val finalPingAvg = validRtts.takeIf { it.isNotEmpty() }?.average() ?: 0.0
+                val finalPingMin = validRtts.minOrNull() ?: 0.0
+                val finalPingMax = validRtts.maxOrNull() ?: 0.0
+                val finalJitter = computeRfcJitter(validRtts) ?: 0.0
+                val finalLossPct = if (probeResults.isEmpty()) 0.0
+                else ((probeResults.size - validRtts.size).toDouble() / probeResults.size) * 100.0
+
+                val recordedSamples = mutableListOf<ThroughputSample>()
+                var rxAvgMbps = 0.0
+                var txAvgMbps = 0.0
+                var peakRxMbps = 0.0
+                var peakTxMbps = 0.0
+                var lostPkts = 0L
+                var note = ""
+
+                // 2) Live RouterOS /tool/bandwidth-test stream
+                if (includeThroughput) {
+                    val safeDir = direction.lowercase(Locale.ROOT)
+                    val clampedDur = durationSec.coerceIn(3, 20)
+                    val totalDurMs = clampedDur * 1000L
+
+                    trySend(
+                        SpeedTestProgress(
+                            phase = if (safeDir == "transmit") SpeedTestPhase.UPLOAD else SpeedTestPhase.DOWNLOAD,
+                            progressFraction = 0.28f,
+                            pingAvgMs = finalPingAvg,
+                            pingMinMs = finalPingMin,
+                            pingMaxMs = finalPingMax,
+                            jitterMs = finalJitter,
+                            packetLossPct = finalLossPct,
+                            latencyProbesMs = probeResults.toList(),
+                            statusDetail = "Bandwidth-Test ${protocol.uppercase(Locale.ROOT)} ($safeDir) $identity → $cleanPeerIp…"
+                        )
+                    )
+
+                    val flowContext = currentCoroutineContext()
+                    val (okBtest, errMsg) = client.streamBandwidthTest(
+                        targetAddress = cleanPeerIp,
+                        direction = safeDir,
+                        protocol = protocol,
+                        durationSec = clampedDur,
+                        remoteUser = btestUser,
+                        remotePassword = btestPass,
+                        isActiveCheck = { flowContext.isActive },
+                        onSample = { s ->
+                            val rxCur = s.rxCurrentBps / 1_000_000.0
+                            val txCur = s.txCurrentBps / 1_000_000.0
+                            val rxAvg = s.rxTotalAvgBps / 1_000_000.0
+                            val txAvg = s.txTotalAvgBps / 1_000_000.0
+                            if (rxCur > peakRxMbps) peakRxMbps = rxCur
+                            if (txCur > peakTxMbps) peakTxMbps = txCur
+                            if (rxAvg > 0.0) rxAvgMbps = rxAvg else if (rxCur > 0.0) rxAvgMbps = rxCur
+                            if (txAvg > 0.0) txAvgMbps = txAvg else if (txCur > 0.0) txAvgMbps = txCur
+                            if (s.lostPackets > lostPkts) lostPkts = s.lostPackets
+
+                            if (safeDir != "transmit" && (rxCur > 0.0 || s.rxCurrentBps == 0.0 && rxAvg > 0.0)) {
+                                recordedSamples.add(ThroughputSample(s.elapsedMs, rxCur, SpeedTestDirection.DOWNLOAD))
+                            }
+                            if (safeDir != "receive" && (txCur > 0.0 || s.txCurrentBps == 0.0 && txAvg > 0.0)) {
+                                recordedSamples.add(ThroughputSample(s.elapsedMs, txCur, SpeedTestDirection.UPLOAD))
+                            }
+
+                            val frac = (s.elapsedMs.toFloat() / totalDurMs).coerceIn(0f, 1f)
+                            val phase = if (safeDir == "transmit") SpeedTestPhase.UPLOAD else SpeedTestPhase.DOWNLOAD
+                            val gauge = if (safeDir == "transmit") txCur else if (rxCur > 0.0) rxCur else txCur
+                            trySend(
+                                SpeedTestProgress(
+                                    phase = phase,
+                                    progressFraction = 0.25f + frac * 0.72f,
+                                    currentMbps = gauge,
+                                    pingAvgMs = finalPingAvg,
+                                    pingMinMs = finalPingMin,
+                                    pingMaxMs = finalPingMax,
+                                    jitterMs = finalJitter,
+                                    packetLossPct = finalLossPct,
+                                    downloadMbps = rxAvgMbps,
+                                    uploadMbps = txAvgMbps,
+                                    peakDownloadMbps = peakRxMbps,
+                                    peakUploadMbps = peakTxMbps,
+                                    samples = recordedSamples.toList(),
+                                    latencyProbesMs = probeResults.toList(),
+                                    statusDetail = String.format(
+                                        Locale.ROOT,
+                                        "BTest %s %s · Rx %.1f / Tx %.1f Mbps%s",
+                                        protocol.uppercase(Locale.ROOT),
+                                        s.status.ifBlank { "en cours" },
+                                        rxCur,
+                                        txCur,
+                                        if (lostPkts > 0) " · pertes $lostPkts" else ""
+                                    )
+                                )
+                            )
+                        }
+                    )
+
+                    if (!okBtest) {
+                        note = "BTest: ${errMsg ?: "non disponible"} (activez /tool bandwidth-server set enabled=yes sur la cible)"
+                    } else if (lostPkts > 0) {
+                        note = "Paquets UDP perdus (BTest): $lostPkts"
+                    } else {
+                        note = "RouterOS BTest ${protocol.uppercase(Locale.ROOT)} ($safeDir) via $identity"
+                    }
+                } else {
+                    note = "Ping & Jitter RouterOS ($identity) seul"
+                }
+
+                val totalDurationMs = (System.currentTimeMillis() - testStartMs).coerceAtLeast(1L)
+                val estDownBytes = ((rxAvgMbps * 1_000_000.0 / 8.0) * durationSec).toLong().coerceAtLeast(0L)
+                val estUpBytes = ((txAvgMbps * 1_000_000.0 / 8.0) * durationSec).toLong().coerceAtLeast(0L)
+                val record = SpeedTestRecord(
+                    id = "st_mt_${System.currentTimeMillis()}",
+                    timestampMs = testStartMs,
+                    targetLabel = "MikroTik $identity → $cleanPeerIp",
+                    pingHost = probeTarget,
+                    connectionType = "$connectionType (RouterOS API)",
+                    deviceIp = deviceIp,
+                    pingAvgMs = finalPingAvg,
+                    pingMinMs = finalPingMin,
+                    pingMaxMs = finalPingMax,
+                    jitterMs = finalJitter,
+                    packetLossPct = finalLossPct,
+                    downloadMbps = rxAvgMbps,
+                    uploadMbps = txAvgMbps,
+                    peakDownloadMbps = peakRxMbps.coerceAtLeast(rxAvgMbps),
+                    peakUploadMbps = peakTxMbps.coerceAtLeast(txAvgMbps),
+                    bytesDownloaded = if (includeThroughput) estDownBytes else 0L,
+                    bytesUploaded = if (includeThroughput) estUpBytes else 0L,
+                    durationMs = totalDurationMs,
+                    samples = recordedSamples.toList(),
+                    note = note
+                )
+
+                trySend(
+                    SpeedTestProgress(
+                        phase = SpeedTestPhase.COMPLETED,
+                        progressFraction = 1f,
+                        currentMbps = 0.0,
+                        pingAvgMs = finalPingAvg,
+                        pingMinMs = finalPingMin,
+                        pingMaxMs = finalPingMax,
+                        jitterMs = finalJitter,
+                        packetLossPct = finalLossPct,
+                        downloadMbps = rxAvgMbps,
+                        uploadMbps = txAvgMbps,
+                        peakDownloadMbps = record.peakDownloadMbps,
+                        peakUploadMbps = record.peakUploadMbps,
+                        bytesTransferred = record.bytesDownloaded + record.bytesUploaded,
+                        samples = recordedSamples.toList(),
+                        latencyProbesMs = probeResults.toList(),
+                        statusDetail = "Terminé · $note",
+                        completedRecord = record
+                    )
+                )
+            } finally {
+                client.close()
+            }
         }
     }
 

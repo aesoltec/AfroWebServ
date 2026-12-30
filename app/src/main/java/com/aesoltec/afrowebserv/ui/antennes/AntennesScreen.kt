@@ -197,7 +197,7 @@ fun AntennesScreen(
                             val sites = repo.getSites().filter { it.ip.isNotBlank() }
                             val target = sites.firstOrNull { it.id == repo.getSelectedSiteId() } ?: sites.firstOrNull()
                             if (target != null) {
-                                val client = RouterOsApiClient(target.ip, target.port, timeoutMs = 2600)
+                                val client = RouterOsApiClient.forSite(target, timeoutMs = 2600)
                                 if (client.connectAndLogin(target.user, target.pass)) {
                                     val classic = client.queryMaps("/interface/wireless/registration-table/print")
                                     val wifiV7 = if (classic.isEmpty()) client.queryMaps("/interface/wifi/registration-table/print") else emptyList()

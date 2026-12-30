@@ -139,7 +139,7 @@ fun BackupsTerminalScreen(
         isRunningCmd = true
         terminalOutput = "Exécution : ${words.joinToString(" ")} …"
         scope.launch {
-            val client = RouterOsApiClient(site.ip, site.port)
+            val client = RouterOsApiClient.forSite(site)
             if (!client.connectAndLogin(site.user, site.pass)) {
                 terminalOutput = "ERREUR : Impossible de se connecter à ${site.ip}:${site.port}"
             } else {

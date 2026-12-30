@@ -107,6 +107,13 @@ class LocalServerService : Service() {
         return START_STICKY
     }
 
+    override fun onTimeout(startId: Int, fgsType: Int) {
+        LocalMikhmonServer.stop()
+        releaseLocks()
+        stopForeground(STOP_FOREGROUND_REMOVE)
+        stopSelf(startId)
+    }
+
     override fun onDestroy() {
         statusObserverJob?.cancel()
         statusObserverJob = null

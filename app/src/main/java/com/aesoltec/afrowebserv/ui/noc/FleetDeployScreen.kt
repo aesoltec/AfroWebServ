@@ -162,7 +162,7 @@ fun FleetDeployScreen(
                                 scope.launch {
                                     targets.map { site ->
                                         async {
-                                            val client = RouterOsApiClient(site.ip, site.port, timeoutMs = 3000)
+                                            val client = RouterOsApiClient.forSite(site, timeoutMs = 3000)
                                             val res = if (!client.connectAndLogin(site.user, site.pass)) {
                                                 FleetResult(false, "API injoignable")
                                             } else {

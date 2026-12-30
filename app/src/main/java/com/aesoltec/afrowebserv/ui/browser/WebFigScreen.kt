@@ -376,7 +376,7 @@ fun WebFigScreen(
                         val webViewRef = this
                         CookieManager.getInstance().apply {
                             setAcceptCookie(true)
-                            setAcceptThirdPartyCookies(webViewRef, true)
+                            setAcceptThirdPartyCookies(webViewRef, false)
                         }
                         if (isLocalMikhmon) {
                             clearCache(false)
@@ -384,6 +384,9 @@ fun WebFigScreen(
 
                         val mainHandler = Handler(Looper.getMainLooper())
                         var localhostRetries = 0
+                        val lastLoadedHost = java.util.concurrent.atomic.AtomicReference<String?>(
+                            runCatching { Uri.parse(readyUrl).host }.getOrNull()
+                        )
 
                         // JavascriptInterface executes on JavaBridge background thread -> expose ONLY on local AfroWebServ/Mikhmon origin
                         if (isLocalMikhmon) {
@@ -405,7 +408,11 @@ fun WebFigScreen(
                                 }
 
                                 @JavascriptInterface
-                                fun networks(): String = NetsUtil.getNetworksJson()
+                                fun networks(): String {
+                                    val host = lastLoadedHost.get()
+                                    if (host != "127.0.0.1" && host != "localhost") return "[]"
+                                    return NetsUtil.getNetworksJson()
+                                }
 
                                 @JavascriptInterface
                                 fun print() {
@@ -433,6 +440,9 @@ fun WebFigScreen(
                                 val uri = request?.url ?: return false
                                 if (uri.scheme == "http" || uri.scheme == "https") {
                                     urlText = uri.toString()
+                                    if (request.isForMainFrame) {
+                                        lastLoadedHost.set(uri.host)
+                                    }
                                     return false
                                 }
                                 try {
@@ -441,11 +451,19 @@ fun WebFigScreen(
                                 return true
                             }
 
+                            override fun onPageStarted(view: WebView?, url: String?, favicon: android.graphics.Bitmap?) {
+                                super.onPageStarted(view, url, favicon)
+                                if (!url.isNullOrBlank()) {
+                                    lastLoadedHost.set(runCatching { Uri.parse(url).host }.getOrNull())
+                                }
+                            }
+
                             override fun onPageFinished(view: WebView?, url: String?) {
                                 super.onPageFinished(view, url)
                                 CookieManager.getInstance().flush()
                                 if (!url.isNullOrBlank()) {
                                     urlText = url
+                                    lastLoadedHost.set(runCatching { Uri.parse(url).host }.getOrNull())
                                 }
                             }
 

@@ -658,7 +658,7 @@ object MultiWanMonitorEngine {
         if (runIcmp && profile.icmpTargetHost.isNotBlank()) {
             var routerTested = false
             if (site != null && site.ip.isNotBlank()) {
-                val client = RouterOsApiClient(site.ip, site.port, timeoutMs = 4000)
+                val client = RouterOsApiClient.forSite(site, timeoutMs = 4000)
                 if (client.connectAndLogin(site.user, site.pass)) {
                     routerTested = true
                     val samples = runCatching {
@@ -801,7 +801,7 @@ object MultiWanMonitorEngine {
         profiles: List<WanProbeProfile>
     ): Pair<Boolean, String> = withContext(Dispatchers.IO) {
         if (site.ip.isBlank()) return@withContext false to "IP MikroTik manquante"
-        val client = RouterOsApiClient(site.ip, site.port, timeoutMs = 4500)
+        val client = RouterOsApiClient.forSite(site, timeoutMs = 4500)
         if (!client.connectAndLogin(site.user, site.pass)) {
             client.close()
             return@withContext false to "Connexion API refusée sur ${site.ip}:${site.port}"
@@ -982,7 +982,7 @@ object MultiWanMonitorEngine {
 
                     if (rule.sendRouterOsLog && site != null && site.ip.isNotBlank()) {
                         runCatching {
-                            val client = RouterOsApiClient(site.ip, site.port, timeoutMs = 2500)
+                            val client = RouterOsApiClient.forSite(site, timeoutMs = 2500)
                             if (client.connectAndLogin(site.user, site.pass)) {
                                 val topic = if (severity == "INFO") "info" else "warning"
                                 client.executeRawSentence(listOf("/log/$topic", "=message=[AfroMultiWan Alert] $message"))

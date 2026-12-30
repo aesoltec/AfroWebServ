@@ -102,7 +102,7 @@ fun SecurityAuditScreen(
         isBusy = true
         feedbackMsg = null
         scope.launch {
-            val client = RouterOsApiClient(site.ip, site.port)
+            val client = RouterOsApiClient.forSite(site)
             val okLogin = client.connectAndLogin(site.user, site.pass)
             if (okLogin) {
                 val (ok, msg) = client.executeRawSentence(cmd)

@@ -380,16 +380,25 @@ class AutoBackupWorker(
 
         val summary = "$okCount OK, $errCount erreur(s)" +
             if (retention.prunedCount > 0) " · ${retention.prunedCount} purgé(s)" else ""
-        val nm = ctx.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
-        nm.notify(
-            RESULT_NOTIF_ID,
-            NotificationCompat.Builder(ctx, CH_RESULT)
-                .setSmallIcon(R.mipmap.ic_launcher)
-                .setContentTitle("Sauvegarde MikroTik terminée")
-                .setContentText(summary)
-                .setAutoCancel(true)
-                .build()
-        )
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU ||
+            androidx.core.content.ContextCompat.checkSelfPermission(
+                ctx,
+                android.Manifest.permission.POST_NOTIFICATIONS
+            ) == android.content.pm.PackageManager.PERMISSION_GRANTED
+        ) {
+            val nm = ctx.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+            runCatching {
+                nm.notify(
+                    RESULT_NOTIF_ID,
+                    NotificationCompat.Builder(ctx, CH_RESULT)
+                        .setSmallIcon(R.mipmap.ic_launcher)
+                        .setContentTitle("Sauvegarde MikroTik terminée")
+                        .setContentText(summary)
+                        .setAutoCancel(true)
+                        .build()
+                )
+            }
+        }
         return Result.success()
     }
 

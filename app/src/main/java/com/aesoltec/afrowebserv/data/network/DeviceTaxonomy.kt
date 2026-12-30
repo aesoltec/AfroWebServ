@@ -59,7 +59,7 @@ object DeviceTaxonomy {
     private val apAndAntennaKeywords = listOf(
         "ubiquiti", "ubnt", "unifi", "airos", "airmax", "nanostation", "powerbeam",
         "litebeam", "rocket", "cambium", "epmp", "mimosa", "eap", "omada",
-        "cap ", "wap", "wac", "enGenius", "engenius", "ruckus", "access point",
+        "cap", "wap", "wac", "engenius", "ruckus", "access point",
         "repeater", "répéteur", "extender", "mesh", "decos", "deco"
     )
 
@@ -93,7 +93,7 @@ object DeviceTaxonomy {
     private val phoneKeywords = listOf(
         "iphone", "ipad", "android", "samsung", "xiaomi", "redmi", "poco", "oppo",
         "vivo", "realme", "tecno", "infinix", "itel", "oneplus", "pixel", "honor",
-        "motorola", "phone", "tablet", "adresse privée"
+        "motorola", "phone", "tablet"
     )
 
     private val pcKeywords = listOf(
@@ -101,6 +101,20 @@ object DeviceTaxonomy {
         "thinkpad", "latitude", "inspiron", "pavilion", "elitebook", "lenovo", "acer",
         "msi", "gigabyte", "apple", "macos"
     )
+
+    private val shortBoundaryRegexCache = mutableMapOf<String, Regex>()
+
+    private fun containsKeyword(text: String, keyword: String): Boolean {
+        val k = keyword.lowercase(Locale.ROOT)
+        return if (k.length <= 4 && k.all { it.isLetterOrDigit() }) {
+            val regex = synchronized(shortBoundaryRegexCache) {
+                shortBoundaryRegexCache.getOrPut(k) { Regex("""\b${Regex.escape(k)}\b""") }
+            }
+            regex.containsMatchIn(text)
+        } else {
+            text.contains(k)
+        }
+    }
 
     /**
      * Evaluates whether a host has DHCP-broadcasting capability based on
@@ -114,7 +128,7 @@ object DeviceTaxonomy {
         if (host.ports.contains(67) || host.ports.contains(68)) {
             reasons.add("Port DHCP 67/68 exposé")
         }
-        if (text.contains("internetgatewaydevice") || text.contains("wanconnectiondevice") || text.contains("igd")) {
+        if (text.contains("internetgatewaydevice") || text.contains("wanconnectiondevice") || containsKeyword(text, "igd")) {
             reasons.add("UPnP passerelle (IGD)")
         }
         if (host.ports.contains(53) && (host.ports.contains(80) || host.ports.contains(443) || host.ports.contains(8080))) {
@@ -126,7 +140,7 @@ object DeviceTaxonomy {
         if (host.isMikroTik || host.ports.contains(8291) || host.ports.contains(8728)) {
             reasons.add("Routeur MikroTik (RouterOS)")
         }
-        val matchedBrand = routerOrDhcpBrands.firstOrNull { text.contains(it) }
+        val matchedBrand = routerOrDhcpBrands.firstOrNull { containsKeyword(text, it) }
         if (matchedBrand != null && reasons.isEmpty() && (host.hasWeb || host.ports.contains(53) || host.ports.contains(22) || host.ports.contains(23))) {
             reasons.add("Équipement routeur/box (${matchedBrand.uppercase(Locale.ROOT)})")
         }
@@ -135,7 +149,7 @@ object DeviceTaxonomy {
                 reasons.add("IP typique passerelle/box")
             }
         }
-        if (text.contains("router") || text.contains("routeur") || text.contains("gateway") || text.contains("box")) {
+        if (containsKeyword(text, "router") || containsKeyword(text, "routeur") || containsKeyword(text, "gateway") || containsKeyword(text, "box")) {
             if (reasons.isEmpty()) reasons.add("Signature routeur/box")
         }
         return if (reasons.isEmpty()) null else reasons.distinct().take(2).joinToString(" · ")
@@ -189,14 +203,14 @@ object DeviceTaxonomy {
             dhcpStatus == DhcpStatus.AUTHORIZED -> NetworkDeviceType.ROUTER_GATEWAY
             dhcpStatus == DhcpStatus.CAPABLE_IDLE -> NetworkDeviceType.DHCP_CAPABLE
             isGateway -> NetworkDeviceType.ROUTER_GATEWAY
-            switchKeywords.any { text.contains(it) } -> NetworkDeviceType.SWITCH
-            host.ports.contains(554) || cameraKeywords.any { text.contains(it) } -> NetworkDeviceType.CAMERA_IOT
-            host.ports.contains(9100) || host.ports.contains(631) || printerKeywords.any { text.contains(it) } -> NetworkDeviceType.PRINTER
-            host.ports.contains(5060) || voipKeywords.any { text.contains(it) } -> NetworkDeviceType.VOIP_PHONE
-            apAndAntennaKeywords.any { text.contains(it) } -> NetworkDeviceType.ACCESS_POINT
-            host.ports.contains(3306) || host.ports.contains(5432) || host.ports.contains(6379) || serverKeywords.any { text.contains(it) } -> NetworkDeviceType.SERVER_NAS
-            host.ports.contains(62078) || host.ports.contains(5555) || phoneKeywords.any { text.contains(it) } -> NetworkDeviceType.PHONE_TABLET
-            host.ports.contains(445) || host.ports.contains(3389) || host.ports.contains(139) || host.ports.contains(5900) || pcKeywords.any { text.contains(it) } -> NetworkDeviceType.COMPUTER_PC
+            switchKeywords.any { containsKeyword(text, it) } -> NetworkDeviceType.SWITCH
+            host.ports.contains(554) || cameraKeywords.any { containsKeyword(text, it) } -> NetworkDeviceType.CAMERA_IOT
+            host.ports.contains(9100) || host.ports.contains(631) || printerKeywords.any { containsKeyword(text, it) } -> NetworkDeviceType.PRINTER
+            host.ports.contains(5060) || voipKeywords.any { containsKeyword(text, it) } -> NetworkDeviceType.VOIP_PHONE
+            apAndAntennaKeywords.any { containsKeyword(text, it) } -> NetworkDeviceType.ACCESS_POINT
+            host.ports.contains(3306) || host.ports.contains(5432) || host.ports.contains(6379) || serverKeywords.any { containsKeyword(text, it) } -> NetworkDeviceType.SERVER_NAS
+            host.ports.contains(62078) || host.ports.contains(5555) || phoneKeywords.any { containsKeyword(text, it) } -> NetworkDeviceType.PHONE_TABLET
+            host.ports.contains(445) || host.ports.contains(3389) || host.ports.contains(139) || host.ports.contains(5900) || pcKeywords.any { containsKeyword(text, it) } -> NetworkDeviceType.COMPUTER_PC
             host.isMikroTik -> NetworkDeviceType.ROUTER_GATEWAY
             host.ttl in 65..128 -> NetworkDeviceType.COMPUTER_PC
             else -> NetworkDeviceType.UNKNOWN

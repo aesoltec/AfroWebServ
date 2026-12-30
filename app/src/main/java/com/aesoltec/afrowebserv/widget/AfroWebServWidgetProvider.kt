@@ -3,6 +3,7 @@ package com.aesoltec.afrowebserv.widget
 import android.app.PendingIntent
 import android.appwidget.AppWidgetManager
 import android.appwidget.AppWidgetProvider
+import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
 import android.widget.RemoteViews
@@ -11,22 +12,34 @@ import com.aesoltec.afrowebserv.R
 import com.aesoltec.afrowebserv.data.mikhmon.MikhmonRepository
 import com.aesoltec.afrowebserv.data.routeros.WatchdogStore
 import com.aesoltec.afrowebserv.data.server.LocalMikhmonServer
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
 
 class AfroWebServWidgetProvider : AppWidgetProvider() {
 
     override fun onUpdate(context: Context, appWidgetManager: AppWidgetManager, appWidgetIds: IntArray) {
-        for (id in appWidgetIds) {
-            updateWidget(context, appWidgetManager, id)
+        val pending = goAsync()
+        val appCtx = context.applicationContext
+        CoroutineScope(Dispatchers.IO).launch {
+            try {
+                for (id in appWidgetIds) {
+                    updateWidget(appCtx, appWidgetManager, id)
+                }
+            } finally {
+                pending.finish()
+            }
         }
     }
 
     override fun onReceive(context: Context, intent: Intent) {
-        super.onReceive(context, intent)
         if (intent.action == ACTION_REFRESH) {
             val mgr = AppWidgetManager.getInstance(context)
-            val ids = mgr.getAppWidgetIds(android.content.ComponentName(context, AfroWebServWidgetProvider::class.java))
+            val ids = mgr.getAppWidgetIds(ComponentName(context, AfroWebServWidgetProvider::class.java))
             onUpdate(context, mgr, ids)
+            return
         }
+        super.onReceive(context, intent)
     }
 
     companion object {
@@ -36,7 +49,7 @@ class AfroWebServWidgetProvider : AppWidgetProvider() {
             val views = RemoteViews(context.packageName, R.layout.widget_afrowebserv)
             val srvStatus = LocalMikhmonServer.status.value
             val serverUp = srvStatus.isRunning
-            val sitesCount = MikhmonRepository(context).getSites().size
+            val sitesCount = runCatching { MikhmonRepository(context).getSites().size }.getOrDefault(0)
             val clientsCount = WatchdogStore.getLastActiveClients(context)
             val alertsCount = WatchdogStore.getAlerts(context).size
 

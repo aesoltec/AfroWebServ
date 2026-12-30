@@ -148,7 +148,7 @@ fun AfroBoxScreen(
                 isConnecting = true
                 connectionError = null
             }
-            val client = RouterOsApiClient(site.ip, site.port)
+            val client = RouterOsApiClient.forSite(site)
             val ok = client.connectAndLogin(site.user, site.pass)
             if (ok) {
                 sysResource = client.getSystemResource()
@@ -328,7 +328,7 @@ fun AfroBoxScreen(
                         pppSessions = pppActive,
                         onDisconnectHotspot = { id ->
                             scope.launch {
-                                val client = RouterOsApiClient(site.ip, site.port)
+                                val client = RouterOsApiClient.forSite(site)
                                 if (client.connectAndLogin(site.user, site.pass)) {
                                     client.removeActiveUser(id)
                                     activeUsers.removeAll { it.id == id }
@@ -338,7 +338,7 @@ fun AfroBoxScreen(
                         },
                         onBypassHost = { host ->
                             scope.launch {
-                                val client = RouterOsApiClient(site.ip, site.port)
+                                val client = RouterOsApiClient.forSite(site)
                                 if (client.connectAndLogin(site.user, site.pass)) {
                                     val ok = client.addHotspotIpBinding(host.macAddress, host.address, "bypassed")
                                     if (ok) {
@@ -351,7 +351,7 @@ fun AfroBoxScreen(
                         },
                         onDisconnectPpp = { id ->
                             scope.launch {
-                                val client = RouterOsApiClient(site.ip, site.port)
+                                val client = RouterOsApiClient.forSite(site)
                                 if (client.connectAndLogin(site.user, site.pass)) {
                                     client.removePppActive(id)
                                     pppActive.removeAll { it.id == id }
@@ -375,7 +375,7 @@ fun AfroBoxScreen(
                         onAddUsers = { showAddUserDialog = true },
                         onDeleteUser = { id ->
                             scope.launch {
-                                val client = RouterOsApiClient(site.ip, site.port)
+                                val client = RouterOsApiClient.forSite(site)
                                 if (client.connectAndLogin(site.user, site.pass)) {
                                     client.removeHotspotUser(id)
                                     hotspotUsers.removeAll { it.id == id }
@@ -438,7 +438,7 @@ fun AfroBoxScreen(
                         val count = (countText.toIntOrNull() ?: 1).coerceIn(1, 100)
                         showAddUserDialog = false
                         scope.launch {
-                            val client = RouterOsApiClient(site.ip, site.port)
+                            val client = RouterOsApiClient.forSite(site)
                             if (client.connectAndLogin(site.user, site.pass)) {
                                 val rnd = SecureRandom()
                                 for (i in 1..count) {
@@ -570,7 +570,7 @@ fun AfroBoxScreen(
                         if (words.isEmpty()) return@Button
                         isRunning = true
                         scope.launch {
-                            val client = RouterOsApiClient(site.ip, site.port)
+                            val client = RouterOsApiClient.forSite(site)
                             if (client.connectAndLogin(site.user, site.pass)) {
                                 val (ok, msg) = client.executeRawSentence(words)
                                 outputText = if (ok) "✓ Succès ($msg)" else "⚠ $msg"

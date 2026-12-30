@@ -59,12 +59,27 @@ class MikhmonRepository(context: Context) {
         prefs.edit().putString("selected_site_id", id).apply()
     }
 
+    @Volatile
+    var lastDecryptError: Boolean = false
+        private set
+
     fun getSites(): List<MikhmonSite> {
-        val rawStored = prefs.getString("sites_json", null) ?: return DEFAULT_SITES
+        val rawStored = prefs.getString("sites_json", null) ?: run {
+            lastDecryptError = false
+            return DEFAULT_SITES
+        }
         val wasEncrypted = KeystorePrefsCrypto.isEncryptedValue(rawStored)
         val json = if (wasEncrypted) {
-            KeystorePrefsCrypto.decrypt(rawStored) ?: return DEFAULT_SITES
+            val decrypted = KeystorePrefsCrypto.decrypt(rawStored)
+            if (decrypted == null) {
+                lastDecryptError = true
+                android.util.Log.e("MikhmonRepository", "Keystore decryption failed; preserving stored blob.")
+                return emptyList()
+            }
+            lastDecryptError = false
+            decrypted
         } else {
+            lastDecryptError = false
             rawStored
         }
         return try {
@@ -102,12 +117,17 @@ class MikhmonRepository(context: Context) {
                 saveSites(finalList)
             }
             finalList
-        } catch (_: Exception) {
+        } catch (e: Exception) {
+            android.util.Log.e("MikhmonRepository", "Failed to parse stored sites: ${e.message}")
             DEFAULT_SITES
         }
     }
 
-    fun saveSites(sites: List<MikhmonSite>) {
+    fun saveSites(sites: List<MikhmonSite>, forceOverwrite: Boolean = false): Boolean {
+        if (lastDecryptError && !forceOverwrite) {
+            android.util.Log.e("MikhmonRepository", "Refusing to overwrite undecryptable encrypted sites blob.")
+            return false
+        }
         val array = JSONArray()
         for (s in sites) {
             val obj = JSONObject()
@@ -123,9 +143,14 @@ class MikhmonRepository(context: Context) {
             obj.put("useTls", s.useTls)
             array.put(obj)
         }
-        val payload = runCatching { KeystorePrefsCrypto.encrypt(array.toString()) }
-            .getOrElse { array.toString() }
-        prefs.edit().putString("sites_json", payload).apply()
+        val encrypted = runCatching { KeystorePrefsCrypto.encrypt(array.toString()) }
+            .onFailure { err ->
+                android.util.Log.e("MikhmonRepository", "Keystore encryption failed; aborting save to avoid plaintext storage: ${err.message}")
+            }
+            .getOrNull() ?: return false
+        prefs.edit().putString("sites_json", encrypted).apply()
+        lastDecryptError = false
+        return true
     }
 
     fun addOrUpdateSite(site: MikhmonSite) {

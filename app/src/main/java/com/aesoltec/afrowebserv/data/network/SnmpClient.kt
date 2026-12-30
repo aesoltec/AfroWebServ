@@ -13,11 +13,26 @@ import java.util.Date
 import java.util.Locale
 import java.util.concurrent.atomic.AtomicInteger
 
+enum class SnmpVersion(val label: String, val wireVersion: Long) {
+    V1("SNMPv1", 0L),
+    V2C("SNMPv2c", 1L)
+}
+
+enum class SnmpDeviceRole(val label: String) {
+    ROUTER("Routeur"),
+    SWITCH("Switch"),
+    ACCESS_POINT("AP / Antenne"),
+    SERVER("Serveur / NAS"),
+    PRINTER("Imprimante"),
+    OTHER("Équipement")
+}
+
 data class SnmpConfig(
     val host: String = "",
     val port: Int = 161,
     val community: String = "public",
-    val timeoutMs: Int = 1800
+    val timeoutMs: Int = 1800,
+    val version: SnmpVersion = SnmpVersion.V2C
 )
 
 data class SnmpInterfaceMetric(
@@ -31,11 +46,29 @@ data class SnmpInterfaceMetric(
     val inOctets: Long,
     val outOctets: Long,
     val errorRatePerSec: Double = 0.0,
-    val discardRatePerSec: Double = 0.0
+    val discardRatePerSec: Double = 0.0,
+    val speedMbps: Long = 0L,
+    val rxBps: Double = 0.0,
+    val txBps: Double = 0.0,
+    val utilizationPct: Double = 0.0,
+    val used64BitCounters: Boolean = false
 ) {
     val totalErrors: Long get() = inErrors + outErrors
     val totalDiscards: Long get() = inDiscards + outDiscards
+    val rxMbps: Double get() = rxBps / 1_000_000.0
+    val txMbps: Double get() = txBps / 1_000_000.0
 }
+
+data class SnmpDiscoveryHit(
+    val host: String,
+    val sysName: String,
+    val sysDescr: String,
+    val uptimeTicks: Long,
+    val role: SnmpDeviceRole,
+    val version: SnmpVersion,
+    val community: String,
+    val responseMs: Long
+)
 
 data class SnmpSnapshot(
     val host: String,
@@ -54,8 +87,15 @@ data class SnmpSnapshot(
     val timestampMs: Long = System.currentTimeMillis(),
     val responseMs: Long = 0L,
     val reachable: Boolean = true,
-    val errorMessage: String? = null
+    val errorMessage: String? = null,
+    val deviceRole: SnmpDeviceRole = SnmpDeviceRole.OTHER,
+    val totalRxBps: Double = 0.0,
+    val totalTxBps: Double = 0.0,
+    val peakUtilizationPct: Double = 0.0
 ) {
+    val totalRxMbps: Double get() = totalRxBps / 1_000_000.0
+    val totalTxMbps: Double get() = totalTxBps / 1_000_000.0
+
     fun formattedUptime(): String {
         val totalSec = uptimeTicks / 100L
         if (totalSec <= 0L) return "—"
@@ -86,7 +126,9 @@ object SnmpConfigStore {
                 host = o.optString("host", ""),
                 port = o.optInt("port", 161).coerceIn(1, 65535),
                 community = o.optString("community", "public").ifBlank { "public" },
-                timeoutMs = o.optInt("timeoutMs", 1800).coerceIn(500, 6000)
+                timeoutMs = o.optInt("timeoutMs", 1800).coerceIn(500, 6000),
+                version = runCatching { SnmpVersion.valueOf(o.optString("version", "V2C")) }
+                    .getOrDefault(SnmpVersion.V2C)
             )
         }.getOrDefault(SnmpConfig())
     }
@@ -97,6 +139,7 @@ object SnmpConfigStore {
             put("port", config.port.coerceIn(1, 65535))
             put("community", config.community.trim().ifBlank { "public" })
             put("timeoutMs", config.timeoutMs.coerceIn(500, 6000))
+            put("version", config.version.name)
         }
         context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
             .edit()
@@ -124,6 +167,7 @@ object SnmpClient {
     private const val OID_HR_STORAGE_RAM = "1.3.6.1.2.1.25.2.1.2"
 
     private const val OID_IF_DESCR = "1.3.6.1.2.1.2.2.1.2"
+    private const val OID_IF_SPEED = "1.3.6.1.2.1.2.2.1.5"
     private const val OID_IF_OPER_STATUS = "1.3.6.1.2.1.2.2.1.8"
     private const val OID_IF_IN_OCTETS = "1.3.6.1.2.1.2.2.1.10"
     private const val OID_IF_IN_DISCARDS = "1.3.6.1.2.1.2.2.1.13"
@@ -131,6 +175,11 @@ object SnmpClient {
     private const val OID_IF_OUT_OCTETS = "1.3.6.1.2.1.2.2.1.16"
     private const val OID_IF_OUT_DISCARDS = "1.3.6.1.2.1.2.2.1.19"
     private const val OID_IF_OUT_ERRORS = "1.3.6.1.2.1.2.2.1.20"
+
+    // IF-MIB high-capacity (64-bit) counters & link speed (Mbps) for Gbps/10G switches
+    private const val OID_IF_HC_IN_OCTETS = "1.3.6.1.2.1.31.1.1.1.6"
+    private const val OID_IF_HC_OUT_OCTETS = "1.3.6.1.2.1.31.1.1.1.10"
+    private const val OID_IF_HIGH_SPEED = "1.3.6.1.2.1.31.1.1.1.15"
 
     private const val TAG_INTEGER = 0x02
     private const val TAG_OCTET_STRING = 0x04
@@ -159,6 +208,92 @@ object SnmpClient {
 
     private data class VarBind(val oid: String, val value: BerValue)
 
+    fun computeCounterDelta(prev: Long, curr: Long, is64Bit: Boolean): Long {
+        if (curr >= prev) return curr - prev
+        // Handle 32-bit counter wraparound safely; ignore implausible jumps on 64-bit reset/reboot
+        return if (!is64Bit && prev <= 0xFFFFFFFFL) {
+            (0x1_0000_0000L - prev) + curr
+        } else {
+            0L
+        }
+    }
+
+    fun computeBandwidthUtilizationPct(rxBps: Double, txBps: Double, speedMbps: Long): Double {
+        if (speedMbps <= 0L) return 0.0
+        val capBps = speedMbps.toDouble() * 1_000_000.0
+        val peakDirectionBps = maxOf(rxBps, txBps).coerceAtLeast(0.0)
+        return ((peakDirectionBps / capBps) * 100.0).coerceIn(0.0, 100.0)
+    }
+
+    fun classifyDeviceRole(sysDescr: String, sysName: String = ""): SnmpDeviceRole {
+        val text = "$sysDescr $sysName".lowercase(Locale.ROOT)
+        return when {
+            text.contains("routeros") || text.contains("mikrotik") || text.contains("cisco ios") && !text.contains("switch") ||
+                text.contains("edgeos") || text.contains("vyos") || text.contains("pfsense") ||
+                text.contains("opnsense") || text.contains("fortigate") || text.contains("junos") ||
+                text.contains("router") -> SnmpDeviceRole.ROUTER
+            text.contains("switch") || text.contains("catalyst") || text.contains("procurve") ||
+                text.contains("powerconnect") || text.contains("edgeswitch") || text.contains("usw-") ||
+                text.contains("crs") || text.contains("css") || text.contains("sg3") ||
+                text.contains("gs1") || text.contains("netgear") && text.contains("gs") -> SnmpDeviceRole.SWITCH
+            text.contains("unifi") || text.contains("airmax") || text.contains("airos") ||
+                text.contains("ubnt") || text.contains("cambium") || text.contains("eap") ||
+                text.contains("access point") || text.contains("wap") -> SnmpDeviceRole.ACCESS_POINT
+            text.contains("printer") || text.contains("laserjet") || text.contains("canon") ||
+                text.contains("epson") || text.contains("brother") || text.contains("kyocera") -> SnmpDeviceRole.PRINTER
+            text.contains("linux") || text.contains("ubuntu") || text.contains("debian") ||
+                text.contains("synology") || text.contains("qnap") || text.contains("windows") ||
+                text.contains("proxmox") || text.contains("vmware") -> SnmpDeviceRole.SERVER
+            else -> SnmpDeviceRole.OTHER
+        }
+    }
+
+    fun formatBps(bps: Double): String = when {
+        bps >= 1_000_000_000.0 -> String.format(Locale.ROOT, "%.2f Gbps", bps / 1_000_000_000.0)
+        bps >= 1_000_000.0 -> String.format(Locale.ROOT, "%.2f Mbps", bps / 1_000_000.0)
+        bps >= 1_000.0 -> String.format(Locale.ROOT, "%.1f kbps", bps / 1_000.0)
+        else -> String.format(Locale.ROOT, "%.0f bps", bps.coerceAtLeast(0.0))
+    }
+
+    suspend fun probeSnmpHost(
+        host: String,
+        port: Int = 161,
+        community: String = "public",
+        version: SnmpVersion = SnmpVersion.V2C,
+        timeoutMs: Int = 900
+    ): SnmpDiscoveryHit? = withContext(Dispatchers.IO) {
+        val targetHost = host.trim()
+        if (targetHost.isEmpty()) return@withContext null
+        val t0 = System.currentTimeMillis()
+        try {
+            val address = InetAddress.getByName(targetHost)
+            DatagramSocket().use { socket ->
+                socket.soTimeout = timeoutMs.coerceIn(300, 4000)
+                val vars = sendGet(
+                    socket, address, port, community.ifBlank { "public" },
+                    listOf(OID_SYS_NAME, OID_SYS_DESCR, OID_SYS_UPTIME),
+                    version
+                )
+                if (vars.isEmpty()) return@withContext null
+                val sysName = (vars.firstOrNull { it.oid == OID_SYS_NAME }?.value as? BerValue.StrVal)?.value.orEmpty()
+                val sysDescr = (vars.firstOrNull { it.oid == OID_SYS_DESCR }?.value as? BerValue.StrVal)?.value.orEmpty()
+                val uptime = (vars.firstOrNull { it.oid == OID_SYS_UPTIME }?.value as? BerValue.IntVal)?.value ?: 0L
+                SnmpDiscoveryHit(
+                    host = targetHost,
+                    sysName = sysName.ifBlank { targetHost },
+                    sysDescr = sysDescr,
+                    uptimeTicks = uptime,
+                    role = classifyDeviceRole(sysDescr, sysName),
+                    version = version,
+                    community = community.ifBlank { "public" },
+                    responseMs = (System.currentTimeMillis() - t0).coerceAtLeast(1L)
+                )
+            }
+        } catch (_: Exception) {
+            null
+        }
+    }
+
     suspend fun pollRouter(
         config: SnmpConfig,
         previous: SnmpSnapshot? = null
@@ -181,13 +316,14 @@ object SnmpClient {
                 // 1. System scalars (single multi-varbind GET)
                 val sysVars = sendGet(
                     socket, address, config.port, config.community,
-                    listOf(OID_SYS_NAME, OID_SYS_DESCR, OID_SYS_UPTIME)
+                    listOf(OID_SYS_NAME, OID_SYS_DESCR, OID_SYS_UPTIME),
+                    config.version
                 )
                 if (sysVars.isEmpty()) {
                     return@withContext SnmpSnapshot(
                         host = targetHost,
                         reachable = false,
-                        errorMessage = "Aucune réponse SNMP v2c de $targetHost:${config.port} (communauté '${config.community}')."
+                        errorMessage = "Aucune réponse ${config.version.label} de $targetHost:${config.port} (communauté '${config.community}')."
                     )
                 }
 
@@ -196,16 +332,16 @@ object SnmpClient {
                 val uptimeTicks = (sysVars.firstOrNull { it.oid == OID_SYS_UPTIME }?.value as? BerValue.IntVal)?.value ?: 0L
 
                 // 2. CPU per core (hrProcessorLoad)
-                val cpuCoreVals = walkSubtree(socket, address, config.port, config.community, OID_HR_PROCESSOR_LOAD, 32)
+                val cpuCoreVals = walkSubtree(socket, address, config.port, config.community, OID_HR_PROCESSOR_LOAD, 32, config.version)
                 val cpuCores = cpuCoreVals.mapNotNull { (it.value as? BerValue.IntVal)?.value?.toInt()?.coerceIn(0, 100) }
                 val cpuAvg = if (cpuCores.isNotEmpty()) cpuCores.average().toInt().coerceIn(0, 100) else 0
 
                 // 3. RAM usage from hrStorageTable
-                val storageTypes = walkSubtree(socket, address, config.port, config.community, OID_HR_STORAGE_TYPE, 24)
-                val storageDescrs = walkSubtree(socket, address, config.port, config.community, OID_HR_STORAGE_DESCR, 24)
-                val storageUnits = walkSubtree(socket, address, config.port, config.community, OID_HR_STORAGE_ALLOC_UNITS, 24)
-                val storageSizes = walkSubtree(socket, address, config.port, config.community, OID_HR_STORAGE_SIZE, 24)
-                val storageUseds = walkSubtree(socket, address, config.port, config.community, OID_HR_STORAGE_USED, 24)
+                val storageTypes = walkSubtree(socket, address, config.port, config.community, OID_HR_STORAGE_TYPE, 24, config.version)
+                val storageDescrs = walkSubtree(socket, address, config.port, config.community, OID_HR_STORAGE_DESCR, 24, config.version)
+                val storageUnits = walkSubtree(socket, address, config.port, config.community, OID_HR_STORAGE_ALLOC_UNITS, 24, config.version)
+                val storageSizes = walkSubtree(socket, address, config.port, config.community, OID_HR_STORAGE_SIZE, 24, config.version)
+                val storageUseds = walkSubtree(socket, address, config.port, config.community, OID_HR_STORAGE_USED, 24, config.version)
 
                 fun suffixInt(vb: VarBind, base: String): Int? =
                     vb.oid.removePrefix("$base.").toIntOrNull()
@@ -235,20 +371,31 @@ object SnmpClient {
                     ((memUsedBytes.toDouble() / memTotalBytes.toDouble()) * 100.0).toInt().coerceIn(0, 100)
                 } else 0
 
-                // 4. Interface names, status, error/discard/octet counters
-                val ifDescrMap = walkSubtree(socket, address, config.port, config.community, OID_IF_DESCR, 40)
+                // 4. Interface names, status, speed, error/discard & octet counters (64-bit HC preferred on v2c)
+                val ifDescrMap = walkSubtree(socket, address, config.port, config.community, OID_IF_DESCR, 40, config.version)
                     .mapNotNull { vb ->
                         val idx = suffixInt(vb, OID_IF_DESCR) ?: return@mapNotNull null
                         val name = (vb.value as? BerValue.StrVal)?.value ?: "if$idx"
                         idx to name
                     }.toMap()
-                val ifStatusMap = walkLongMap(socket, address, config.port, config.community, OID_IF_OPER_STATUS)
-                val ifInErrMap = walkLongMap(socket, address, config.port, config.community, OID_IF_IN_ERRORS)
-                val ifOutErrMap = walkLongMap(socket, address, config.port, config.community, OID_IF_OUT_ERRORS)
-                val ifInDiscMap = walkLongMap(socket, address, config.port, config.community, OID_IF_IN_DISCARDS)
-                val ifOutDiscMap = walkLongMap(socket, address, config.port, config.community, OID_IF_OUT_DISCARDS)
-                val ifInOctMap = walkLongMap(socket, address, config.port, config.community, OID_IF_IN_OCTETS)
-                val ifOutOctMap = walkLongMap(socket, address, config.port, config.community, OID_IF_OUT_OCTETS)
+                val ifSpeedBpsMap = walkLongMap(socket, address, config.port, config.community, OID_IF_SPEED, 40, config.version)
+                val ifHighSpeedMap = if (config.version == SnmpVersion.V2C) {
+                    walkLongMap(socket, address, config.port, config.community, OID_IF_HIGH_SPEED, 40, config.version)
+                } else emptyMap()
+                val ifStatusMap = walkLongMap(socket, address, config.port, config.community, OID_IF_OPER_STATUS, 40, config.version)
+                val ifInErrMap = walkLongMap(socket, address, config.port, config.community, OID_IF_IN_ERRORS, 40, config.version)
+                val ifOutErrMap = walkLongMap(socket, address, config.port, config.community, OID_IF_OUT_ERRORS, 40, config.version)
+                val ifInDiscMap = walkLongMap(socket, address, config.port, config.community, OID_IF_IN_DISCARDS, 40, config.version)
+                val ifOutDiscMap = walkLongMap(socket, address, config.port, config.community, OID_IF_OUT_DISCARDS, 40, config.version)
+
+                val ifHcInMap = if (config.version == SnmpVersion.V2C) {
+                    walkLongMap(socket, address, config.port, config.community, OID_IF_HC_IN_OCTETS, 40, config.version)
+                } else emptyMap()
+                val ifHcOutMap = if (config.version == SnmpVersion.V2C) {
+                    walkLongMap(socket, address, config.port, config.community, OID_IF_HC_OUT_OCTETS, 40, config.version)
+                } else emptyMap()
+                val ifInOctMap = walkLongMap(socket, address, config.port, config.community, OID_IF_IN_OCTETS, 40, config.version)
+                val ifOutOctMap = walkLongMap(socket, address, config.port, config.community, OID_IF_OUT_OCTETS, 40, config.version)
 
                 val nowMs = System.currentTimeMillis()
                 val prevByIdx = previous?.takeIf { it.reachable && it.host == targetHost }
@@ -262,6 +409,14 @@ object SnmpClient {
                     val outErr = ifOutErrMap[idx] ?: 0L
                     val inDisc = ifInDiscMap[idx] ?: 0L
                     val outDisc = ifOutDiscMap[idx] ?: 0L
+                    val use64 = ifHcInMap.containsKey(idx) && ifHcOutMap.containsKey(idx)
+                    val inOct = if (use64) (ifHcInMap[idx] ?: 0L) else (ifInOctMap[idx] ?: 0L)
+                    val outOct = if (use64) (ifHcOutMap[idx] ?: 0L) else (ifOutOctMap[idx] ?: 0L)
+
+                    val highSpeedMbps = ifHighSpeedMap[idx] ?: 0L
+                    val lowSpeedMbps = ((ifSpeedBpsMap[idx] ?: 0L) / 1_000_000L)
+                    val speedMbps = if (highSpeedMbps > 0L) highSpeedMbps else lowSpeedMbps
+
                     val prev = prevByIdx[idx]
                     val errDelta = if (prev != null && elapsedSec > 0.0) {
                         ((inErr + outErr) - prev.totalErrors).coerceAtLeast(0L) / elapsedSec
@@ -269,6 +424,14 @@ object SnmpClient {
                     val discDelta = if (prev != null && elapsedSec > 0.0) {
                         ((inDisc + outDisc) - prev.totalDiscards).coerceAtLeast(0L) / elapsedSec
                     } else 0.0
+
+                    val rxBps = if (prev != null && elapsedSec > 0.0 && prev.used64BitCounters == use64) {
+                        (computeCounterDelta(prev.inOctets, inOct, use64) * 8.0) / elapsedSec
+                    } else 0.0
+                    val txBps = if (prev != null && elapsedSec > 0.0 && prev.used64BitCounters == use64) {
+                        (computeCounterDelta(prev.outOctets, outOct, use64) * 8.0) / elapsedSec
+                    } else 0.0
+                    val utilPct = computeBandwidthUtilizationPct(rxBps, txBps, speedMbps)
 
                     SnmpInterfaceMetric(
                         index = idx,
@@ -278,17 +441,29 @@ object SnmpClient {
                         outErrors = outErr,
                         inDiscards = inDisc,
                         outDiscards = outDisc,
-                        inOctets = ifInOctMap[idx] ?: 0L,
-                        outOctets = ifOutOctMap[idx] ?: 0L,
+                        inOctets = inOct,
+                        outOctets = outOct,
                         errorRatePerSec = errDelta,
-                        discardRatePerSec = discDelta
+                        discardRatePerSec = discDelta,
+                        speedMbps = speedMbps,
+                        rxBps = rxBps,
+                        txBps = txBps,
+                        utilizationPct = utilPct,
+                        used64BitCounters = use64
                     )
                 }.sortedWith(
-                    compareByDescending<SnmpInterfaceMetric> { it.errorRatePerSec }
-                        .thenByDescending { it.totalErrors }
+                    compareByDescending<SnmpInterfaceMetric> { it.rxBps + it.txBps }
+                        .thenByDescending { it.errorRatePerSec }
                         .thenByDescending { it.operUp }
                         .thenBy { it.index }
                 )
+
+                val role = classifyDeviceRole(sysDescr, sysName)
+                // Sum non-loopback active interfaces for aggregate throughput summary
+                val trafficIfs = ifMetrics.filter {
+                    val n = it.name.lowercase(Locale.ROOT)
+                    it.operUp && !n.startsWith("lo") && !n.contains("loopback")
+                }
 
                 SnmpSnapshot(
                     host = targetHost,
@@ -306,7 +481,11 @@ object SnmpClient {
                     totalDiscards = ifMetrics.sumOf { it.totalDiscards },
                     timestampMs = nowMs,
                     responseMs = (nowMs - startMs).coerceAtLeast(1L),
-                    reachable = true
+                    reachable = true,
+                    deviceRole = role,
+                    totalRxBps = trafficIfs.sumOf { it.rxBps },
+                    totalTxBps = trafficIfs.sumOf { it.txBps },
+                    peakUtilizationPct = trafficIfs.maxOfOrNull { it.utilizationPct } ?: 0.0
                 )
             }
         } catch (e: Exception) {
@@ -374,10 +553,11 @@ object SnmpClient {
         port: Int,
         community: String,
         baseOid: String,
-        maxItems: Int = 40
+        maxItems: Int = 40,
+        version: SnmpVersion = SnmpVersion.V2C
     ): Map<Int, Long> {
         val out = mutableMapOf<Int, Long>()
-        walkSubtree(socket, address, port, community, baseOid, maxItems).forEach { vb ->
+        walkSubtree(socket, address, port, community, baseOid, maxItems, version).forEach { vb ->
             val idx = vb.oid.removePrefix("$baseOid.").toIntOrNull()
             val value = (vb.value as? BerValue.IntVal)?.value
             if (idx != null && value != null) out[idx] = value
@@ -390,10 +570,11 @@ object SnmpClient {
         address: InetAddress,
         port: Int,
         community: String,
-        oids: List<String>
+        oids: List<String>,
+        version: SnmpVersion = SnmpVersion.V2C
     ): List<VarBind> {
         val reqId = requestIdSeq.incrementAndGet()
-        val packetBytes = encodeSnmpRequest(PDU_GET_REQUEST, reqId, community, oids)
+        val packetBytes = encodeSnmpRequest(PDU_GET_REQUEST, reqId, community, oids, version)
         val outPacket = DatagramPacket(packetBytes, packetBytes.size, address, port)
         socket.send(outPacket)
 
@@ -409,7 +590,8 @@ object SnmpClient {
         port: Int,
         community: String,
         rootOid: String,
-        maxItems: Int
+        maxItems: Int,
+        version: SnmpVersion = SnmpVersion.V2C
     ): List<VarBind> {
         val results = mutableListOf<VarBind>()
         var currentOid = rootOid
@@ -417,7 +599,7 @@ object SnmpClient {
         var count = 0
         while (count < maxItems) {
             val reqId = requestIdSeq.incrementAndGet()
-            val packetBytes = encodeSnmpRequest(PDU_GET_NEXT_REQUEST, reqId, community, listOf(currentOid))
+            val packetBytes = encodeSnmpRequest(PDU_GET_NEXT_REQUEST, reqId, community, listOf(currentOid), version)
             socket.send(DatagramPacket(packetBytes, packetBytes.size, address, port))
 
             val buf = ByteArray(8192)
@@ -443,7 +625,8 @@ object SnmpClient {
         pduTag: Int,
         requestId: Int,
         community: String,
-        oids: List<String>
+        oids: List<String>,
+        version: SnmpVersion = SnmpVersion.V2C
     ): ByteArray {
         val varBindsBody = ByteArrayOutputStream()
         for (oid in oids) {
@@ -460,7 +643,7 @@ object SnmpClient {
         writeTlv(pduBody, TAG_SEQUENCE, varBindsBody.toByteArray())
 
         val msgBody = ByteArrayOutputStream()
-        writeTlv(msgBody, TAG_INTEGER, encodeInt(1)) // SNMPv2c = version 1
+        writeTlv(msgBody, TAG_INTEGER, encodeInt(version.wireVersion))
         writeTlv(msgBody, TAG_OCTET_STRING, community.toByteArray(Charsets.UTF_8))
         writeTlv(msgBody, pduTag, pduBody.toByteArray())
 

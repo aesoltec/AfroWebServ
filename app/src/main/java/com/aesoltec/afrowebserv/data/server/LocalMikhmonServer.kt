@@ -223,7 +223,7 @@ object LocalMikhmonServer {
                 }
                 if (!isPortAvailable(bindHost, p)) continue
                 try {
-                    val pb = ProcessBuilder(
+                    val cmd = mutableListOf(
                         phpBin.absolutePath,
                         "-d", "session.save_path=${sessionsDir.absolutePath}",
                         "-d", "sys_temp_dir=${tmpDir.absolutePath}",
@@ -236,7 +236,36 @@ object LocalMikhmonServer {
                         "-d", "max_execution_time=300",
                         "-S", "$bindHost:$p",
                         "-t", htdocsDir.absolutePath
-                    ).directory(htdocsDir).redirectErrorStream(true)
+                    )
+                    if (lanEnabled) {
+                        val guardFile = File(ctx.filesDir, "lan_guard.php")
+                        val safeToken = sessionLanToken.replace("'", "")
+                        guardFile.writeText(
+                            """<?php
+${'$'}ip = ${'$'}_SERVER['REMOTE_ADDR'] ?? '';
+${'$'}clean = preg_replace('/^::ffff:/', '', trim(${'$'}ip));
+if (${'$'}clean === '127.0.0.1' || ${'$'}clean === '::1') { return false; }
+${'$'}expected = '$safeToken';
+${'$'}q = trim(${'$'}_GET['token'] ?? '');
+${'$'}h = trim(${'$'}_SERVER['HTTP_X_AFRO_TOKEN'] ?? '');
+${'$'}c = trim(${'$'}_COOKIE['afro_lan_token'] ?? '');
+if (hash_equals(${'$'}expected, ${'$'}q)) {
+    setcookie('afro_lan_token', ${'$'}expected, ['path' => '/', 'httponly' => true, 'samesite' => 'Strict']);
+    return false;
+}
+if (hash_equals(${'$'}expected, ${'$'}h) || hash_equals(${'$'}expected, ${'$'}c)) {
+    return false;
+}
+http_response_code(401);
+header('Content-Type: text/html; charset=utf-8');
+echo '<!doctype html><html lang="fr"><meta charset="utf-8"><title>Accès LAN protégé</title><body style="font-family:sans-serif;padding:24px;"><h2>Accès LAN protégé</h2><p>Ajoutez <code>?token=&lt;jeton&gt;</code> (visible dans AfroWebServ &rarr; Serveur Web) pour accéder au serveur depuis le Wi-Fi.</p></body></html>';
+return true;
+""",
+                            Charsets.UTF_8
+                        )
+                        cmd.add(guardFile.absolutePath)
+                    }
+                    val pb = ProcessBuilder(cmd).directory(htdocsDir).redirectErrorStream(true)
                     pb.environment()["TMPDIR"] = tmpDir.absolutePath
                     val proc = pb.start()
 
@@ -595,7 +624,8 @@ object LocalMikhmonServer {
                 val input = BufferedInputStream(sock.getInputStream())
                 val request = parseHttpRequest(input, clientIp) ?: return
 
-                val response = routeRequest(request, context)
+                val baseResp = routeRequest(request, context)
+                val response = attachLanCookieIfQueryAuth(request, baseResp)
                 val logItem = ServerLogEntry(
                     timestamp = timeFormat.format(Date()),
                     clientIp = clientIp,
@@ -731,6 +761,14 @@ object LocalMikhmonServer {
         return clean == "127.0.0.1" || clean == "::1" || clean == "0:0:0:0:0:0:0:1"
     }
 
+    private fun constantTimeEquals(a: String?, b: String): Boolean {
+        if (a.isNullOrEmpty()) return false
+        return java.security.MessageDigest.isEqual(
+            a.toByteArray(Charsets.UTF_8),
+            b.toByteArray(Charsets.UTF_8)
+        )
+    }
+
     private fun hasValidLanAuth(req: HttpRequest): Boolean {
         if (isLoopbackClient(req.clientIp)) return true
         val qToken = req.queryParams["token"]?.trim()
@@ -740,7 +778,18 @@ object LocalMikhmonServer {
             .map { it.trim() }
             .firstOrNull { it.startsWith("afro_lan_token=") }
             ?.removePrefix("afro_lan_token=")
-        return qToken == sessionLanToken || hToken == sessionLanToken || cToken == sessionLanToken
+        return constantTimeEquals(qToken, sessionLanToken) ||
+            constantTimeEquals(hToken, sessionLanToken) ||
+            constantTimeEquals(cToken, sessionLanToken)
+    }
+
+    private fun attachLanCookieIfQueryAuth(req: HttpRequest, resp: HttpResponse): HttpResponse {
+        if (isLoopbackClient(req.clientIp)) return resp
+        val qToken = req.queryParams["token"]?.trim()
+        if (!constantTimeEquals(qToken, sessionLanToken)) return resp
+        val updatedHeaders = resp.extraHeaders.toMutableMap()
+        updatedHeaders["Set-Cookie"] = "afro_lan_token=$sessionLanToken; Path=/; HttpOnly; SameSite=Strict"
+        return resp.copy(extraHeaders = updatedHeaders)
     }
 
     private suspend fun routeRequest(req: HttpRequest, context: Context): HttpResponse {
@@ -750,17 +799,10 @@ object LocalMikhmonServer {
         val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
         val sites = repo.getSites()
 
-        // Block sensitive endpoints on non-loopback LAN clients unless authenticated with the session LAN token
-        val isSensitiveRoute = lowerPath == "/routers.php" ||
-            lowerPath == "/api/routers" ||
-            lowerPath == "/afrobox.php" ||
-            lowerPath == "/wizard.php" ||
-            lowerPath == "/scanner.php" ||
-            lowerPath == "/scan.php" ||
-            lowerPath == "/afro.php" ||
-            lowerPath.startsWith("/mikhmon") ||
-            lowerPath.endsWith(".php")
-        if (isSensitiveRoute && !hasValidLanAuth(req)) {
+        // Require LAN token authentication on ALL non-loopback requests (including htdocs static files)
+        // except minimal styling/logo assets needed for the 401 page.
+        val isPublicAsset = lowerPath == "/afro.css" || lowerPath == "/logo.png" || lowerPath == "/favicon.ico"
+        if (!isPublicAsset && !hasValidLanAuth(req)) {
             return htmlResponse(
                 """<!doctype html><html lang="fr"><head><meta charset="utf-8"><title>Accès LAN protégé</title></head><body style="font-family:sans-serif;padding:24px;"><h2>Accès LAN protégé</h2><p>Ajoutez <code>?token=&lt;jeton&gt;</code> (visible dans AfroWebServ &rarr; Serveur Web) pour accéder à cette ressource depuis le Wi-Fi.</p></body></html>""",
                 statusCode = 401,
@@ -770,8 +812,8 @@ object LocalMikhmonServer {
 
         // 1. Static assets inside filesDir/htdocs or APK assets
         if (!lowerPath.endsWith(".php") && cleanPath != "/") {
-            serveHtdocsStatic(context, cleanPath)?.let { return it }
-            serveBundledAsset(context, cleanPath)?.let { return it }
+            serveHtdocsStatic(context, cleanPath)?.let { return attachLanCookieIfQueryAuth(req, it) }
+            serveBundledAsset(context, cleanPath)?.let { return attachLanCookieIfQueryAuth(req, it) }
         }
 
         // 2. JSON routers endpoint (/routers.php)
@@ -788,7 +830,7 @@ object LocalMikhmonServer {
                     put("currency", s.currency)
                 })
             }
-            return jsonResponse(arr.toString())
+            return attachLanCookieIfQueryAuth(req, jsonResponse(arr.toString()))
         }
 
         // Theme & Language persistence via query params
@@ -1182,7 +1224,7 @@ object LocalMikhmonServer {
 
         if (req.method == "POST") {
             val action = req.bodyParams["action"].orEmpty()
-            val client = RouterOsApiClient(site.ip, site.port, timeoutMs = 4000)
+            val client = RouterOsApiClient.forSite(site, timeoutMs = 4000)
             when (action) {
                 "add_user" -> {
                     val uName = req.bodyParams["name"].orEmpty().trim()
@@ -1308,7 +1350,7 @@ object LocalMikhmonServer {
             }
         }
 
-        val client = RouterOsApiClient(site.ip, site.port, timeoutMs = 3500)
+        val client = RouterOsApiClient.forSite(site, timeoutMs = 3500)
         val connected = client.connectAndLogin(site.user, site.pass)
         val html = try {
             if (!connected) {

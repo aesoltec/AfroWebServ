@@ -33,7 +33,8 @@ enum class MissionLot(val label: String) {
     SECURITY("Sécurité"),
     PLAY("Google Play"),
     ARCHITECTURE("Architecture"),
-    INNOVATION("Innovation")
+    INNOVATION("Innovation"),
+    AUDIT("Audit")
 }
 
 data class MissionTask(
@@ -142,6 +143,7 @@ class MissionRepository(context: Context) {
             MissionLot.SECURITY -> "Sécurité"
             MissionLot.PLAY -> "Google Play"
             MissionLot.ARCHITECTURE -> "Architecture"
+            MissionLot.AUDIT -> "Audit"
             MissionLot.INNOVATION, MissionLot.ALL -> "Innovation"
         }
         val current = loadDocument()
@@ -221,18 +223,7 @@ class MissionRepository(context: Context) {
         }.trimEnd()
 
         val raw = current.rawMarkdown
-        val codeBlockStart = raw.indexOf("```markdown")
-        val updated = if (codeBlockStart >= 0) {
-            val codeBlockEnd = raw.indexOf("```", codeBlockStart + 11)
-            if (codeBlockEnd > codeBlockStart) {
-                raw.substring(0, codeBlockEnd + 3) + "\n" + entry + raw.substring(codeBlockEnd + 3)
-            } else {
-                raw.trimEnd() + "\n" + entry + "\n"
-            }
-        } else {
-            raw.trimEnd() + "\n" + entry + "\n"
-        }
-
+        val updated = raw.trimEnd() + "\n" + entry + "\n"
         return saveRawMarkdown(updated)
     }
 
@@ -371,6 +362,7 @@ class MissionRepository(context: Context) {
     private fun inferLot(id: String, category: String): MissionLot {
         val c = category.lowercase(Locale.ROOT)
         return when {
+            id.startsWith("AUDIT") || c.contains("audit") -> MissionLot.AUDIT
             id.startsWith("CORR") || c.contains("fiabil") -> MissionLot.RELIABILITY
             id.startsWith("SEC") || c.contains("sécur") || c.contains("secur") -> MissionLot.SECURITY
             id.startsWith("PLAY") || c.contains("play") || c.contains("release") || c.contains("widget") -> MissionLot.PLAY

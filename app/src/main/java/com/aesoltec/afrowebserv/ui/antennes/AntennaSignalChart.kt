@@ -5,6 +5,7 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -41,6 +42,8 @@ import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -152,8 +155,24 @@ fun RealTimeSignalStrengthChart(
                 }
             }
 
-            // Dark RF Oscilloscope Canvas
-            Box(
+            val targetDash = remember { PathEffect.dashPathEffect(floatArrayOf(12f, 8f)) }
+            val peakDash = remember { PathEffect.dashPathEffect(floatArrayOf(6f, 6f)) }
+            val snrDash = remember { PathEffect.dashPathEffect(floatArrayOf(8f, 6f)) }
+            val ccqDash = remember { PathEffect.dashPathEffect(floatArrayOf(4f, 5f)) }
+            val snrPath = remember { Path() }
+            val ccqPath = remember { Path() }
+            val linePath = remember { Path() }
+            val fillPath = remember { Path() }
+            val chartA11yDesc = remember(samples.size, latest, minRssi, maxRssi, avgRssi) {
+                if (samples.isEmpty()) {
+                    "Oscilloscope signal RF vide, aucun échantillon reçu."
+                } else {
+                    "Oscilloscope signal RF, ${samples.size} échantillons, actuel ${latest?.rssiDbm ?: 0} dBm, min ${minRssi ?: 0}, moyen ${avgRssi ?: 0}, pic ${maxRssi ?: 0} dBm."
+                }
+            }
+
+            // Dark RF Oscilloscope Canvas with calibrated Y-axis (-100..-30 dBm)
+            BoxWithConstraints(
                 modifier = Modifier
                     .fillMaxWidth()
                     .height(190.dp)
@@ -161,18 +180,22 @@ fun RealTimeSignalStrengthChart(
                     .background(Color(0xFF071A13))
                     .padding(horizontal = 10.dp, vertical = 10.dp)
             ) {
+                val plotHeight = maxHeight
+                val minDbm = -100f
+                val maxDbm = -30f
+
+                fun yFracForDbm(dbm: Float): Float {
+                    val norm = ((dbm - minDbm) / (maxDbm - minDbm)).coerceIn(0f, 1f)
+                    return 1f - norm
+                }
+
                 Canvas(
                     modifier = Modifier
                         .fillMaxSize()
                         .testTag("canvas_realtime_signal_strength")
+                        .semantics { contentDescription = chartA11yDesc }
                 ) {
-                    val minDbm = -100f
-                    val maxDbm = -30f
-
-                    fun yForDbm(dbm: Float): Float {
-                        val norm = ((dbm - minDbm) / (maxDbm - minDbm)).coerceIn(0f, 1f)
-                        return size.height * (1f - norm)
-                    }
+                    fun yForDbm(dbm: Float): Float = size.height * yFracForDbm(dbm)
 
                     // Quality background bands
                     val y55 = yForDbm(-55f)
@@ -225,7 +248,7 @@ fun RealTimeSignalStrengthChart(
                         start = Offset(0f, targetY),
                         end = Offset(size.width, targetY),
                         strokeWidth = 1.6.dp.toPx(),
-                        pathEffect = PathEffect.dashPathEffect(floatArrayOf(12f, 8f))
+                        pathEffect = targetDash
                     )
 
                     // Peak marker horizontal reference
@@ -236,7 +259,7 @@ fun RealTimeSignalStrengthChart(
                             start = Offset(0f, peakY),
                             end = Offset(size.width, peakY),
                             strokeWidth = 1.2.dp.toPx(),
-                            pathEffect = PathEffect.dashPathEffect(floatArrayOf(6f, 6f))
+                            pathEffect = peakDash
                         )
                     }
 
@@ -245,7 +268,7 @@ fun RealTimeSignalStrengthChart(
 
                         // Optional SNR trace (0..60 dB mapped cleanly)
                         if (showSnrOverlay && samples.any { it.snrDb != null }) {
-                            val snrPath = Path()
+                            snrPath.reset()
                             var started = false
                             samples.forEachIndexed { i, pt ->
                                 val snr = pt.snrDb
@@ -267,7 +290,7 @@ fun RealTimeSignalStrengthChart(
                                     style = Stroke(
                                         width = 1.8.dp.toPx(),
                                         cap = StrokeCap.Round,
-                                        pathEffect = PathEffect.dashPathEffect(floatArrayOf(8f, 6f))
+                                        pathEffect = snrDash
                                     )
                                 )
                             }
@@ -275,7 +298,7 @@ fun RealTimeSignalStrengthChart(
 
                         // Optional CCQ trace (0..100%)
                         if (showCcqOverlay && samples.any { it.ccqPercent != null }) {
-                            val ccqPath = Path()
+                            ccqPath.reset()
                             var started = false
                             samples.forEachIndexed { i, pt ->
                                 val ccq = pt.ccqPercent
@@ -297,15 +320,15 @@ fun RealTimeSignalStrengthChart(
                                     style = Stroke(
                                         width = 1.8.dp.toPx(),
                                         cap = StrokeCap.Round,
-                                        pathEffect = PathEffect.dashPathEffect(floatArrayOf(4f, 5f))
+                                        pathEffect = ccqDash
                                     )
                                 )
                             }
                         }
 
                         // Primary RSSI smooth curve + gradient fill
-                        val linePath = Path()
-                        val fillPath = Path()
+                        linePath.reset()
+                        fillPath.reset()
                         var peakIndex = 0
                         var peakVal = samples.first().rssiDbm
 
@@ -379,15 +402,32 @@ fun RealTimeSignalStrengthChart(
                     }
                 }
 
-                // Y-axis dBm labels overlay
-                Column(
-                    modifier = Modifier.fillMaxSize(),
-                    verticalArrangement = Arrangement.SpaceBetween
-                ) {
-                    Text("-40 dBm", fontSize = 9.sp, fontFamily = JetBrainsMonoFontFamily, color = Color.White.copy(alpha = 0.5f))
-                    Text("-55 dBm", fontSize = 9.sp, fontFamily = JetBrainsMonoFontFamily, color = Color(0xFF69F0AE).copy(alpha = 0.65f))
-                    Text("-70 dBm", fontSize = 9.sp, fontFamily = JetBrainsMonoFontFamily, color = Color(0xFFFFD54F).copy(alpha = 0.65f))
-                    Text("-85 dBm", fontSize = 9.sp, fontFamily = JetBrainsMonoFontFamily, color = Color(0xFFFF8A65).copy(alpha = 0.65f))
+                // Calibrated Y-axis dBm labels aligned directly with grid lines
+                val labelColorMap = listOf(
+                    -40f to Color.White.copy(alpha = 0.55f),
+                    -55f to Color(0xFF69F0AE).copy(alpha = 0.75f),
+                    -70f to Color(0xFFFFD54F).copy(alpha = 0.75f),
+                    -85f to Color(0xFFFF8A65).copy(alpha = 0.75f)
+                )
+                labelColorMap.forEach { (dbm, col) ->
+                    val topOffset = (plotHeight * yFracForDbm(dbm) - 12.dp).coerceAtLeast(0.dp)
+                    Text(
+                        text = "${dbm.toInt()} dBm",
+                        fontSize = 9.sp,
+                        fontFamily = JetBrainsMonoFontFamily,
+                        color = col,
+                        modifier = Modifier.padding(top = topOffset)
+                    )
+                }
+
+                if (samples.isEmpty()) {
+                    Text(
+                        text = "En attente d'échantillons RF…",
+                        fontSize = 11.sp,
+                        fontFamily = JetBrainsMonoFontFamily,
+                        color = Color.White.copy(alpha = 0.55f),
+                        modifier = Modifier.align(Alignment.Center)
+                    )
                 }
             }
 

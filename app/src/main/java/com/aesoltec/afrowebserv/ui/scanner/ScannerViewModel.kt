@@ -1,6 +1,7 @@
 package com.aesoltec.afrowebserv.ui.scanner
 
 import android.app.Application
+import android.content.Context
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.aesoltec.afrowebserv.data.network.ActiveDhcpContext
@@ -18,6 +19,7 @@ import com.aesoltec.afrowebserv.data.network.WifiBand
 import com.aesoltec.afrowebserv.data.network.WifiRealtimeScanner
 import com.aesoltec.afrowebserv.data.network.WifiScanSnapshot
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -26,6 +28,7 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import java.util.Locale
 
 enum class ScannerTab(val label: String) {
@@ -124,30 +127,65 @@ class ScannerViewModel(application: Application) : AndroidViewModel(application)
     private val _uiState = MutableStateFlow(ScannerUiState())
     val uiState: StateFlow<ScannerUiState> = _uiState.asStateFlow()
 
+    private val dhcpPrefs = application.getSharedPreferences("afrowebserv_dhcp_overrides", Context.MODE_PRIVATE)
+
     init {
-        val nets = NetsUtil.getLocalNetworks()
-        val prefix = NetsUtil.getPrimaryPrefix()
-        val baseDhcp = DhcpRogueDetector.readActiveDhcpContext(application)
-        val initialWifi = wifiScanner.readSnapshot(triggerActiveScan = false)
-        _uiState.update {
-            it.copy(
-                subnets = nets,
-                startIp = if (prefix != null) "${prefix}1" else "",
-                endIp = if (prefix != null) "${prefix}254" else "",
-                dhcpContext = baseDhcp,
-                wifiSnapshot = initialWifi,
-                wifiRssiHistory = if (initialWifi.connected.isConnected) {
-                    listOf(initialWifi.connected.rssiDbm)
-                } else emptyList()
-            )
+        viewModelScope.launch {
+            val (nets, prefix, baseDhcp, initialWifi) = withContext(Dispatchers.IO) {
+                val n = NetsUtil.getLocalNetworks()
+                val p = NetsUtil.getPrimaryPrefix()
+                val d = DhcpRogueDetector.readActiveDhcpContext(application)
+                val w = wifiScanner.readSnapshot(triggerActiveScan = false)
+                Tuple4(n, p, d, w)
+            }
+            val netKey = networkOverrideKey(baseDhcp, initialWifi)
+            val savedAuth = dhcpPrefs.getStringSet("auth_$netKey", emptySet())?.toSet().orEmpty()
+            val savedRogue = dhcpPrefs.getStringSet("rogue_$netKey", emptySet())?.toSet().orEmpty()
+            _uiState.update {
+                it.copy(
+                    subnets = nets,
+                    startIp = if (prefix != null) "${prefix}1" else "",
+                    endIp = if (prefix != null) "${prefix}254" else "",
+                    dhcpContext = baseDhcp,
+                    manualAuthorizedDhcpIps = savedAuth,
+                    manualRogueDhcpIps = savedRogue,
+                    wifiSnapshot = initialWifi,
+                    wifiRssiHistory = if (initialWifi.connected.isConnected) {
+                        listOf(initialWifi.connected.rssiDbm)
+                    } else emptyList()
+                )
+            }
+            if (_uiState.value.activeTab == ScannerTab.WIFI && _uiState.value.isWifiLive) {
+                startWifiRealtimeLoop()
+            }
         }
-        startWifiRealtimeLoop()
+    }
+
+    private data class Tuple4<A, B, C, D>(val a: A, val b: B, val c: C, val d: D)
+
+    private fun networkOverrideKey(dhcp: ActiveDhcpContext, wifi: WifiScanSnapshot): String {
+        val raw = "${wifi.connected.ssid.ifBlank { "lan" }}_${dhcp.gatewayIp.orEmpty()}"
+        return raw.replace(Regex("[^A-Za-z0-9._-]"), "_")
+    }
+
+    private fun persistDhcpOverrides(state: ScannerUiState) {
+        val netKey = networkOverrideKey(state.dhcpContext, state.wifiSnapshot)
+        dhcpPrefs.edit()
+            .putStringSet("auth_$netKey", state.manualAuthorizedDhcpIps.toSet())
+            .putStringSet("rogue_$netKey", state.manualRogueDhcpIps.toSet())
+            .apply()
     }
 
     fun selectTab(tab: ScannerTab) {
         _uiState.update { it.copy(activeTab = tab) }
         if (tab == ScannerTab.WIFI) {
             refreshWifiNow(triggerActiveScan = true)
+            if (_uiState.value.isWifiLive) {
+                startWifiRealtimeLoop()
+            }
+        } else {
+            wifiLoopJob?.cancel()
+            wifiLoopJob = null
         }
     }
 
@@ -170,7 +208,7 @@ class ScannerViewModel(application: Application) : AndroidViewModel(application)
     fun toggleWifiLive() {
         val enable = !_uiState.value.isWifiLive
         _uiState.update { it.copy(isWifiLive = enable) }
-        if (enable) {
+        if (enable && _uiState.value.activeTab == ScannerTab.WIFI) {
             startWifiRealtimeLoop()
         } else {
             wifiLoopJob?.cancel()
@@ -180,8 +218,10 @@ class ScannerViewModel(application: Application) : AndroidViewModel(application)
 
     fun refreshWifiNow(triggerActiveScan: Boolean = true) {
         viewModelScope.launch {
-            val snap = wifiScanner.readSnapshot(triggerActiveScan = triggerActiveScan)
-            val dhcpCtx = DhcpRogueDetector.readActiveDhcpContext(getApplication())
+            val (snap, dhcpCtx) = withContext(Dispatchers.IO) {
+                wifiScanner.readSnapshot(triggerActiveScan = triggerActiveScan) to
+                    DhcpRogueDetector.readActiveDhcpContext(getApplication())
+            }
             _uiState.update { state ->
                 val updatedHistory = if (snap.connected.isConnected) {
                     (state.wifiRssiHistory + snap.connected.rssiDbm).takeLast(32)
@@ -202,10 +242,12 @@ class ScannerViewModel(application: Application) : AndroidViewModel(application)
         wifiLoopJob?.cancel()
         wifiLoopJob = viewModelScope.launch {
             var tick = 0
-            while (isActive && _uiState.value.isWifiLive) {
+            while (isActive && _uiState.value.isWifiLive && _uiState.value.activeTab == ScannerTab.WIFI) {
                 // Trigger active OS scan every 15s (respects Android throttle), poll RSSI every 2.5s
-                val triggerOsScan = (tick % 6 == 0) && (_uiState.value.activeTab == ScannerTab.WIFI)
-                val snap = wifiScanner.readSnapshot(triggerActiveScan = triggerOsScan)
+                val triggerOsScan = (tick % 6 == 0)
+                val snap = withContext(Dispatchers.IO) {
+                    wifiScanner.readSnapshot(triggerActiveScan = triggerOsScan)
+                }
                 _uiState.update { state ->
                     val updatedHistory = if (snap.connected.isConnected) {
                         (state.wifiRssiHistory + snap.connected.rssiDbm).takeLast(32)
@@ -225,18 +267,35 @@ class ScannerViewModel(application: Application) : AndroidViewModel(application)
     }
 
     fun refreshSubnets() {
-        val nets = NetsUtil.getLocalNetworks()
-        val baseDhcp = DhcpRogueDetector.readActiveDhcpContext(getApplication())
-        _uiState.update { it.copy(subnets = nets, dhcpContext = baseDhcp) }
-        refreshWifiNow(triggerActiveScan = false)
+        viewModelScope.launch {
+            val (nets, baseDhcp) = withContext(Dispatchers.IO) {
+                NetsUtil.getLocalNetworks() to DhcpRogueDetector.readActiveDhcpContext(getApplication())
+            }
+            _uiState.update { it.copy(subnets = nets, dhcpContext = baseDhcp) }
+            refreshWifiNow(triggerActiveScan = false)
+        }
     }
 
     fun selectSubnet(net: NetworkInfo) {
-        val prefix = net.subnet.removeSuffix("0/24")
+        val baseIp = net.subnet.substringBefore('/')
+        val prefixLen = net.subnet.substringAfter('/', "24").toIntOrNull()?.coerceIn(1, 30) ?: 24
+        val ipInt = NetsUtil.ipv4ToInt(baseIp)
+        val (start, end) = if (ipInt != null) {
+            val scanPrefix = prefixLen.coerceAtLeast(24)
+            val mask = -1 shl (32 - scanPrefix)
+            val ref = NetsUtil.ipv4ToInt(net.ip) ?: ipInt
+            val netStart = (ref and mask) + 1
+            val netEnd = (ref or mask.inv()) - 1
+            fun fmt(v: Int) = "${(v ushr 24) and 255}.${(v ushr 16) and 255}.${(v ushr 8) and 255}.${v and 255}"
+            fmt(netStart) to fmt(netEnd)
+        } else {
+            val prefix = baseIp.substringBeforeLast('.') + "."
+            "${prefix}1" to "${prefix}254"
+        }
         _uiState.update {
             it.copy(
-                startIp = "${prefix}1",
-                endIp = "${prefix}254",
+                startIp = start,
+                endIp = end,
                 statusMessage = "Plage calée sur ${net.interfaceName} (${net.subnet})"
             )
         }
@@ -267,6 +326,7 @@ class ScannerViewModel(application: Application) : AndroidViewModel(application)
             val newAuth = state.manualAuthorizedDhcpIps + ip
             val newRogue = state.manualRogueDhcpIps - ip
             reclassifyState(state.copy(manualAuthorizedDhcpIps = newAuth, manualRogueDhcpIps = newRogue))
+                .also { persistDhcpOverrides(it) }
         }
     }
 
@@ -275,6 +335,7 @@ class ScannerViewModel(application: Application) : AndroidViewModel(application)
             val newRogue = state.manualRogueDhcpIps + ip
             val newAuth = state.manualAuthorizedDhcpIps - ip
             reclassifyState(state.copy(manualAuthorizedDhcpIps = newAuth, manualRogueDhcpIps = newRogue))
+                .also { persistDhcpOverrides(it) }
         }
     }
 
@@ -283,6 +344,7 @@ class ScannerViewModel(application: Application) : AndroidViewModel(application)
             val newRogue = state.manualRogueDhcpIps - ip
             val newAuth = state.manualAuthorizedDhcpIps - ip
             reclassifyState(state.copy(manualAuthorizedDhcpIps = newAuth, manualRogueDhcpIps = newRogue))
+                .also { persistDhcpOverrides(it) }
         }
     }
 
@@ -437,9 +499,16 @@ class ScannerViewModel(application: Application) : AndroidViewModel(application)
     }
 
     fun sendWakeOnLan(mac: String, ip: String) {
-        val prefix = ip.substringBeforeLast(".", "")
-        val matchingNet = _uiState.value.subnets.firstOrNull { it.subnet.startsWith("$prefix.") }
-        val broadcast = matchingNet?.broadcast ?: "255.255.255.255"
+        val matchingNet = _uiState.value.subnets.firstOrNull { net ->
+            val netIp = net.subnet.substringBefore('/')
+            val prefixLen = net.subnet.substringAfter('/', "24").toIntOrNull()?.coerceIn(1, 32) ?: 24
+            val maskInt = if (prefixLen == 32) -1 else -1 shl (32 - prefixLen)
+            val maskStr = "${(maskInt ushr 24) and 255}.${(maskInt ushr 16) and 255}.${(maskInt ushr 8) and 255}.${maskInt and 255}"
+            NetsUtil.isIpInSubnet(ip, netIp, maskStr)
+        }
+        val broadcast = matchingNet?.broadcast
+            ?: NetsUtil.computeBroadcastAddress(ip, _uiState.value.dhcpContext.netmask)
+            ?: "255.255.255.255"
         viewModelScope.launch {
             val ok = scannerEngine.sendWakeOnLan(mac, broadcast)
             _uiState.update {

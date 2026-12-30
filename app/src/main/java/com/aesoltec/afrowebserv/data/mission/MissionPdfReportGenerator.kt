@@ -1,13 +1,15 @@
 package com.aesoltec.afrowebserv.data.mission
 
 import android.content.Context
+import android.content.pm.PackageManager
+import android.os.Build
 import android.os.Handler
 import android.os.Looper
 import android.print.PrintAttributes
 import android.print.PrintManager
 import android.webkit.WebView
 import android.webkit.WebViewClient
-import com.aesoltec.afrowebserv.data.network.NetsUtil
+import java.lang.ref.WeakReference
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -19,8 +21,8 @@ import java.util.Locale
  */
 object MissionPdfReportGenerator {
 
-    // Keep strong reference so GC does not collect WebView during printing
-    private var activePrintWebView: WebView? = null
+    // Keep weak reference so Activity context is never leaked after printing finishes
+    private var activePrintWebView: WeakReference<WebView>? = null
 
     fun printReport(
         context: Context,
@@ -34,17 +36,19 @@ object MissionPdfReportGenerator {
             val webView = WebView(context).apply {
                 settings.javaScriptEnabled = false
             }
-            activePrintWebView = webView
+            activePrintWebView = WeakReference(webView)
 
             webView.webViewClient = object : WebViewClient() {
                 override fun onPageFinished(view: WebView?, url: String?) {
                     super.onPageFinished(view, url)
-                    val adapter = webView.createPrintDocumentAdapter(jobName)
+                    val target = activePrintWebView?.get() ?: return
+                    val adapter = target.createPrintDocumentAdapter(jobName)
                     val printAttributes = PrintAttributes.Builder()
                         .setMediaSize(PrintAttributes.MediaSize.ISO_A4)
                         .setMinMargins(PrintAttributes.Margins.NO_MARGINS)
                         .build()
                     pm.print(jobName, adapter, printAttributes)
+                    activePrintWebView = null
                 }
             }
             webView.loadDataWithBaseURL(null, html, "text/html", "UTF-8", null)
@@ -65,13 +69,16 @@ object MissionPdfReportGenerator {
         val todoTasks = doc.tasks.count { it.status == MissionTaskStatus.TODO }
         val progressPct = if (totalTasks == 0) 100 else (doneTasks * 100) / totalTasks
 
+        val appVersionLabel = resolveAppVersion(context)
+
         // Lot breakdown
         val lots = listOf(
             MissionLot.RELIABILITY to ("Lot 1 — Fiabilité & Cycle de vie Android"),
             MissionLot.SECURITY to ("Lot 2 — Durcissement Sécurité & Confidentialité"),
             MissionLot.PLAY to ("Lot 3 — Conformité Google Play, Binaires & Release"),
             MissionLot.ARCHITECTURE to ("Lot 4 — Refactorisation, Qualité & Tests Unitaires"),
-            MissionLot.INNOVATION to ("Lot 5 — Innovations Terrain (WISP, Hotspot & Antennes)")
+            MissionLot.INNOVATION to ("Lot 5 — Innovations Terrain (WISP, Hotspot & Antennes)"),
+            MissionLot.AUDIT to ("Lot Audit — Revues post-exécution & Correctifs")
         )
 
         val lotsSummaryHtml = lots.map { (lot, label) ->
@@ -465,7 +472,7 @@ object MissionPdfReportGenerator {
                     <span class="doc-badge-ref">$docRef</span><br>
                     <strong>Généré le :</strong> $nowFormatted<br>
                     <strong>Opérateur :</strong> ${escapeHtml(technicianName)}<br>
-                    <strong>Version :</strong> v10.6 · Android SDK 36
+                    <strong>Version :</strong> ${escapeHtml(appVersionLabel)} · Android SDK ${Build.VERSION.SDK_INT}
                 </div>
             </div>
 
@@ -555,13 +562,29 @@ object MissionPdfReportGenerator {
             </div>
 
             <div class="footer">
-                <span>AfroWebServ v10.6 · Dossier d'Audit & Exécution Terrain (mission.md)</span>
+                <span>AfroWebServ ${escapeHtml(appVersionLabel)} · Dossier d'Audit & Exécution Terrain (mission.md)</span>
                 <span>Document confidentiel à usage technique interne · AESOLTEC AFRIQUE</span>
             </div>
         </body>
         </html>
         """.trimIndent()
     }
+
+    private fun resolveAppVersion(context: Context): String = runCatching {
+        val pm = context.packageManager
+        val info = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            pm.getPackageInfo(context.packageName, PackageManager.PackageInfoFlags.of(0))
+        } else {
+            @Suppress("DEPRECATION")
+            pm.getPackageInfo(context.packageName, 0)
+        }
+        val name = info.versionName ?: "1.0"
+        val code = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) info.longVersionCode else {
+            @Suppress("DEPRECATION")
+            info.versionCode.toLong()
+        }
+        "v$name ($code)"
+    }.getOrDefault("v—")
 
     private fun escapeHtml(text: String): String {
         return text

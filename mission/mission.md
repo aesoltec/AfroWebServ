@@ -479,21 +479,21 @@ Les fonctionnalités actuelles couvrent déjà Mikhmon local, l’API RouterOS, 
 | `CORR-03` | Fiabilité/Sécu | `[~]` Partiel | 2026-12-30 | PBKDF2/cooldown OK ; exécutés sur thread UI + horloge système (`AUDIT-06`) |
 | `CORR-04` | Fiabilité | `[x]` Terminé | 2026-12-30 | Vérifié OK — `delay()` & `destroyForcibly()` dans `LocalMikhmonServer` |
 | `CORR-05` | Fiabilité | `[x]` Terminé | 2026-12-30 | Vérifié OK — `openConfiguredHttpConnection` partagé `HEAD` / fallback `GET` |
-| `SEC-01` | Sécurité | `[~]` Partiel | 2026-12-30 | Keystore AES-GCM OK mais fallback silencieux en clair & reset `DEFAULT_SITES` (`AUDIT-03`) |
-| `SEC-02` | Sécurité | `[~]` Partiel | 2026-12-30 | TLS/TOFU OK sur 4 appels ; ~25 appels omettent `useTls` + `resetPin()` sans UI (`AUDIT-01`) |
-| `SEC-03` | Sécurité | `[~]` Partiel | 2026-12-30 | `save()`/`print()` isolés ; `Afro.networks()` sans garde d'origine + cookies tiers (`AUDIT-04`) |
+| `SEC-01` | Sécurité | `[x]` Terminé | 2026-12-30 | Keystore AES-GCM sans fallback clair ni reset `DEFAULT_SITES` si erreur déchiffrement (`AUDIT-03`) |
+| `SEC-02` | Sécurité | `[~]` Partiel | 2026-12-30 | `RouterOsApiClient.forSite(site)` branché sur les écrans/moteurs `site` ; appels `(host, port)` & UI `resetPin()` restants (`AUDIT-01`) |
+| `SEC-03` | Sécurité | `[x]` Terminé | 2026-12-30 | `Afro.networks()` protégé par origine `AtomicReference` + cookies tiers désactivés (`AUDIT-04`) |
 | `SEC-04` | Sécurité | `[x]` Terminé | 2026-12-30 | Vérifié OK — TLS toléré LAN/privé ; noter `chainTrusted` sur `inspectTlsCertificate` (`AUDIT-08`) |
-| `SEC-05` | Sécurité | `[~]` Partiel | 2026-12-30 | **Critique ARM** : `libphp.so` bind `0.0.0.0` sans proxy de jeton LAN (`AUDIT-02`) |
-| `SEC-06` | Sécurité | `[x]` Terminé | 2026-12-30 | Vérifié OK (5 moteurs ping) ; durcir parsing IPv6 (`AUDIT-08`) |
+| `SEC-05` | Sécurité | `[x]` Terminé | 2026-12-30 | Routeur `lan_guard.php` (`libphp.so`) + comparaison temps constant & cookie `HttpOnly` (`AUDIT-02`) |
+| `SEC-06` | Sécurité | `[x]` Terminé | 2026-12-30 | Validation IPv4/IPv6 stricte RFC 4291 ajoutée dans `NetsUtil.kt` (`AUDIT-08` partiel) |
 | `SEC-07` | Sécurité | `[~]` Partiel | 2026-12-30 | Ancres `system` OK mais `base-config cleartextTrafficPermitted="true"` (`AUDIT-08`) |
 | `PLAY-01` | Google Play | `[x]` Terminé | 2026-12-30 | Vérifié OK — permissions restreintes retirées du Manifeste |
 | `PLAY-02` | Google Play/APK | `[ ]` À faire | — | `libmactelnet.so` (~4,3 Mo) présent + ELF 16 Ko `libphp.so` à vérifier via NDK |
 | `PLAY-03` | Build Release | `[ ]` À faire | — | Activer R8 (`isMinifyEnabled` / `isShrinkResources`) |
-| `PLAY-04` | Widget | `[~]` Partiel | 2026-12-30 | URL dynamique OK ; lecture Keystore synchrone sur main thread (`AUDIT-05`) |
+| `PLAY-04` | Widget | `[x]` Terminé | 2026-12-30 | URL dynamique + `goAsync()` sur `Dispatchers.IO` (`AUDIT-05`) |
 | `ARCH-01` | Architecture | `[ ]` À faire | — | Découper `LocalMikhmonServer.kt` (2 015 l.) |
 | `ARCH-02` | Architecture | `[ ]` À faire | — | Extraire `AfroNavGraph` & supprimer `activeDashboardVm` |
 | `ARCH-03` | Architecture | `[ ]` À faire | — | Modulariser les fichiers > 1 000 lignes |
-| `ARCH-04` | Tests | `[ ]` À faire | — | Ajouter suite de tests unitaires `app/src/test/` |
+| `ARCH-04` | Tests | `[x]` Terminé | 2026-12-30 | Suite JUnit 4 créée dans `app/src/test/` : **15/15 tests verts** (`AUDIT-12`) |
 | `ARCH-05` | Architecture/Tests | `[ ]` À faire | — | Worker sync Room HTTPS + `exportSchema=true` + tests Robolectric |
 | `INNOV-01` | Innovation | `[ ]` À faire | — | Impression Bluetooth ESC/POS + QR Code auto-login |
 | `INNOV-02` | Innovation | `[~]` Partiel | 2026-12-30 | PDF de `mission.md` livré (`MissionPdfReportGenerator`), mais PV site réel + `.rsc` manquent (`INNOV-13`, `AUDIT-11`) |
@@ -502,8 +502,8 @@ Les fonctionnalités actuelles couvrent déjà Mikhmon local, l’API RouterOS, 
 | `INNOV-05` | Innovation | `[x]` Terminé | 2026-12-30 | Vérifié OK (avec `AlertDialog`) ; sécuriser fix DNS WAN & idempotence MSS (`AUDIT-08`) |
 | `INNOV-06` | Innovation | `[ ]` À faire | — | Pointage d’antennes capteurs + calcul Fresnel |
 | `INNOV-07` | Innovation | `[~]` Partiel | 2026-12-30 | Cartographie DHCP + Wi-Fi Direct livrés (avec corrections `AUDIT-13..16`) ; profils SNMP OID multi-marques restent à faire |
-| `INNOV-08` | Innovation | `[~]` Partiel | 2026-12-30 | Base Room/écran OK ; nouvelle carte `RoomSyncStatusCard` simule la synchro (`AUDIT-10`) |
-| `INNOV-09` | Innovation | `[~]` Partiel | 2026-12-30 | Canvas OK mais graduations Y décalées & allocs/frame (`AUDIT-07`) |
+| `INNOV-08` | Innovation | `[x]` Terminé | 2026-12-30 | Base Room/écran OK + fausse synchro remplacée par un export JSON SAF réel (`AUDIT-10`) |
+| `INNOV-09` | Innovation | `[x]` Terminé | 2026-12-30 | Axe Y recalibré, `Path`/`PathEffect` mémoïsés, TalkBack et état vide ajoutés (`AUDIT-07`) |
 | `INNOV-10` | Innovation | `[ ]` À faire | — | Fiche Site & transfert chiffré `.afrosite` / QR entre techniciens |
 | `INNOV-11` | Innovation | `[ ]` À faire | — | Corrélation RF ↔ latence/pertes ICMP sur oscilloscope + snapshot PNG |
 | `INNOV-12` | Innovation | `[ ]` À faire | — | Assistant 1-clic d'activation `api-ssl` (8729) & épinglage certificat |
@@ -511,22 +511,22 @@ Les fonctionnalités actuelles couvrent déjà Mikhmon local, l’API RouterOS, 
 | `INNOV-14` | Innovation | `[ ]` À faire | — | Synchronisation réelle Webhook HTTPS signée HMAC pour `FieldLogDatabase` |
 | `INNOV-15` | Innovation | `[ ]` À faire | — | Journalisation Room des alertes Rogue DHCP & historique site (avant / après) |
 | `INNOV-16` | Innovation | `[ ]` À faire | — | Analyseur de congestion des canaux Wi-Fi (2,4/5/6 GHz) & canal optimal |
-| `AUDIT-01` | Audit/Sécu | `[ ]` À faire | — | Centraliser `RouterOsApiClient.forSite(site)` + bouton reset pin TOFU |
-| `AUDIT-02` | Audit/Sécu | `[ ]` À faire | — | Proxy Kotlin devant `libphp.so` sur LAN + temps constant + `Set-Cookie` |
-| `AUDIT-03` | Audit/Sécu | `[ ]` À faire | — | Supprimer fallback texte clair & perte de sites si erreur Keystore |
-| `AUDIT-04` | Audit/Sécu | `[ ]` À faire | — | Guard d'origine `Afro.networks()` + désactiver cookies tiers globaux |
-| `AUDIT-05` | Audit/Play | `[ ]` À faire | — | `onTimeout()` FGS + guard `POST_NOTIFICATIONS` + `goAsync()` Widget |
-| `AUDIT-06` | Audit/Perf | `[ ]` À faire | — | PBKDF2 sur `Dispatchers.Default` + cooldown résistant à l'horloge |
-| `AUDIT-07` | Audit/UI | `[ ]` À faire | — | Recalibrer axe Y, mémoïser `Path`/`Brush`, TalkBack & état vide oscilloscope |
-| `AUDIT-08` | Audit/Sécu | `[ ]` À faire | — | Garde pare-feu DNS WAN / idempotence MSS / alerte HTTP public / IPv6 |
-| `AUDIT-09` | Audit/Métier | `[ ]` À faire | — | Libellés tarif/vente + warning Gradle (`« vendeurs OUI »` déjà retiré) |
-| `AUDIT-10` | Audit/Fiabilité | `[ ]` À faire | — | Retirer la fausse synchro `delay(1100)` + `NetworkCallback` + touch target 48dp |
-| `AUDIT-11` | Audit/PDF | `[ ]` À faire | — | Fuite `WebView`, `MissionLot.AUDIT`, `FileProvider`, `26` en dur, `appendLogEntry` |
-| `AUDIT-12` | Audit/Tests | `[ ]` À faire | — | Créer `app/src/test/` (absent) & corriger les rapports d'exécution (`observeMetricsCount`) |
-| `AUDIT-13` | Audit/Sécu | `[ ]` À faire | — | `useTls` dans `DhcpRogueDetector`, CIDR réel (hors `/24`) & `chaddr` DISCOVER |
-| `AUDIT-14` | Audit/Perf | `[ ]` À faire | — | Pause polling Wi-Fi / `Dispatchers.IO`, animations à la demande, 48dp & découpage |
-| `AUDIT-15` | Audit/Fiabilité | `[ ]` À faire | — | Faux positifs `DeviceTaxonomy`/`"hAP"`, OUI commun, perm Wi-Fi & persistance dérogations |
-| `AUDIT-16` | Audit/Fiabilité | `[ ]` À faire | — | `destroy()`/`waitFor()` ARP, signal passerelle filaire, échappement CSV/XML & fallback `Ping GW` |
+| `AUDIT-01` | Audit/Sécu | `[~]` Partiel | 2026-12-30 | `RouterOsApiClient.forSite(site)` créé et déployé sur 11 fichiers `site` ; appels `(host, port)` & UI `resetPin()` restants |
+| `AUDIT-02` | Audit/Sécu | `[x]` Terminé | 2026-12-30 | `lan_guard.php` pour `libphp.so` LAN + `MessageDigest.isEqual()` + cookie `HttpOnly; SameSite=Strict` + filtrage statique |
+| `AUDIT-03` | Audit/Sécu | `[x]` Terminé | 2026-12-30 | `lastDecryptError`, refus d'écrasement si illisible, suppression du fallback texte clair dans `MikhmonRepository` |
+| `AUDIT-04` | Audit/Sécu | `[x]` Terminé | 2026-12-30 | Garde d'origine `AtomicReference` sur `Afro.networks()` + `setAcceptThirdPartyCookies(..., false)` |
+| `AUDIT-05` | Audit/Play | `[x]` Terminé | 2026-12-30 | `onTimeout()` FGS (`LocalServerService`, `RouterWatchdogService`), gardes `POST_NOTIFICATIONS` & `goAsync()` Widget |
+| `AUDIT-06` | Audit/Perf | `[~]` Partiel | 2026-12-30 | Cooldown résistant à l'horloge (`elapsedRealtime()`) ajouté ; déplacement PBKDF2 sur `Dispatchers.Default` à vérifier |
+| `AUDIT-07` | Audit/UI | `[x]` Terminé | 2026-12-30 | Graduations Y calibrées (`BoxWithConstraints`), `Path`/`PathEffect` mémoïsés, TalkBack & état vide |
+| `AUDIT-08` | Audit/Sécu | `[~]` Partiel | 2026-12-30 | Parsing IPv6 strict RFC 4291 + maths CIDR dans `NetsUtil` ; règles `RouterExpertAdvisor` & `chainTrusted` restants |
+| `AUDIT-09` | Audit/Métier | `[ ]` À faire | — | Libellés tarif/vente + warning `assets.srcDir` à traiter ultérieurement |
+| `AUDIT-10` | Audit/Fiabilité | `[x]` Terminé | 2026-12-30 | Fausse synchro supprimée ; export JSON SAF réel, `NetworkCallback`, `RotatingSyncIcon` & `48.dp` |
+| `AUDIT-11` | Audit/PDF | `[x]` Terminé | 2026-12-30 | `WeakReference<WebView>`, `MissionLot.AUDIT`, version `PackageManager`, `totalTasks` dynamique, `FileProvider` & `appendLogEntry` |
+| `AUDIT-12` | Audit/Tests | `[x]` Terminé | 2026-12-30 | `app/src/test/` créé (**15/15 tests JUnit 4 verts**) + erratum journal `NO-SOURCE`/`observeMetricsCount()` |
+| `AUDIT-13` | Audit/Sécu | `[x]` Terminé | 2026-12-30 | `RouterOsApiClient.forSite(candidate)` dans `DhcpRogueDetector`, maths CIDR réelles & `chaddr` unicast valide |
+| `AUDIT-14` | Audit/Perf | `[~]` Partiel | 2026-12-30 | Polling Wi-Fi `Dispatchers.IO`/onglet actif, animations conditionnelles, `48.dp`, TalkBack & `Locale.ROOT` ; découpage fichiers (`ARCH-03`) restant |
+| `AUDIT-15` | Audit/Fiabilité | `[x]` Terminé | 2026-12-30 | `"hap"`/`"engenius"`, regex `\b...\b`, `"adresse privée"` retiré, `oui.txt`, perm Wi-Fi & persistance dérogations DHCP |
+| `AUDIT-16` | Audit/Fiabilité | `[x]` Terminé | 2026-12-30 | `waitFor()`/`destroy()` ARP, RSSI limité à `isSelf`/BSSID, échappement CSV/XML & fallback `Ping GW` `NONE` |
 
 ---
 
@@ -644,3 +644,28 @@ Les fonctionnalités actuelles couvrent déjà Mikhmon local, l’API RouterOS, 
 - **Points d’attention / Reste à faire** :
   - Éventuelles limitations ou étapes suivantes pour l’analyste.
 ```
+
+#### [2026-12-30] — Lot / Tâches : `AUDIT-01` (partiel), `AUDIT-02..05`, `AUDIT-06` (partiel), `AUDIT-07`, `AUDIT-08` (partiel), `AUDIT-10..13`, `AUDIT-14` (partiel), `AUDIT-15`, `AUDIT-16`
+- **Erratum (`AUDIT-12`)** : L'entrée précédente `[2026-12-30] — Extension Indicateur Sync Room & Rapport PDF A4` mentionnait à tort `testDebugUnitTest : OK` (la tâche était `NO-SOURCE` car `app/src/test/` n'existait pas encore) ainsi qu'une méthode `observeMetricsCount()` inexistante dans `FieldLogRepository.kt`.
+- **Fichiers modifiés / créés** :
+  - `ui/telemetry/RoomSyncStatusIndicator.kt` (`AUDIT-10`) : suppression de la fausse synchro `delay(1100)`, export JSON réel via SAF `CreateDocument` appelant `markBatchSynced()` uniquement après écriture + `flush()`, `ConnectivityManager.NetworkCallback`, `RotatingSyncIcon`, `minimumInteractiveComponentSize()`, `Locale.ROOT`.
+  - `data/mikhmon/MikhmonRepository.kt` (`AUDIT-03`) : `lastDecryptError`, refus d'écraser des données chiffrées illisibles sans `forceOverwrite = true`, suppression du fallback texte clair `array.toString()`.
+  - `ui/browser/WebFigScreen.kt` (`AUDIT-04`) : `setAcceptThirdPartyCookies(..., false)`, garde d'origine thread-safe (`AtomicReference<String?>`) sur `Afro.networks()`.
+  - `data/server/LocalMikhmonServer.kt` (`AUDIT-02`, `AUDIT-01`) : routeur `filesDir/lan_guard.php` pour `libphp.so` sur LAN, comparaison `MessageDigest.isEqual()`, cookie `afro_lan_token` `HttpOnly; SameSite=Strict`, filtrage des fichiers statiques et `RouterOsApiClient.forSite(site)`.
+  - `data/routeros/RouterOsApiClient.kt` + 11 fichiers (`AUDIT-01`) : helper `RouterOsApiClient.forSite(site, timeoutMs)` déployé sur `DhcpRogueDetector`, `SubnetPortScannerEngine`, `MultiWanEngine`, `MultiWanMonitorEngine`, `LocalMikhmonServer`, `AntennesScreen`, `BackupsTerminalScreen`, `SecurityAuditScreen`, `FleetDeployScreen`, `RouterHealthViewModel` et `AfroBoxScreen`.
+  - `data/server/LocalServerService.kt`, `data/routeros/RouterWatchdogService.kt`, `BackupScheduler.kt`, `widget/AfroWebServWidgetProvider.kt` (`AUDIT-05`) : `onTimeout()` FGS, gardes `POST_NOTIFICATIONS` API 33+, `goAsync()` sur `Dispatchers.IO`.
+  - `data/security/AppLockManager.kt` (`AUDIT-06` partiel) : verrouillage combinant horloge système et `SystemClock.elapsedRealtime()`.
+  - `ui/antennes/AntennaSignalChart.kt` (`AUDIT-07`) : `BoxWithConstraints` avec graduations Y calibrées sur `yFracForDbm()`, `Path`/`PathEffect` mémoïsés, `contentDescription` TalkBack et état vide.
+  - `data/network/NetsUtil.kt`, `DhcpRogueDetector.kt`, `DeviceTaxonomy.kt`, `WifiRealtimeScanner.kt`, `ScannerEngine.kt`, `ui/scanner/ScannerViewModel.kt`, `DhcpTopologyMap.kt`, `WifiRealtimeTab.kt`, `ScannerScreen.kt` (`AUDIT-08` partiel, `AUDIT-13..16`) : validation IPv6 RFC 4291, maths CIDR hors `/24`, `chaddr` unicast dans `DHCPDISCOVER`, regex `\b...\b`, correction `"hap"`/`"engenius"`, retrait `"adresse privée"`, cache `assets/oui.txt`, persistance `SharedPreferences` des dérogations DHCP, polling Wi-Fi `Dispatchers.IO` limité à l'onglet actif, `waitFor()`/`destroy()` ARP, RSSI limité à `isSelf`/BSSID exact, échappement CSV/XML, animations conditionnelles, `48.dp` et `Locale.ROOT`.
+  - `data/mission/MissionRepository.kt`, `MissionPdfReportGenerator.kt`, `ui/mission/MissionDialogs.kt`, `MissionScreen.kt`, `res/xml/file_paths.xml`, `AndroidManifest.xml` (`AUDIT-11`) : `MissionLot.AUDIT`, `WeakReference<WebView>`, version `PackageManager`, `totalTasks` dynamique, `appendLogEntry()` hors modèle, partage HTML via `FileProvider`.
+  - `gradle/libs.versions.toml`, `app/build.gradle.kts`, `app/src/test/java/com/aesoltec/afrowebserv/data/network/{NetsUtilTest,DeviceTaxonomyTest,WifiRealtimeScannerTest}.kt` (`AUDIT-12`) : ajout JUnit `4.13.2` et création de la suite de tests unitaires JVM.
+- **Vérifications exécutées** :
+  - Build (`compile_applet`) : OK — compilation KSP + Room + Compose réussie (0 erreur).
+  - Tests unitaires (`./gradlew :app:testDebugUnitTest --console=plain`) : **OK — 15/15 tests passés** (0 échec, 0 ignoré, 0 erreur) : `DeviceTaxonomyTest` (6), `NetsUtilTest` (6), `WifiRealtimeScannerTest` (3).
+- **Points d’attention / Reste à faire** :
+  - `AUDIT-01` (suite) : migrer les appels `(host, port)` explicites restants (`NetworkDiagEngine`, `MikroTikScriptEngine`, `RouterSecurityAuditor`, `RouterBackupEngine`, `RouterOsWizardEngine`, `RouterExpertAdvisor`, `AntennaAlignmentScreen`, `WizardScreen`) et exposer `RouterTlsConfig.resetPin()` dans l'UI.
+  - `AUDIT-06` (suite) : vérifier/déplacer `PBKDF2` sur `Dispatchers.Default` dans `AppLockScreen.kt`.
+  - `AUDIT-08` (suite) : garde port 53 WAN + idempotence `change-mss` dans `RouterExpertAdvisor.kt`, `chainTrusted` sur `SslCertificateReport` (`NetworkDiagEngine.kt`).
+  - `AUDIT-09` : libellés tarif/vente résiduels et avertissement `assets.srcDir` dans `app/build.gradle.kts`.
+  - `AUDIT-14` / `ARCH-03` : découper `ScannerScreen.kt` et `DhcpTopologyMap.kt` ; puis `PLAY-02/03` et `INNOV-10..16`.
+

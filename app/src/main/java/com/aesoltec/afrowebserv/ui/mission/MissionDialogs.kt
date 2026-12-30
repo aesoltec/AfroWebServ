@@ -411,7 +411,7 @@ fun ExportMissionPdfDialog(
                             trackColor = Color.LightGray.copy(alpha = 0.3f)
                         )
                         Text(
-                            text = "Inclut la synthèse par lot, les 26 tâches, l'audit détaillé, le journal d'exécution et les visas de signature.",
+                            text = "Inclut la synthèse par lot, les $totalTasks tâches, l'audit détaillé, le journal d'exécution et les visas de signature.",
                             fontSize = 11.sp,
                             color = AfroTextMuted
                         )

@@ -19,6 +19,7 @@ object AppLockManager {
     private const val KEY_PIN_SALT = "pin_salt"
     private const val KEY_FAILED_ATTEMPTS = "pin_failed_attempts"
     private const val KEY_LOCKOUT_UNTIL = "pin_lockout_until"
+    private const val KEY_LOCKOUT_ELAPSED_UNTIL = "pin_lockout_elapsed_until"
     private const val PBKDF2_PREFIX = "pbkdf2\$120000\$"
     private const val PBKDF2_ITERATIONS = 120_000
     private const val MAX_FREE_ATTEMPTS = 5
@@ -42,6 +43,7 @@ object AppLockManager {
             .putBoolean(KEY_BIOMETRIC, enableBiometric)
             .putInt(KEY_FAILED_ATTEMPTS, 0)
             .putLong(KEY_LOCKOUT_UNTIL, 0L)
+            .putLong(KEY_LOCKOUT_ELAPSED_UNTIL, 0L)
             .apply()
     }
 
@@ -58,13 +60,18 @@ object AppLockManager {
             .remove(KEY_PIN_SALT)
             .putInt(KEY_FAILED_ATTEMPTS, 0)
             .putLong(KEY_LOCKOUT_UNTIL, 0L)
+            .putLong(KEY_LOCKOUT_ELAPSED_UNTIL, 0L)
             .apply()
     }
 
     fun getRemainingLockoutSeconds(context: Context): Long {
         val sp = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
-        val until = sp.getLong(KEY_LOCKOUT_UNTIL, 0L)
-        val remMs = until - System.currentTimeMillis()
+        val wallUntil = sp.getLong(KEY_LOCKOUT_UNTIL, 0L)
+        val elapsedUntil = sp.getLong(KEY_LOCKOUT_ELAPSED_UNTIL, 0L)
+        val remWall = (wallUntil - System.currentTimeMillis()).coerceAtLeast(0L)
+        val nowElapsed = android.os.SystemClock.elapsedRealtime()
+        val remElapsed = if (elapsedUntil > 0L && elapsedUntil >= nowElapsed) elapsedUntil - nowElapsed else 0L
+        val remMs = maxOf(remWall, remElapsed)
         return if (remMs > 0L) (remMs + 999L) / 1000L else 0L
     }
 
@@ -75,6 +82,7 @@ object AppLockManager {
         context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
             .putInt(KEY_FAILED_ATTEMPTS, 0)
             .putLong(KEY_LOCKOUT_UNTIL, 0L)
+            .putLong(KEY_LOCKOUT_ELAPSED_UNTIL, 0L)
             .apply()
     }
 
@@ -117,6 +125,7 @@ object AppLockManager {
             sp.edit()
                 .putInt(KEY_FAILED_ATTEMPTS, fails)
                 .putLong(KEY_LOCKOUT_UNTIL, if (lockDurationMs > 0L) System.currentTimeMillis() + lockDurationMs else 0L)
+                .putLong(KEY_LOCKOUT_ELAPSED_UNTIL, if (lockDurationMs > 0L) android.os.SystemClock.elapsedRealtime() + lockDurationMs else 0L)
                 .apply()
         }
         return matched

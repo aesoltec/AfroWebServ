@@ -228,7 +228,7 @@ class RouterHealthViewModel(application: Application) : AndroidViewModel(applica
             try {
                 val mode = _uiState.value.pingSourceMode
                 if (mode == PingSourceMode.ROUTER_OS && site != null && site.ip.isNotBlank()) {
-                    val client = RouterOsApiClient(site.ip, site.port)
+                    val client = RouterOsApiClient.forSite(site)
                     val ok = client.connectAndLogin(site.user, site.pass)
                     if (ok) {
                         val samples = client.runRouterPing(target, count = 4)

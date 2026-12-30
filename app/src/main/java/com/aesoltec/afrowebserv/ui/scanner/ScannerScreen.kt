@@ -327,7 +327,7 @@ fun ScannerScreen(
                                         ip = gwIp,
                                         name = "Passerelle active",
                                         isGateway = true,
-                                        dhcpStatus = DhcpStatus.AUTHORIZED
+                                        dhcpStatus = DhcpStatus.NONE
                                     )
                                 selectedHostForAction = existing
                                 scannerViewModel.rePingHost(gwIp, burstCount = 4)
@@ -1272,7 +1272,7 @@ private fun PingMiniBarChart(summary: PingTestSummary) {
                     color = AfroTextInk
                 )
                 Text(
-                    "Min ${summary.minMs?.let { String.format("%.1f", it) } ?: "—"} · Max ${summary.maxMs?.let { String.format("%.1f", it) } ?: "—"} ms",
+                    "Min ${summary.minMs?.let { String.format(java.util.Locale.ROOT, "%.1f", it) } ?: "—"} · Max ${summary.maxMs?.let { String.format(java.util.Locale.ROOT, "%.1f", it) } ?: "—"} ms",
                     fontFamily = JetBrainsMonoFontFamily,
                     fontSize = 10.sp,
                     color = AfroTextMuted

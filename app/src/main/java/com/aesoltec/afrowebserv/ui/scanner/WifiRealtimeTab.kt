@@ -46,7 +46,11 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -398,26 +402,30 @@ private fun ConnectedWifiHeroCard(
                                 color = Color(0xFF9EFFC5)
                             )
                         }
+                        val sparklinePath = remember(rssiHistory) { Path() }
                         Canvas(
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .height(42.dp)
                                 .clip(RoundedCornerShape(8.dp))
                                 .background(Color.White.copy(alpha = 0.08f))
+                                .semantics {
+                                    contentDescription = "Historique signal RSSI de ${rssiHistory.minOrNull()} à ${rssiHistory.maxOrNull()} dBm"
+                                }
                         ) {
                             val minDbm = -98f
                             val maxDbm = -35f
                             val span = (maxDbm - minDbm).coerceAtLeast(1f)
-                            val path = Path()
+                            sparklinePath.reset()
                             val stepX = size.width / (rssiHistory.size - 1).coerceAtLeast(1)
                             rssiHistory.forEachIndexed { idx, dbm ->
                                 val x = idx * stepX
                                 val norm = ((dbm.toFloat() - minDbm) / span).coerceIn(0f, 1f)
                                 val y = size.height - (norm * (size.height - 8f) + 4f)
-                                if (idx == 0) path.moveTo(x, y) else path.lineTo(x, y)
+                                if (idx == 0) sparklinePath.moveTo(x, y) else sparklinePath.lineTo(x, y)
                             }
                             drawPath(
-                                path = path,
+                                path = sparklinePath,
                                 color = Color(0xFF7CFFB2),
                                 style = Stroke(width = 3f, cap = StrokeCap.Round)
                             )
@@ -455,7 +463,9 @@ private fun ConnectedWifiHeroCard(
                                 color = Color.White,
                                 shape = RoundedCornerShape(8.dp),
                                 onClick = { onPingGateway(connected.gatewayIp) },
-                                modifier = Modifier.testTag("btn_wifi_ping_gw")
+                                modifier = Modifier
+                                    .minimumInteractiveComponentSize()
+                                    .testTag("btn_wifi_ping_gw")
                             ) {
                                 Text(
                                     text = "Ping GW",

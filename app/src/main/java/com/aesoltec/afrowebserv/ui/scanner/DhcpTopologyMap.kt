@@ -26,6 +26,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -72,6 +73,8 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -396,25 +399,36 @@ private fun RadialTopologyCanvas(
     var offsetY by remember { mutableFloatStateOf(0f) }
     val density = LocalDensity.current
 
-    val infiniteTransition = rememberInfiniteTransition(label = "radar_pulse")
-    val pulseProgress by infiniteTransition.animateFloat(
-        initialValue = 0f,
-        targetValue = 1f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(1600, easing = FastOutSlowInEasing),
-            repeatMode = RepeatMode.Restart
-        ),
-        label = "pulse"
-    )
-    val pingDotProgress by infiniteTransition.animateFloat(
-        initialValue = 0f,
-        targetValue = 1f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(900, easing = LinearEasing),
-            repeatMode = RepeatMode.Restart
-        ),
-        label = "ping_dot"
-    )
+    val hasActiveAlerts = remember(hosts, pingingHostIp) {
+        pingingHostIp != null || hosts.any {
+            it.dhcpStatus == DhcpStatus.ROGUE_UNAUTHORIZED || it.dhcpStatus == DhcpStatus.CAPABLE_IDLE
+        }
+    }
+    var pulseProgress = 0f
+    var pingDotProgress = 0f
+    if (hasActiveAlerts) {
+        val infiniteTransition = rememberInfiniteTransition(label = "radar_pulse")
+        val pAnim by infiniteTransition.animateFloat(
+            initialValue = 0f,
+            targetValue = 1f,
+            animationSpec = infiniteRepeatable(
+                animation = tween(1600, easing = FastOutSlowInEasing),
+                repeatMode = RepeatMode.Restart
+            ),
+            label = "pulse"
+        )
+        val dAnim by infiniteTransition.animateFloat(
+            initialValue = 0f,
+            targetValue = 1f,
+            animationSpec = infiniteRepeatable(
+                animation = tween(900, easing = LinearEasing),
+                repeatMode = RepeatMode.Restart
+            ),
+            label = "ping_dot"
+        )
+        pulseProgress = pAnim
+        pingDotProgress = dAnim
+    }
 
     BoxWithConstraints(
         modifier = modifier
@@ -507,8 +521,25 @@ private fun RadialTopologyCanvas(
                     translationY = offsetY
                 )
         ) {
+            val ringStroke = remember {
+                Stroke(
+                    width = 1.5f,
+                    pathEffect = PathEffect.dashPathEffect(floatArrayOf(8f, 10f))
+                )
+            }
+            val capableDash = remember { PathEffect.dashPathEffect(floatArrayOf(10f, 8f)) }
+            val roguePulseStroke = remember { Stroke(width = 3.5f) }
+            val capablePulseStroke = remember { Stroke(width = 2f) }
+            val corePulseStroke = remember { Stroke(width = 2.5f) }
+
             // Canvas layer: grid rings, connection lines, rogue alert pulses, ping animation
-            Canvas(modifier = Modifier.fillMaxSize()) {
+            Canvas(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .semantics {
+                        contentDescription = "Carte réseau en étoile avec ${positionedNodes.size} équipement(s)"
+                    }
+            ) {
                 val dotStep = 36f
                 var gx = dotStep
                 while (gx < size.width) {
@@ -525,10 +556,6 @@ private fun RadialTopologyCanvas(
                 }
 
                 // Concentric topology rings
-                val ringStroke = Stroke(
-                    width = 1.5f,
-                    pathEffect = PathEffect.dashPathEffect(floatArrayOf(8f, 10f))
-                )
                 drawCircle(
                     color = Color(0xFF0B6E4F).copy(alpha = 0.16f),
                     radius = innerRadius,
@@ -551,7 +578,7 @@ private fun RadialTopologyCanvas(
                         val isCapable = node.host.dhcpStatus == DhcpStatus.CAPABLE_IDLE
                         val lineEffect = when {
                             isRogue -> PathEffect.dashPathEffect(floatArrayOf(14f, 8f), phase = -pingDotProgress * 44f)
-                            isCapable -> PathEffect.dashPathEffect(floatArrayOf(10f, 8f))
+                            isCapable -> capableDash
                             else -> null
                         }
                         drawLine(
@@ -577,14 +604,14 @@ private fun RadialTopologyCanvas(
                                 color = AfroError.copy(alpha = (1f - pulseProgress) * 0.65f),
                                 radius = 34f + (pulseProgress * 48f),
                                 center = node.center,
-                                style = Stroke(width = 3.5f)
+                                style = roguePulseStroke
                             )
                         } else if (isCapable) {
                             drawCircle(
                                 color = AfroOrange.copy(alpha = (1f - pulseProgress) * 0.35f),
                                 radius = 30f + (pulseProgress * 22f),
                                 center = node.center,
-                                style = Stroke(width = 2f)
+                                style = capablePulseStroke
                             )
                         }
 
@@ -598,13 +625,13 @@ private fun RadialTopologyCanvas(
                                 center = Offset(px, py)
                             )
                         }
-                    } else {
-                        // Subtle green pulse on authorized DHCP core
+                    } else if (hasActiveAlerts) {
+                        // Subtle green pulse on authorized DHCP core when active monitoring pulse runs
                         drawCircle(
                             color = AfroGreenPrimary.copy(alpha = (1f - pulseProgress) * 0.30f),
                             radius = 40f + (pulseProgress * 30f),
                             center = node.center,
-                            style = Stroke(width = 2.5f)
+                            style = corePulseStroke
                         )
                     }
                 }
@@ -869,6 +896,7 @@ private fun GroupedTopologyGrid(
                                 color = visual.primaryColor.copy(alpha = 0.7f)
                             ),
                             modifier = Modifier
+                                .heightIn(min = 48.dp)
                                 .clickable { onSelectHost(host) }
                                 .testTag("grid_node_${host.ip}")
                         ) {

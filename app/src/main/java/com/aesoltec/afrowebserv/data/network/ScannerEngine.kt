@@ -349,7 +349,8 @@ class ScannerEngine(private val context: Context) {
                 val isSelf = !dhcpCtx.localIp.isNullOrBlank() && temp.ip == dhcpCtx.localIp
                 val matchedSignal = when {
                     isSelf && wifiSnapshot.connected.isConnected -> wifiSnapshot.connected.rssiDbm
-                    isGw && wifiSnapshot.connected.isConnected -> wifiSnapshot.connected.rssiDbm
+                    resolvedMac.isNotEmpty() && wifiSnapshot.connected.isConnected &&
+                        wifiSnapshot.connected.bssid.equals(resolvedMac, ignoreCase = true) -> wifiSnapshot.connected.rssiDbm
                     resolvedMac.isNotEmpty() -> wifiSnapshot.accessPoints
                         .firstOrNull { it.bssid.equals(resolvedMac, ignoreCase = true) }?.rssiDbm
                     else -> null
@@ -647,7 +648,7 @@ class ScannerEngine(private val context: Context) {
         }
     }
 
-    private fun readArpNeighbors(): Map<String, String> {
+    internal fun readArpNeighbors(): Map<String, String> {
         val table = HashMap<String, String>()
         val linePattern = Pattern.compile("^(\\d+\\.\\d+\\.\\d+\\.\\d+)\\s.*?([0-9a-fA-F]{2}(:[0-9a-fA-F]{2}){5})")
         val commands = arrayOf(
@@ -655,9 +656,10 @@ class ScannerEngine(private val context: Context) {
             arrayOf("/system/bin/cat", "/proc/net/arp")
         )
         for (cmd in commands) {
+            var proc: Process? = null
             try {
-                val p = ProcessBuilder(*cmd).start()
-                p.inputStream.bufferedReader().use { reader ->
+                proc = ProcessBuilder(*cmd).start()
+                proc.inputStream.bufferedReader().use { reader ->
                     var s = reader.readLine()
                     while (s != null) {
                         val m = linePattern.matcher(s)
@@ -669,7 +671,11 @@ class ScannerEngine(private val context: Context) {
                         s = reader.readLine()
                     }
                 }
-            } catch (_: Exception) { }
+                proc.waitFor()
+            } catch (_: Exception) {
+            } finally {
+                runCatching { proc?.destroy() }
+            }
         }
         return table
     }
@@ -799,11 +805,15 @@ class ScannerEngine(private val context: Context) {
 
     private fun csvEscape(s: String): String {
         var clean = s
-        if (clean.isNotEmpty() && "=+-@".contains(clean[0])) clean = "'$clean"
+        if (clean.isNotEmpty() && "=+-@\t\r".contains(clean[0])) clean = "'$clean"
         return "\"${clean.replace("\"", "\"\"")}\""
     }
 
     private fun xmlEscape(s: String): String {
-        return s.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;").replace("\"", "&quot;")
+        return s.replace("&", "&amp;")
+            .replace("<", "&lt;")
+            .replace(">", "&gt;")
+            .replace("\"", "&quot;")
+            .replace("'", "&apos;")
     }
 }

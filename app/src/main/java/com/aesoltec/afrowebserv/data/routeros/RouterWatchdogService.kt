@@ -215,6 +215,14 @@ class RouterWatchdogService : Service() {
 
     private fun recordAndNotify(alert: WatchdogAlert) {
         WatchdogStore.pushAlert(applicationContext, alert)
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+            androidx.core.content.ContextCompat.checkSelfPermission(
+                this,
+                android.Manifest.permission.POST_NOTIFICATIONS
+            ) != android.content.pm.PackageManager.PERMISSION_GRANTED
+        ) {
+            return
+        }
         val nm = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
         val notif = NotificationCompat.Builder(this, ALERT_CHANNEL_ID)
             .setSmallIcon(R.mipmap.ic_launcher)
@@ -223,7 +231,7 @@ class RouterWatchdogService : Service() {
             .setPriority(NotificationCompat.PRIORITY_HIGH)
             .setAutoCancel(true)
             .build()
-        nm.notify((System.currentTimeMillis() and 0x7FFF).toInt(), notif)
+        runCatching { nm.notify((System.currentTimeMillis() and 0x7FFF).toInt(), notif) }
     }
 
     private fun buildStatusNotification(text: String): Notification {
@@ -245,6 +253,13 @@ class RouterWatchdogService : Service() {
                 NotificationChannel(ALERT_CHANNEL_ID, "Alertes Routeurs", NotificationManager.IMPORTANCE_HIGH)
             )
         }
+    }
+
+    override fun onTimeout(startId: Int, fgsType: Int) {
+        pollJob?.cancel()
+        WatchdogStore.setEnabled(applicationContext, false)
+        stopForeground(STOP_FOREGROUND_REMOVE)
+        stopSelf(startId)
     }
 
     override fun onDestroy() {

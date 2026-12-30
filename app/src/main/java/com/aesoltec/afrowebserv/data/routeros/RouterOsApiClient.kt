@@ -240,12 +240,55 @@ data class RouterCapabilities(
     val errorMessage: String? = null
 )
 
+data class BandwidthTestSample(
+    val elapsedMs: Long,
+    val rxCurrentBps: Double = 0.0,
+    val txCurrentBps: Double = 0.0,
+    val rxTotalAvgBps: Double = 0.0,
+    val txTotalAvgBps: Double = 0.0,
+    val lostPackets: Long = 0L,
+    val status: String = ""
+)
+
 class RouterOsApiClient(
     private val host: String,
     private val port: Int = 8728,
     private val timeoutMs: Int = 3500,
     private val useTls: Boolean = (port == 8729)
 ) {
+    companion object {
+        fun forSite(
+            site: com.aesoltec.afrowebserv.data.mikhmon.MikhmonSite,
+            timeoutMs: Int = 3500
+        ): RouterOsApiClient = RouterOsApiClient(
+            host = site.ip,
+            port = site.port,
+            timeoutMs = timeoutMs,
+            useTls = site.useTls || site.port == 8729
+        )
+
+        /**
+         * Parses RouterOS bandwidth-test rates (plain bits/s integer or suffixed like
+         * "12.4Mbps", "850kbps", "1.2Gbps", "45.6K", "0bps") into bits per second.
+         */
+        fun parseRouterOsBps(raw: String?): Double {
+            if (raw.isNullOrBlank()) return 0.0
+            val clean = raw.trim().lowercase(Locale.ROOT).replace(" ", "")
+            clean.toDoubleOrNull()?.let { return it.coerceAtLeast(0.0) }
+            val match = Regex("""^([0-9]+(?:\.[0-9]+)?)([kmgt]?)(?:bps|b/s)?$""").matchEntire(clean)
+                ?: return 0.0
+            val number = match.groupValues[1].toDoubleOrNull() ?: return 0.0
+            val multiplier = when (match.groupValues[2]) {
+                "k" -> 1_000.0
+                "m" -> 1_000_000.0
+                "g" -> 1_000_000_000.0
+                "t" -> 1_000_000_000_000.0
+                else -> 1.0
+            }
+            return (number * multiplier).coerceAtLeast(0.0)
+        }
+    }
+
     private var socket: Socket? = null
     private var input: InputStream? = null
     private var output: OutputStream? = null
@@ -747,6 +790,93 @@ class RouterOsApiClient(
             }
         } catch (_: Exception) { }
         list
+    }
+
+    /**
+     * Streams live RouterOS `/tool/bandwidth-test` samples directly over the API socket.
+     * Supports direction = "both" | "receive" | "transmit", protocol = "tcp" | "udp".
+     * Returns (success, optionalErrorOrTrapMessage).
+     */
+    suspend fun streamBandwidthTest(
+        targetAddress: String,
+        direction: String = "both",
+        protocol: String = "tcp",
+        durationSec: Int = 8,
+        remoteUser: String = "",
+        remotePassword: String = "",
+        isActiveCheck: () -> Boolean = { true },
+        onSample: (BandwidthTestSample) -> Unit
+    ): Pair<Boolean, String?> = withContext(Dispatchers.IO) {
+        val safeTarget = targetAddress.trim()
+        if (safeTarget.isEmpty()) {
+            return@withContext false to "Adresse cible Bandwidth-Test manquante."
+        }
+        val clampedDuration = durationSec.coerceIn(3, 20)
+        val safeDir = when (direction.lowercase(Locale.ROOT)) {
+            "receive", "transmit", "both" -> direction.lowercase(Locale.ROOT)
+            else -> "both"
+        }
+        val safeProto = if (protocol.equals("udp", ignoreCase = true)) "udp" else "tcp"
+
+        val words = mutableListOf(
+            "/tool/bandwidth-test",
+            "=address=$safeTarget",
+            "=direction=$safeDir",
+            "=protocol=$safeProto",
+            "=duration=${clampedDuration}s"
+        )
+        if (remoteUser.isNotBlank()) {
+            words.add("=user=${remoteUser.trim()}")
+        }
+        if (remotePassword.isNotBlank()) {
+            words.add("=password=$remotePassword")
+        }
+
+        val startMs = System.currentTimeMillis()
+        var trapMsg: String? = null
+        var receivedAny = false
+        try {
+            socket?.soTimeout = (clampedDuration + 6) * 1000
+            writeSentence(words)
+            while (isActiveCheck()) {
+                val sentence = readSentence()
+                if (sentence.isEmpty()) break
+                val tag = sentence.firstOrNull()
+                if (tag == "!re") {
+                    val m = parseSentenceMap(sentence)
+                    receivedAny = true
+                    val sample = BandwidthTestSample(
+                        elapsedMs = (System.currentTimeMillis() - startMs).coerceAtLeast(1L),
+                        rxCurrentBps = parseRouterOsBps(m["rx-current"]),
+                        txCurrentBps = parseRouterOsBps(m["tx-current"]),
+                        rxTotalAvgBps = parseRouterOsBps(m["rx-total-average"] ?: m["rx-10-second-average"]),
+                        txTotalAvgBps = parseRouterOsBps(m["tx-total-average"] ?: m["tx-10-second-average"]),
+                        lostPackets = m["lost-packets"]?.toLongOrNull() ?: 0L,
+                        status = m["status"].orEmpty()
+                    )
+                    onSample(sample)
+                    if (sample.status.equals("done testing", ignoreCase = true)) {
+                        // Drain trailing !done cleanly
+                        continue
+                    }
+                } else if (tag == "!trap" || tag == "!fatal") {
+                    val m = parseSentenceMap(sentence)
+                    trapMsg = m["message"] ?: "Erreur RouterOS bandwidth-test"
+                    if (tag == "!fatal") break
+                } else if (tag == "!done") {
+                    break
+                }
+            }
+            if (trapMsg != null) {
+                false to trapMsg
+            } else if (!isActiveCheck()) {
+                true to "Test interrompu par l'utilisateur"
+            } else {
+                receivedAny to if (receivedAny) null else "Aucun échantillon renvoyé par bandwidth-test"
+            }
+        } catch (e: Exception) {
+            false to (e.message ?: "Erreur connexion bandwidth-test")
+        }
     }
 
     suspend fun pollHealthSnapshot(

@@ -109,6 +109,7 @@ import com.aesoltec.afrowebserv.ui.scanner.ScannerScreen
 import com.aesoltec.afrowebserv.ui.security.AppLockOverlay
 import com.aesoltec.afrowebserv.ui.security.SecurityLockSettingsDialog
 import com.aesoltec.afrowebserv.ui.server.ServerManagerScreen
+import com.aesoltec.afrowebserv.ui.snmp.SnmpMonitorScreen
 import com.aesoltec.afrowebserv.ui.telemetry.FieldLogScreen
 import com.aesoltec.afrowebserv.ui.theme.AfroGreenContainer
 import com.aesoltec.afrowebserv.ui.theme.AfroGreenPrimary
@@ -140,6 +141,7 @@ import kotlinx.serialization.Serializable
 @Serializable data class WanAlertRulesRoute(val siteId: String = "")
 @Serializable data class WanFailoverLogRoute(val siteId: String = "")
 @Serializable object FleetDeployRoute
+@Serializable data class SnmpMonitorRoute(val initialHost: String = "")
 @Serializable object FieldLogRoute
 @Serializable data class ExpertAdvisorRoute(val siteId: String = "")
 @Serializable object MissionRoute
@@ -722,6 +724,7 @@ class MainActivity : ComponentActivity() {
                                     },
                                     onOpenScriptRunner = { navController.navigate(ScriptRunnerRoute(fallbackSite().id)) },
                                     onOpenFleetDeploy = { navController.navigate(FleetDeployRoute) },
+                                    onOpenSnmpMonitor = { navController.navigate(SnmpMonitorRoute()) },
                                     onOpenAppLockSettings = { showAppLockSettings = true },
                                     onOpenFieldLog = { navController.navigate(FieldLogRoute) },
                                     onOpenExpertAdvisor = { navController.navigate(ExpertAdvisorRoute(fallbackSite().id)) },
@@ -1042,6 +1045,18 @@ class MainActivity : ComponentActivity() {
 
                             composable<FleetDeployRoute> {
                                 FleetDeployScreen(onNavigateBack = { navController.popBackStack() })
+                            }
+
+                            composable<SnmpMonitorRoute> { backStackEntry ->
+                                val route = backStackEntry.toRoute<SnmpMonitorRoute>()
+                                SnmpMonitorScreen(
+                                    initialHost = route.initialHost,
+                                    onNavigateBack = { navController.popBackStack() },
+                                    onExportCsv = { csv, filename ->
+                                        pendingExportData = csv
+                                        createCsvDocLauncher.launch(filename)
+                                    }
+                                )
                             }
 
                             composable<FieldLogRoute> {

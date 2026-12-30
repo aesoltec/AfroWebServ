@@ -158,6 +158,23 @@ fun SpeedTestScreen(
     var customUpUrl by remember { mutableStateOf("") }
     var lanMeasureHttpToo by remember { mutableStateOf(false) }
 
+    // MikroTik RouterOS API / BTest options
+    val validSites = remember(sites) { sites.filter { it.ip.isNotBlank() } }
+    var selectedMtSiteId by remember(selectedSite) { mutableStateOf(selectedSite?.id.orEmpty()) }
+    val activeMtSite = remember(selectedMtSiteId, validSites) {
+        validSites.firstOrNull { it.id == selectedMtSiteId } ?: validSites.firstOrNull()
+    }
+    var mtBtestTargetIp by remember(activeMtSite) {
+        val otherSiteIp = validSites.firstOrNull { it.id != activeMtSite?.id }?.ip
+        mutableStateOf(otherSiteIp ?: activeMtSite?.ip.orEmpty())
+    }
+    var mtProtocol by remember { mutableStateOf("tcp") }
+    var mtDirection by remember { mutableStateOf("both") }
+    var mtDurationSec by remember { mutableStateOf(8) }
+    var mtBtestUser by remember { mutableStateOf("") }
+    var mtBtestPass by remember { mutableStateOf("") }
+    var mtIncludeThroughput by remember { mutableStateOf(true) }
+
     var progressState by remember {
         mutableStateOf(SpeedTestProgress(phase = SpeedTestPhase.IDLE, progressFraction = 0f))
     }
@@ -176,6 +193,70 @@ fun SpeedTestScreen(
         val info = deviceIpInfo
         val connLabel = info?.connectionType ?: "Hors ligne"
         val ipLabel = info?.ip ?: ""
+
+        if (activePreset == SpeedTestPreset.MIKROTIK_ROUTER) {
+            val mtSite = activeMtSite
+            if (mtSite == null) {
+                Toast.makeText(
+                    context,
+                    "Ajoutez d'abord un routeur MikroTik dans le tableau de bord.",
+                    Toast.LENGTH_SHORT
+                ).show()
+                return
+            }
+            inspectedRecord = null
+            testJob?.cancel()
+            isRunning = true
+            progressState = SpeedTestProgress(
+                phase = SpeedTestPhase.LATENCY,
+                progressFraction = 0.02f,
+                statusDetail = "Connexion au routeur ${mtSite.name} (${mtSite.ip})…"
+            )
+            testJob = scope.launch {
+                SpeedTestEngine.runMikroTikBenchmarkFlow(
+                    site = mtSite,
+                    btestTargetIp = mtBtestTargetIp.trim().ifBlank { mtSite.ip },
+                    protocol = mtProtocol,
+                    direction = mtDirection,
+                    durationSec = mtDurationSec,
+                    btestUser = mtBtestUser,
+                    btestPass = mtBtestPass,
+                    includeThroughput = mtIncludeThroughput,
+                    connectionType = connLabel,
+                    deviceIp = ipLabel
+                ).catch { err ->
+                    isRunning = false
+                    progressState = progressState.copy(
+                        phase = SpeedTestPhase.ERROR,
+                        errorMessage = err.message ?: "Erreur pendant le benchmark MikroTik"
+                    )
+                }.collect { event ->
+                    progressState = event
+                    if (event.phase == SpeedTestPhase.COMPLETED) {
+                        isRunning = false
+                        event.completedRecord?.let { rec ->
+                            logs = SpeedTestLogStore.saveRecord(context, rec)
+                            scope.launch(Dispatchers.IO) {
+                                FieldLogRepository.getInstance(context).logSpeedTest(
+                                    siteId = mtSite.id,
+                                    siteName = mtSite.name,
+                                    targetLabel = rec.targetLabel,
+                                    downloadMbps = rec.downloadMbps,
+                                    uploadMbps = rec.uploadMbps,
+                                    pingAvgMs = rec.pingAvgMs,
+                                    jitterMs = rec.jitterMs,
+                                    packetLossPct = rec.packetLossPct,
+                                    connectionType = rec.connectionType
+                                )
+                            }
+                        }
+                    } else if (event.phase == SpeedTestPhase.ERROR) {
+                        isRunning = false
+                    }
+                }
+            }
+            return
+        }
 
         val (targetLabel, host, port, downUrl, upUrl, withThroughput) = when (activePreset) {
             SpeedTestPreset.CLOUDFLARE_CDN -> ConfigSpec(
@@ -226,6 +307,7 @@ fun SpeedTestScreen(
                     includeThroughput = rawDown.isNotBlank() || rawUp.isNotBlank()
                 )
             }
+            SpeedTestPreset.MIKROTIK_ROUTER -> error("Handled above")
         }
 
         if (host.isBlank()) {
@@ -419,6 +501,122 @@ fun SpeedTestScreen(
                             fontSize = 11.sp,
                             color = AfroTextMuted
                         )
+
+                        AnimatedVisibility(visible = activePreset == SpeedTestPreset.MIKROTIK_ROUTER) {
+                            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                if (validSites.isEmpty()) {
+                                    Surface(
+                                        color = AfroWarningBg,
+                                        shape = RoundedCornerShape(10.dp),
+                                        modifier = Modifier.fillMaxWidth()
+                                    ) {
+                                        Text(
+                                            text = "Aucun routeur MikroTik enregistré. Ajoutez-en un sur l'Accueil pour activer /ping et /tool/bandwidth-test.",
+                                            fontSize = 11.sp,
+                                            color = AfroWarningText,
+                                            modifier = Modifier.padding(10.dp)
+                                        )
+                                    }
+                                } else {
+                                    Text("Routeur source (API RouterOS)", fontSize = 11.sp, fontWeight = FontWeight.SemiBold, color = AfroTextMuted)
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                    ) {
+                                        validSites.forEach { s ->
+                                            FilterChip(
+                                                selected = activeMtSite?.id == s.id,
+                                                enabled = !isRunning,
+                                                onClick = { selectedMtSiteId = s.id },
+                                                label = { Text("${s.name} (${s.ip})", fontSize = 11.sp) },
+                                                modifier = Modifier.testTag("chip_mt_source_${s.id}")
+                                            )
+                                        }
+                                    }
+                                    OutlinedTextField(
+                                        value = mtBtestTargetIp,
+                                        onValueChange = { mtBtestTargetIp = it },
+                                        label = { Text("IP cible / serveur BTest (ex: routeur pair ou passerelle)") },
+                                        singleLine = true,
+                                        enabled = !isRunning,
+                                        modifier = Modifier.fillMaxWidth().testTag("input_mt_btest_target")
+                                    )
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.SpaceBetween,
+                                        modifier = Modifier.fillMaxWidth()
+                                    ) {
+                                        Column(modifier = Modifier.weight(1f)) {
+                                            Text("Mesurer le débit (/tool/bandwidth-test)", fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = AfroTextInk)
+                                            Text("Désactivez pour ne lancer que /ping & jitter depuis le routeur", fontSize = 10.sp, color = AfroTextMuted)
+                                        }
+                                        Switch(
+                                            checked = mtIncludeThroughput,
+                                            onCheckedChange = { mtIncludeThroughput = it },
+                                            enabled = !isRunning,
+                                            modifier = Modifier.testTag("switch_mt_btest_enabled")
+                                        )
+                                    }
+                                    if (mtIncludeThroughput) {
+                                        Row(
+                                            modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                        ) {
+                                            listOf("tcp" to "TCP", "udp" to "UDP").forEach { (k, lbl) ->
+                                                FilterChip(
+                                                    selected = mtProtocol == k,
+                                                    enabled = !isRunning,
+                                                    onClick = { mtProtocol = k },
+                                                    label = { Text(lbl, fontSize = 11.sp) }
+                                                )
+                                            }
+                                            listOf("both" to "Bidirectionnel", "receive" to "Rx (Down)", "transmit" to "Tx (Up)").forEach { (k, lbl) ->
+                                                FilterChip(
+                                                    selected = mtDirection == k,
+                                                    enabled = !isRunning,
+                                                    onClick = { mtDirection = k },
+                                                    label = { Text(lbl, fontSize = 11.sp) }
+                                                )
+                                            }
+                                            listOf(5, 8, 12).forEach { sec ->
+                                                FilterChip(
+                                                    selected = mtDurationSec == sec,
+                                                    enabled = !isRunning,
+                                                    onClick = { mtDurationSec = sec },
+                                                    label = { Text("${sec}s", fontSize = 11.sp) }
+                                                )
+                                            }
+                                        }
+                                        Row(
+                                            modifier = Modifier.fillMaxWidth(),
+                                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                        ) {
+                                            OutlinedTextField(
+                                                value = mtBtestUser,
+                                                onValueChange = { mtBtestUser = it },
+                                                label = { Text("User BTest (opt.)") },
+                                                singleLine = true,
+                                                enabled = !isRunning,
+                                                modifier = Modifier.weight(1f)
+                                            )
+                                            OutlinedTextField(
+                                                value = mtBtestPass,
+                                                onValueChange = { mtBtestPass = it },
+                                                label = { Text("Mot de passe (opt.)") },
+                                                singleLine = true,
+                                                enabled = !isRunning,
+                                                modifier = Modifier.weight(1f)
+                                            )
+                                        }
+                                        Text(
+                                            text = "Prérequis cible : /tool bandwidth-server set enabled=yes authenticate=no (ou identifiants BTest).",
+                                            fontSize = 10.sp,
+                                            color = AfroTextMuted
+                                        )
+                                    }
+                                }
+                            }
+                        }
 
                         AnimatedVisibility(
                             visible = activePreset == SpeedTestPreset.LAN_GATEWAY || activePreset == SpeedTestPreset.CUSTOM
@@ -705,7 +903,8 @@ fun SpeedTestScreen(
                                 Row(verticalAlignment = Alignment.CenterVertically) {
                                     Icon(Icons.Default.NetworkPing, contentDescription = null, tint = AfroInfo, modifier = Modifier.size(18.dp))
                                     Spacer(modifier = Modifier.width(6.dp))
-                                    Text("Sondes Latence & Jitter (${progressState.latencyProbesMs.size}/16)", fontWeight = FontWeight.Bold, fontSize = 13.sp, color = AfroTextInk)
+                                    val expectedProbes = if (activePreset == SpeedTestPreset.MIKROTIK_ROUTER) 8 else 16
+                                    Text("Sondes Latence & Jitter (${progressState.latencyProbesMs.size}/$expectedProbes)", fontWeight = FontWeight.Bold, fontSize = 13.sp, color = AfroTextInk)
                                 }
                                 Text(
                                     text = displayedJitter?.let { "Δ ${formatMs(it)}" } ?: "",

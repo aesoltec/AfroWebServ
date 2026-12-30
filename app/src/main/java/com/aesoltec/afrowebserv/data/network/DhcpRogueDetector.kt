@@ -163,17 +163,21 @@ object DhcpRogueDetector {
                 site.ip.isNotBlank() && (
                     site.ip == baseContext.gatewayIp ||
                         site.ip == baseContext.dhcpServerIp ||
-                        (baseContext.localIp != null && site.ip.substringBeforeLast('.') == baseContext.localIp.substringBeforeLast('.'))
+                        (baseContext.localIp != null && NetsUtil.isIpInSubnet(site.ip, baseContext.localIp, baseContext.netmask))
                     )
             }
             if (candidate != null && candidate.pass.isNotBlank()) {
-                val client = RouterOsApiClient(
-                    host = candidate.ip,
-                    port = candidate.port,
-                    timeoutMs = 2500
-                )
+                val client = RouterOsApiClient.forSite(candidate, timeoutMs = 2500)
                 try {
                     if (client.connectAndLogin(candidate.user, candidate.pass)) {
+                        // 0. Check active RouterOS DHCP server instances
+                        val servers = runCatching { client.queryMaps("/ip/dhcp-server/print") }.getOrDefault(emptyList())
+                        if (servers.any { it["disabled"] != "true" && it["invalid"] != "true" }) {
+                            if (!confirmed.containsKey(candidate.ip)) {
+                                confirmed[candidate.ip] = "Serveur DHCP RouterOS actif (${servers.count { it["disabled"] != "true" }})"
+                            }
+                        }
+
                         // 1. Check RouterOS DHCP Alerts (native rogue DHCP detector!)
                         val rawAlerts = runCatching { client.queryMaps("/ip/dhcp-server/alert/print") }.getOrDefault(emptyList())
                         rawAlerts.forEach { row ->
@@ -289,6 +293,13 @@ object DhcpRogueDetector {
         buf.put(2, 6.toByte()) // MAC len
         buf.putInt(4, xid)
         buf.putShort(10, 0x8000.toShort()) // Broadcast flag so reply returns without disrupting lease
+        // Populate locally-administered unicast client hardware address (chaddr) at offset 28
+        val mac = ByteArray(6)
+        SecureRandom().nextBytes(mac)
+        mac[0] = ((mac[0].toInt() and 0xFC) or 0x02).toByte()
+        for (i in 0..5) {
+            buf.put(28 + i, mac[i])
+        }
         // Magic cookie 99.130.83.99
         buf.put(236, 99.toByte())
         buf.put(237, 130.toByte())

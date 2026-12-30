@@ -649,7 +649,7 @@ object MultiWanEngine {
             return@withContext false
         }
 
-        val client = RouterOsApiClient(site.ip, site.port, timeoutMs = 4500)
+        val client = RouterOsApiClient.forSite(site, timeoutMs = 4500)
         if (!client.connectAndLogin(site.user, site.pass)) {
             onStep(MultiWanStepLog("Connexion API", "Impossible de joindre ${site.ip}:${site.port}", false))
             client.close()
@@ -1063,7 +1063,7 @@ object MultiWanEngine {
                 errorMessage = "Configurez d'abord l'adresse IP du routeur MikroTik cible."
             )
         }
-        val client = RouterOsApiClient(site.ip, site.port, timeoutMs = 4000)
+        val client = RouterOsApiClient.forSite(site, timeoutMs = 4000)
         if (!client.connectAndLogin(site.user, site.pass)) {
             client.close()
             return@withContext MultiWanLiveStatus(
@@ -1459,7 +1459,7 @@ object MultiWanEngine {
             onStep(MultiWanStepLog("Validation QoS", "IP routeur ou liens WAN requis", false))
             return@withContext false
         }
-        val client = RouterOsApiClient(site.ip, site.port, timeoutMs = 4500)
+        val client = RouterOsApiClient.forSite(site, timeoutMs = 4500)
         if (!client.connectAndLogin(site.user, site.pass)) {
             client.close()
             onStep(MultiWanStepLog("Connexion API", "Injoignable sur ${site.ip}:${site.port}", false))

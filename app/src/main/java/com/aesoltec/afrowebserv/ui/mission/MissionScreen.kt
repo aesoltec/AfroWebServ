@@ -6,6 +6,8 @@ import android.content.Context
 import android.content.Intent
 import android.widget.Toast
 import androidx.activity.compose.BackHandler
+import androidx.core.content.FileProvider
+import java.io.File
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
@@ -395,16 +397,31 @@ fun MissionScreen(
             },
             onShareReport = { techName ->
                 showPdfDialog = false
-                val html = MissionPdfReportGenerator.buildReportHtml(context, uiState.document, techName)
-                val intent = Intent(Intent.ACTION_SEND).apply {
-                    type = "text/html"
-                    putExtra(Intent.EXTRA_SUBJECT, "Rapport Mission AfroWebServ — $techName")
-                    putExtra(Intent.EXTRA_TEXT, html)
-                }
                 runCatching {
+                    val html = MissionPdfReportGenerator.buildReportHtml(context, uiState.document, techName)
+                    val reportsDir = File(context.cacheDir, "reports").apply { mkdirs() }
+                    val now = System.currentTimeMillis()
+                    reportsDir.listFiles()?.forEach { old ->
+                        if (now - old.lastModified() > 3_600_000L) old.delete()
+                    }
+                    val reportFile = File(reportsDir, "rapport_mission_$now.html")
+                    reportFile.writeText(html, Charsets.UTF_8)
+                    val uri = FileProvider.getUriForFile(
+                        context,
+                        "${context.packageName}.fileprovider",
+                        reportFile
+                    )
+                    val summary = "Rapport de mission AfroWebServ (${uiState.doneCount}/${uiState.totalCount} tâches terminées) — $techName"
+                    val intent = Intent(Intent.ACTION_SEND).apply {
+                        type = "text/html"
+                        putExtra(Intent.EXTRA_SUBJECT, "Rapport Mission AfroWebServ — $techName")
+                        putExtra(Intent.EXTRA_TEXT, summary)
+                        putExtra(Intent.EXTRA_STREAM, uri)
+                        addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                    }
                     context.startActivity(Intent.createChooser(intent, "Partager le rapport de mission"))
                 }.onFailure {
-                    Toast.makeText(context, "Aucune application de partage disponible", Toast.LENGTH_SHORT).show()
+                    Toast.makeText(context, "Impossible de partager le rapport HTML", Toast.LENGTH_SHORT).show()
                 }
             },
             onExportHtml = { techName ->
@@ -642,6 +659,7 @@ private fun MissionTaskCard(
     }
 
     val lotColor = when (task.lot) {
+        MissionLot.AUDIT -> Color(0xFFD97706)
         MissionLot.RELIABILITY -> AfroInfo
         MissionLot.SECURITY -> Color(0xFFC62828)
         MissionLot.PLAY -> AfroGoldDark

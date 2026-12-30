@@ -163,7 +163,7 @@ class WifiRealtimeScanner(private val context: Context) {
             notice = "Autorisez la localisation (exigée par Android) pour afficher tous les points d'accès Wi-Fi environnants."
         }
 
-        if (enabled && (fineOk || nearbyOk) && triggerActiveScan) {
+        if (enabled && (fineOk || coarseOk) && triggerActiveScan) {
             val started = runCatching { wm.startScan() }.getOrDefault(false)
             if (!started) {
                 notice = "Scan Wi-Fi limité temporairement par Android (anti-throttle) — résultats en cache affichés."
@@ -272,7 +272,7 @@ class WifiRealtimeScanner(private val context: Context) {
     private fun guessWifiBrand(ssid: String, bssid: String): String {
         val s = ssid.lowercase(Locale.ROOT)
         return when {
-            s.contains("mikrotik") || s.contains("hAP") || s.contains("sxt") -> "MikroTik"
+            s.contains("mikrotik") || s.contains("hap") || s.contains("sxt") -> "MikroTik"
             s.contains("unifi") || s.contains("ubiquiti") || s.contains("ubnt") -> "Ubiquiti"
             s.contains("tp-link") || s.contains("tplink") || s.contains("deco") || s.contains("omada") -> "TP-Link"
             s.contains("orange") || s.contains("livebox") || s.contains("flybox") -> "Orange"
@@ -285,10 +285,38 @@ class WifiRealtimeScanner(private val context: Context) {
             s.contains("netgear") -> "Netgear"
             s.contains("starlink") -> "Starlink"
             s.contains("cudy") -> "Cudy"
-            bssid.startsWith("D4:CA:6D") || bssid.startsWith("CC:2D:E0") || bssid.startsWith("48:8F:5A") ||
-                bssid.startsWith("6C:3B:6B") || bssid.startsWith("B8:69:F4") || bssid.startsWith("DC:2C:6E") -> "MikroTik"
-            bssid.startsWith("F0:9F:C2") || bssid.startsWith("78:8A:20") || bssid.startsWith("24:A4:3C") ||
-                bssid.startsWith("80:2A:A8") || bssid.startsWith("68:D7:9A") -> "Ubiquiti"
+            else -> lookupOuiPrefix(bssid)
+        }
+    }
+
+    @Volatile
+    private var ouiCache: Map<String, String>? = null
+
+    private fun lookupOuiPrefix(bssid: String): String {
+        val prefix = bssid.uppercase(Locale.ROOT).replace(":", "").take(6)
+        if (prefix.length < 6) return ""
+        val map = ouiCache ?: synchronized(this) {
+            ouiCache ?: runCatching {
+                val loaded = HashMap<String, String>(2048)
+                context.assets.open("oui.txt").bufferedReader().useLines { lines ->
+                    lines.forEach { line ->
+                        val parts = line.split(';', '\t', limit = 2)
+                        if (parts.size == 2) {
+                            val key = parts[0].trim().uppercase(Locale.ROOT).replace(":", "").replace("-", "").take(6)
+                            val vendor = parts[1].trim()
+                            if (key.length == 6 && vendor.isNotEmpty()) {
+                                loaded[key] = vendor
+                            }
+                        }
+                    }
+                }
+                loaded
+            }.getOrDefault(emptyMap()).also { ouiCache = it }
+        }
+        map[prefix]?.let { return it }
+        return when {
+            prefix in setOf("D4CA6D", "CC2DE0", "488F5A", "6C3B6B", "B869F4", "DC2C6E") -> "MikroTik"
+            prefix in setOf("F09FC2", "788A20", "24A43C", "802AA8", "68D79A") -> "Ubiquiti"
             else -> ""
         }
     }
