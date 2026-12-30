@@ -214,7 +214,7 @@ object SpeedTestLogStore {
 
     fun exportCsv(records: List<SpeedTestRecord>): String {
         val sb = StringBuilder()
-        fun esc(s: String) = "\"${s.replace("\"", "\"\"")}\""
+        fun esc(s: String) = com.aesoltec.afrowebserv.data.util.CsvUtils.quote(s)
         val now = SimpleDateFormat("yyyy-MM-dd HH:mm:ss", Locale.US).format(Date())
         val avgDown = records.filter { it.downloadMbps > 0 }.map { it.downloadMbps }.takeIf { it.isNotEmpty() }?.average()
         val avgUp = records.filter { it.uploadMbps > 0 }.map { it.uploadMbps }.takeIf { it.isNotEmpty() }?.average()
@@ -253,7 +253,7 @@ object SpeedTestLogStore {
 
     fun exportRunCurveCsv(record: SpeedTestRecord): String {
         val sb = StringBuilder()
-        fun esc(s: String) = "\"${s.replace("\"", "\"\"")}\""
+        fun esc(s: String) = com.aesoltec.afrowebserv.data.util.CsvUtils.quote(s)
         sb.append("# Courbe Debit AfroWebServ,${esc(record.targetLabel)},${record.formattedTime()}\n")
         sb.append("# Download_Mbps,${String.format(Locale.ROOT, "%.2f", record.downloadMbps)},Upload_Mbps,${String.format(Locale.ROOT, "%.2f", record.uploadMbps)},Ping_ms,${String.format(Locale.ROOT, "%.2f", record.pingAvgMs)},Jitter_ms,${String.format(Locale.ROOT, "%.2f", record.jitterMs)}\n")
         sb.append("Phase,Temps_ecoule_ms,Debit_Mbps\n")

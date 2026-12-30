@@ -61,9 +61,10 @@ object RouterSecurityAuditor {
         host: String,
         port: Int,
         user: String,
-        pass: String
+        pass: String,
+        useTls: Boolean = (port == 8729)
     ): SecurityAuditReport = withContext(Dispatchers.IO) {
-        val client = RouterOsApiClient(host.trim(), port)
+        val client = RouterOsApiClient(host.trim(), port, useTls = useTls)
         if (!client.connectAndLogin(user.trim(), pass)) {
             client.close()
             return@withContext SecurityAuditReport(
@@ -300,9 +301,10 @@ object RouterSecurityAuditor {
         host: String,
         port: Int,
         user: String,
-        pass: String
+        pass: String,
+        useTls: Boolean = (port == 8729)
     ): Pair<Boolean, List<AnomalyItem>> = withContext(Dispatchers.IO) {
-        val client = RouterOsApiClient(host.trim(), port)
+        val client = RouterOsApiClient(host.trim(), port, useTls = useTls)
         if (!client.connectAndLogin(user.trim(), pass)) {
             client.close()
             return@withContext false to emptyList()
@@ -429,10 +431,11 @@ object RouterSecurityAuditor {
         host: String,
         port: Int,
         user: String,
-        pass: String
+        pass: String,
+        useTls: Boolean = (port == 8729)
     ): TroubleshootReport = withContext(Dispatchers.IO) {
         val steps = mutableListOf<TroubleshootStep>()
-        val client = RouterOsApiClient(host.trim(), port)
+        val client = RouterOsApiClient(host.trim(), port, useTls = useTls)
 
         // Step 1: API reachability
         if (!client.connectAndLogin(user.trim(), pass)) {

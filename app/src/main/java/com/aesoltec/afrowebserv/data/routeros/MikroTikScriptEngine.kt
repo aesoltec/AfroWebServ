@@ -490,7 +490,7 @@ object MikroTikScriptEngine {
             )
         }
 
-        val client = RouterOsApiClient(host.trim(), port, timeoutMs = 6000)
+        val client = RouterOsApiClient(host.trim(), port, timeoutMs = 6000, useTls = (port == 8729))
         if (!client.connectAndLogin(user.trim(), pass)) {
             client.close()
             return@withContext ScriptExecutionReport(
@@ -585,7 +585,7 @@ object MikroTikScriptEngine {
             )
         }
 
-        val client = RouterOsApiClient(host.trim(), apiPort, timeoutMs = 15000)
+        val client = RouterOsApiClient(host.trim(), apiPort, timeoutMs = 15000, useTls = (apiPort == 8729))
         if (!client.connectAndLogin(user.trim(), pass)) {
             client.close()
             results.add(ScriptLineResult(2, "/import file-name=$remoteFile", false, "API injoignable ($host:$apiPort)"))
@@ -644,7 +644,7 @@ object MikroTikScriptEngine {
         val safeName = scriptName.replace(Regex("[^a-zA-Z0-9._-]"), "-").ifBlank { "afro-script" }.take(32)
         val results = mutableListOf<ScriptLineResult>()
 
-        val client = RouterOsApiClient(host.trim(), apiPort, timeoutMs = 10000)
+        val client = RouterOsApiClient(host.trim(), apiPort, timeoutMs = 10000, useTls = (apiPort == 8729))
         if (!client.connectAndLogin(user.trim(), pass)) {
             client.close()
             return@withContext ScriptExecutionReport(

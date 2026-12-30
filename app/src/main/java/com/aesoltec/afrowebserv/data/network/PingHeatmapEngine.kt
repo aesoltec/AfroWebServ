@@ -383,7 +383,7 @@ object PingHeatmapEngine {
         deviceIpInfo: DeviceIpInfo? = null
     ): String {
         val sb = StringBuilder()
-        fun esc(s: String) = "\"${s.replace("\"", "\"\"")}\""
+        fun esc(s: String) = com.aesoltec.afrowebserv.data.util.CsvUtils.quote(s)
         val now = SimpleDateFormat("yyyy-MM-dd HH:mm:ss", Locale.US).format(Date())
         sb.append("# Rapport Heatmap Latence Ping AfroWebServ,$now\n")
         if (deviceIpInfo != null) {

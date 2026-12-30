@@ -163,7 +163,7 @@ object AlignmentLogStore {
         val sb = StringBuilder()
         sb.append("Horodatage,Source,Cible,MAC_BSSID,RSSI_dBm,Pic_dBm,SNR_dB,CCQ_pct,Debit_Freq,Azimut_Secteur,Qualite,Note\n")
         entries.forEach { e ->
-            fun esc(v: String) = "\"${v.replace("\"", "\"\"")}\""
+            fun esc(v: String) = com.aesoltec.afrowebserv.data.util.CsvUtils.quote(v)
             sb.append(
                 listOf(
                     esc(e.formattedIso()),

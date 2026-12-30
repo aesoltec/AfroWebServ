@@ -21,7 +21,7 @@ object DiagnosticCsvExporter {
         deviceIpInfo: DeviceIpInfo?
     ): String {
         val sb = StringBuilder()
-        fun esc(s: String) = "\"${s.replace("\"", "\"\"")}\""
+        fun esc(s: String) = com.aesoltec.afrowebserv.data.util.CsvUtils.quote(s)
         val now = SimpleDateFormat("yyyy-MM-dd HH:mm:ss", Locale.US).format(Date())
 
         val lastScan = PortScanSnapshotStore.loadLastSnapshot(context)

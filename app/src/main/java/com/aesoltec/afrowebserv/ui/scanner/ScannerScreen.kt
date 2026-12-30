@@ -40,6 +40,7 @@ import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.NetworkCheck
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.PowerSettingsNew
+import androidx.compose.material.icons.filled.Print
 import androidx.compose.material.icons.filled.Radar
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Search
@@ -126,6 +127,7 @@ fun ScannerScreen(
     onAddRouterFromScanner: (ip: String, suggestedName: String) -> Unit = { _, _ -> },
     onOpenWizard: ((ip: String, suggestedName: String) -> Unit)? = null,
     onOpenPortScanner: (String) -> Unit = {},
+    onOpenThermalPrinter: () -> Unit = {},
     scannerViewModel: ScannerViewModel = viewModel(),
     modifier: Modifier = Modifier
 ) {
@@ -768,6 +770,17 @@ fun ScannerScreen(
                         modifier = Modifier.fillMaxWidth().height(48.dp)
                     ) {
                         Text("Données structurées XML (.xml)")
+                    }
+                    OutlinedButton(
+                        onClick = {
+                            showExportFormatDialog = false
+                            onOpenThermalPrinter()
+                        },
+                        modifier = Modifier.fillMaxWidth().height(48.dp).testTag("btn_scanner_print_escpos")
+                    ) {
+                        Icon(Icons.Default.Print, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text("Imprimer rapport thermique (ESC/POS)")
                     }
                 }
             },

@@ -43,6 +43,7 @@ import androidx.compose.material.icons.filled.Lan
 import androidx.compose.material.icons.filled.Language
 import androidx.compose.material.icons.filled.MonitorHeart
 import androidx.compose.material.icons.filled.NotificationsActive
+import androidx.compose.material.icons.filled.Print
 import androidx.compose.material.icons.filled.Psychology
 import androidx.compose.material.icons.filled.Radar
 import androidx.compose.material.icons.filled.Route
@@ -188,6 +189,7 @@ fun OutilsScreen(
     onOpenAppLockSettings: () -> Unit = {},
     onOpenFieldLog: () -> Unit = {},
     onOpenSecureStorage: () -> Unit = {},
+    onOpenThermalPrinter: () -> Unit = {},
     onOpenExpertAdvisor: () -> Unit = {},
     onOpenMission: () -> Unit = {},
     modifier: Modifier = Modifier
@@ -227,6 +229,7 @@ fun OutilsScreen(
         onOpenAppLockSettings,
         onOpenFieldLog,
         onOpenSecureStorage,
+        onOpenThermalPrinter,
         onOpenExpertAdvisor,
         onOpenMission
     ) {
@@ -513,6 +516,16 @@ fun OutilsScreen(
                 testTag = "tool_field_log",
                 keywords = "journal terrain room offline mesures sync",
                 onClick = onOpenFieldLog
+            ),
+            CategorizedToolItem(
+                category = ToolCategoryId.FIELD,
+                title = "Imprimante Thermique ESC/POS (BT / USB)",
+                subtitle = "Bluetooth Classic & USB OTG · Tickets réseau QR · Rapports scan IP 58/80 mm",
+                color = AfroGreenPrimary,
+                icon = Icons.Default.Print,
+                testTag = "tool_thermal_printer",
+                keywords = "imprimante thermique bluetooth usb esc pos ticket rapport scan 58mm 80mm",
+                onClick = onOpenThermalPrinter
             ),
             CategorizedToolItem(
                 category = ToolCategoryId.FIELD,

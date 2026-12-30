@@ -50,6 +50,7 @@ import androidx.compose.material.icons.filled.Home
 import androidx.compose.material.icons.filled.Language
 import androidx.compose.material.icons.filled.Print
 import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -352,6 +353,36 @@ fun WebFigScreen(
             )
         }
 
+        val showPublicHttpWarning = remember(urlText) {
+            isInsecurePublicHttpUrl(urlText)
+        }
+        if (showPublicHttpWarning) {
+            Surface(
+                color = Color(0xFFFFF3E0),
+                border = BorderStroke(1.dp, Color(0xFFE65100).copy(alpha = 0.4f)),
+                modifier = Modifier.fillMaxWidth().testTag("webfig_http_warning_banner")
+            ) {
+                Row(
+                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Icon(
+                        Icons.Default.Warning,
+                        contentDescription = "Connexion non chiffrée",
+                        tint = Color(0xFFE65100),
+                        modifier = Modifier.size(18.dp)
+                    )
+                    Text(
+                        text = "Connexion HTTP en clair vers un hôte public : vos identifiants peuvent être interceptés. Préférez HTTPS.",
+                        fontSize = 11.sp,
+                        color = Color(0xFFBF360C),
+                        modifier = Modifier.weight(1f)
+                    )
+                }
+            }
+        }
+
         val readyUrl = resolvedTargetUrl
         if (readyUrl != null) {
             AndroidView(
@@ -636,6 +667,16 @@ private fun isPrivateOrLocalHost(host: String): Boolean {
         if (second != null && second in 16..31) return true
     }
     return false
+}
+
+private fun isInsecurePublicHttpUrl(rawUrl: String): Boolean {
+    val trimmed = rawUrl.trim()
+    if (!trimmed.startsWith("http://", ignoreCase = true)) return false
+    val host = trimmed.removePrefix("http://").removePrefix("HTTP://")
+        .substringBefore("/")
+        .substringBefore("?")
+        .substringBefore(":")
+    return host.isNotBlank() && !isPrivateOrLocalHost(host)
 }
 
 private suspend fun resolveBestWebUrl(context: Context, raw: String): String = withContext(Dispatchers.IO) {

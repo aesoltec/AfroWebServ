@@ -28,6 +28,7 @@ import androidx.compose.material.icons.filled.EnhancedEncryption
 import androidx.compose.material.icons.filled.History
 import androidx.compose.material.icons.filled.Key
 import androidx.compose.material.icons.filled.Lock
+import androidx.compose.material.icons.filled.LockReset
 import androidx.compose.material.icons.filled.Radar
 import androidx.compose.material.icons.filled.Router
 import androidx.compose.material.icons.filled.Shield
@@ -73,6 +74,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
+import com.aesoltec.afrowebserv.data.routeros.RouterTlsConfig
 import com.aesoltec.afrowebserv.data.storage.CredentialVaultEntity
 import com.aesoltec.afrowebserv.data.storage.IpScanSessionWithHosts
 import com.aesoltec.afrowebserv.data.storage.RouterConfigSummary
@@ -229,6 +231,10 @@ fun SecureStorageScreen(
                     RouterStorageList(
                         routers = routers,
                         onRevealPassword = { viewModel.revealRouterPassword(it) },
+                        onResetTlsPin = { r ->
+                            RouterTlsConfig.resetPin(r.host, r.port)
+                            viewModel.syncRoutersFromMikhmon()
+                        },
                         onDeleteRouter = { viewModel.deleteRouterConfig(it.id) },
                         onSyncNow = { viewModel.syncRoutersFromMikhmon() }
                     )
@@ -346,9 +352,12 @@ fun SecureStorageScreen(
 private fun RouterStorageList(
     routers: List<RouterConfigSummary>,
     onRevealPassword: (RouterConfigSummary) -> Unit,
+    onResetTlsPin: (RouterConfigSummary) -> Unit,
     onDeleteRouter: (RouterConfigSummary) -> Unit,
     onSyncNow: () -> Unit
 ) {
+    var routerPendingTlsReset by remember { mutableStateOf<RouterConfigSummary?>(null) }
+
     LazyColumn(
         contentPadding = PaddingValues(16.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp),
@@ -404,6 +413,16 @@ private fun RouterStorageList(
                             }
                         }
                         Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+                            if (r.tlsPinSha256.isNotBlank()) {
+                                TextButton(
+                                    onClick = { routerPendingTlsReset = r },
+                                    modifier = Modifier.testTag("btn_reset_tls_${r.id}")
+                                ) {
+                                    Icon(Icons.Default.LockReset, contentDescription = null, modifier = Modifier.size(16.dp), tint = AfroPurple)
+                                    Spacer(Modifier.width(4.dp))
+                                    Text("Reset TLS", color = AfroPurple)
+                                }
+                            }
                             TextButton(onClick = { onRevealPassword(r) }) {
                                 Icon(Icons.Default.Visibility, contentDescription = null, modifier = Modifier.size(16.dp))
                                 Spacer(Modifier.width(4.dp))
@@ -417,6 +436,33 @@ private fun RouterStorageList(
                 }
             }
         }
+    }
+
+    routerPendingTlsReset?.let { target ->
+        AlertDialog(
+            onDismissRequest = { routerPendingTlsReset = null },
+            icon = { Icon(Icons.Default.LockReset, contentDescription = null, tint = AfroPurple) },
+            title = { Text("Réinitialiser l'empreinte TLS ?") },
+            text = {
+                Text("Le certificat TOFU épinglé pour ${target.name} (${target.host}:${target.port}) sera effacé. La prochaine connexion API-SSL ré-enregistrera le nouveau certificat.")
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        onResetTlsPin(target)
+                        routerPendingTlsReset = null
+                    },
+                    colors = ButtonDefaults.buttonColors(containerColor = AfroPurple)
+                ) {
+                    Text("Réinitialiser")
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { routerPendingTlsReset = null }) {
+                    Text("Annuler")
+                }
+            }
+        )
     }
 }
 

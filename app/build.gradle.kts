@@ -13,8 +13,8 @@ android {
         applicationId = "com.aistudio.afrowebserv.krpxza"
         minSdk = 26
         targetSdk = 36
-        versionCode = 39
-        versionName = "10.7"
+        versionCode = 40
+        versionName = "10.8"
     }
 
     signingConfigs {
@@ -64,7 +64,7 @@ android {
 
     sourceSets {
         getByName("main") {
-            assets.srcDir(rootProject.file("mission"))
+            assets.directories.add(rootProject.file("mission").path)
         }
     }
 }

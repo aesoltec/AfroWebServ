@@ -79,6 +79,9 @@ import androidx.compose.ui.unit.sp
 import com.aesoltec.afrowebserv.data.mikhmon.MikhmonSite
 import com.aesoltec.afrowebserv.data.mikhmon.VoucherPrinter
 import com.aesoltec.afrowebserv.data.mikhmon.VoucherTemplate
+import com.aesoltec.afrowebserv.data.printer.EscPosCommandBuilder
+import com.aesoltec.afrowebserv.data.printer.EscPosPrinterManager
+import com.aesoltec.afrowebserv.data.printer.PrintableVoucher
 import com.aesoltec.afrowebserv.data.routeros.DhcpLease
 import com.aesoltec.afrowebserv.data.routeros.HotspotActiveUser
 import com.aesoltec.afrowebserv.data.routeros.HotspotHostItem
@@ -117,6 +120,7 @@ fun AfroBoxScreen(
     onNavigateBack: () -> Unit,
     onOpenHealth: () -> Unit = {},
     onOpenMultiWan: () -> Unit = {},
+    onOpenThermalPrinter: () -> Unit = {},
     onExportCsv: (String, String) -> Unit = { _, _ -> },
     modifier: Modifier = Modifier
 ) {
@@ -498,6 +502,55 @@ fun AfroBoxScreen(
                             Spacer(modifier = Modifier.width(6.dp))
                             Text(tpl.label, style = MaterialTheme.typography.bodyMedium)
                         }
+                    }
+                    OutlinedButton(
+                        onClick = {
+                            showPrintOptionsDialog = false
+                            val manager = EscPosPrinterManager(context)
+                            val cfg = manager.store.load()
+                            if (!cfg.hasSelectedPrinter) {
+                                Toast.makeText(
+                                    context,
+                                    "Sélectionnez d'abord une imprimante Bluetooth ou USB.",
+                                    Toast.LENGTH_LONG
+                                ).show()
+                                onOpenThermalPrinter()
+                            } else {
+                                scope.launch {
+                                    val vouchers = hotspotUsers.map { u ->
+                                        PrintableVoucher(
+                                            code = u.name,
+                                            password = u.name,
+                                            profile = u.profile,
+                                            duration = u.uptimeLimit,
+                                            ssid = site.hotspotName.ifBlank { cfg.defaultSsid },
+                                            portalUrl = site.dnsName.takeIf { it.isNotBlank() }?.let {
+                                                if (it.startsWith("http")) it else "http://$it"
+                                            } ?: cfg.defaultPortalUrl,
+                                            note = priceText.trim()
+                                        )
+                                    }
+                                    val payload = EscPosCommandBuilder.buildVoucherBatch(
+                                        vouchers = vouchers,
+                                        paperWidth = cfg.paperWidth,
+                                        autoCut = cfg.autoCut,
+                                        printQr = cfg.printQr,
+                                        headerTitle = site.hotspotName.ifBlank { site.name }
+                                    )
+                                    val res = manager.printUsingSavedDefault(payload)
+                                    Toast.makeText(
+                                        context,
+                                        res.getOrElse { it.message ?: "Échec d'impression thermique." },
+                                        Toast.LENGTH_LONG
+                                    ).show()
+                                }
+                            }
+                        },
+                        modifier = Modifier.fillMaxWidth().height(48.dp).testTag("btn_afrobox_print_escpos")
+                    ) {
+                        Icon(Icons.Default.Print, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text("Imprimer thermique (ESC/POS)")
                     }
                 }
             },

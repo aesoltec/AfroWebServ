@@ -616,7 +616,7 @@ object SubnetPortScannerEngine {
 
     fun exportCsv(hosts: List<SubnetHostPorts>, targetSpec: String = ""): String {
         val sb = StringBuilder()
-        fun esc(s: String) = "\"${s.replace("\"", "\"\"")}\""
+        fun esc(s: String) = com.aesoltec.afrowebserv.data.util.CsvUtils.quote(s)
         val now = SimpleDateFormat("yyyy-MM-dd HH:mm:ss", Locale.US).format(Date())
         val totalPorts = hosts.sumOf { it.openPorts.size }
         sb.append("# Rapport Scan Ports TCP AfroWebServ,$now\n")

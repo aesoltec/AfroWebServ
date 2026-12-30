@@ -306,7 +306,7 @@ fun WizardScreen(
                                 isInspecting = true
                                 inspectError = null
                                 scope.launch {
-                                    val client = RouterOsApiClient(config.ip.trim(), config.apiPort)
+                                    val client = RouterOsApiClient(config.ip.trim(), config.apiPort, useTls = (config.apiPort == 8729))
                                     val caps = client.inspectRouterCapabilities(config.user.trim(), config.pass)
                                     if (caps.connected) {
                                         capabilities = caps

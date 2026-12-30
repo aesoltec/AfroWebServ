@@ -184,7 +184,8 @@ object NetworkDiagEngine {
         user: String,
         pass: String,
         mac: String,
-        interfaceName: String
+        interfaceName: String,
+        useTls: Boolean = (port == 8729)
     ): Pair<Boolean, String> = withContext(Dispatchers.IO) {
         if (host.isBlank()) {
             return@withContext false to "Aucun routeur MikroTik configuré (IP vide)."
@@ -193,7 +194,7 @@ object NetworkDiagEngine {
         if (!isValidMac(cleanMac)) {
             return@withContext false to "Adresse MAC invalide ($mac)"
         }
-        val client = RouterOsApiClient(host.trim(), port, timeoutMs = 4000)
+        val client = RouterOsApiClient(host.trim(), port, timeoutMs = 4000, useTls = useTls)
         if (!client.connectAndLogin(user.trim(), pass)) {
             client.close()
             return@withContext false to "API MikroTik injoignable ($host:$port)"
@@ -233,8 +234,13 @@ object NetworkDiagEngine {
         val macRegex = Regex("""([0-9a-fA-F]{2}:){5}[0-9a-fA-F]{2}""")
         runCatching {
             val proc = ProcessBuilder("/system/bin/ip", "neigh", "show").redirectErrorStream(true).start()
-            val lines = BufferedReader(InputStreamReader(proc.inputStream)).use { it.readLines() }
-            proc.waitFor()
+            val lines = try {
+                BufferedReader(InputStreamReader(proc.inputStream)).use { it.readLines() }.also {
+                    proc.waitFor()
+                }
+            } finally {
+                runCatching { proc.destroy() }
+            }
             lines.forEach { line ->
                 val parts = line.trim().split(Regex("\\s+"))
                 val ip = parts.firstOrNull().orEmpty()
@@ -286,12 +292,13 @@ object NetworkDiagEngine {
         host: String,
         port: Int,
         user: String,
-        pass: String
+        pass: String,
+        useTls: Boolean = (port == 8729)
     ): Pair<List<WolDevice>, List<String>> = withContext(Dispatchers.IO) {
         if (host.isBlank()) return@withContext emptyList<WolDevice>() to emptyList()
         val devices = linkedMapOf<String, WolDevice>()
         val interfaces = mutableListOf<String>()
-        val client = RouterOsApiClient(host.trim(), port, timeoutMs = 3500)
+        val client = RouterOsApiClient(host.trim(), port, timeoutMs = 3500, useTls = useTls)
         if (!client.connectAndLogin(user.trim(), pass)) {
             client.close()
             return@withContext emptyList<WolDevice>() to emptyList()

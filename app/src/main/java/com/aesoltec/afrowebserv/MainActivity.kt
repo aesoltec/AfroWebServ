@@ -109,6 +109,7 @@ import com.aesoltec.afrowebserv.ui.scanner.ScannerScreen
 import com.aesoltec.afrowebserv.ui.security.AppLockOverlay
 import com.aesoltec.afrowebserv.ui.security.SecurityLockSettingsDialog
 import com.aesoltec.afrowebserv.ui.server.ServerManagerScreen
+import com.aesoltec.afrowebserv.ui.printer.ThermalPrinterScreen
 import com.aesoltec.afrowebserv.ui.snmp.SnmpMonitorScreen
 import com.aesoltec.afrowebserv.ui.storage.SecureStorageScreen
 import com.aesoltec.afrowebserv.ui.telemetry.FieldLogScreen
@@ -145,6 +146,7 @@ import kotlinx.serialization.Serializable
 @Serializable data class SnmpMonitorRoute(val initialHost: String = "")
 @Serializable object FieldLogRoute
 @Serializable object SecureStorageRoute
+@Serializable data class ThermalPrinterRoute(val initialTab: Int = 0)
 @Serializable data class ExpertAdvisorRoute(val siteId: String = "")
 @Serializable object MissionRoute
 @Serializable data class MoreDetailRoute(val page: String)
@@ -730,6 +732,7 @@ class MainActivity : ComponentActivity() {
                                     onOpenAppLockSettings = { showAppLockSettings = true },
                                     onOpenFieldLog = { navController.navigate(FieldLogRoute) },
                                     onOpenSecureStorage = { navController.navigate(SecureStorageRoute) },
+                                    onOpenThermalPrinter = { navController.navigate(ThermalPrinterRoute(0)) },
                                     onOpenExpertAdvisor = { navController.navigate(ExpertAdvisorRoute(fallbackSite().id)) },
                                     onOpenMission = { navController.navigate(MissionRoute) }
                                 )
@@ -778,6 +781,9 @@ class MainActivity : ComponentActivity() {
                                     },
                                     onOpenPortScanner = { rangeSpec ->
                                         navController.navigate(PortScannerRoute(rangeSpec))
+                                    },
+                                    onOpenThermalPrinter = {
+                                        navController.navigate(ThermalPrinterRoute(2))
                                     },
                                     onAddRouterFromScanner = { ip, suggestedName ->
                                         val site = MikhmonSite(
@@ -883,6 +889,7 @@ class MainActivity : ComponentActivity() {
                                     onNavigateBack = { navController.popBackStack() },
                                     onOpenHealth = { navController.navigate(RouterHealthRoute(site.id)) },
                                     onOpenMultiWan = { navController.navigate(MultiWanRoute(site.id)) },
+                                    onOpenThermalPrinter = { navController.navigate(ThermalPrinterRoute(0)) },
                                     onExportCsv = { csv, filename ->
                                         pendingExportData = csv
                                         createCsvDocLauncher.launch(filename)
@@ -1078,6 +1085,14 @@ class MainActivity : ComponentActivity() {
 
                             composable<SecureStorageRoute> {
                                 SecureStorageScreen(
+                                    onNavigateBack = { navController.popBackStack() }
+                                )
+                            }
+
+                            composable<ThermalPrinterRoute> { backStackEntry ->
+                                val route = backStackEntry.toRoute<ThermalPrinterRoute>()
+                                ThermalPrinterScreen(
+                                    initialTab = route.initialTab,
                                     onNavigateBack = { navController.popBackStack() }
                                 )
                             }

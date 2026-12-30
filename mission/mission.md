@@ -560,7 +560,7 @@ Les fonctionnalités actuelles couvrent déjà Mikhmon local, l’API RouterOS, 
 | `CORR-04` | Fiabilité | `[x]` Terminé | 2026-12-30 | Vérifié OK — `delay()` & `destroyForcibly()` dans `LocalMikhmonServer` |
 | `CORR-05` | Fiabilité | `[x]` Terminé | 2026-12-30 | Vérifié OK — `openConfiguredHttpConnection` partagé `HEAD` / fallback `GET` |
 | `SEC-01` | Sécurité | `[x]` Terminé | 2026-12-30 | Keystore AES-GCM sans fallback clair ni reset `DEFAULT_SITES` si erreur déchiffrement (`AUDIT-03`) |
-| `SEC-02` | Sécurité | `[~]` Partiel | 2026-12-30 | `RouterOsApiClient.forSite(site)` branché sur les écrans/moteurs `site` ; appels `(host, port)` & UI `resetPin()` restants (`AUDIT-01`) |
+| `SEC-02` | Sécurité | `[x]` Terminé | 2026-12-30 | `useTls` propagé sur tous les appelants `RouterOsApiClient` + bouton `Reset TLS` (`RouterTlsConfig.resetPin`) dans `SecureStorageScreen` (`AUDIT-01`) |
 | `SEC-03` | Sécurité | `[x]` Terminé | 2026-12-30 | `Afro.networks()` protégé par origine `AtomicReference` + cookies tiers désactivés (`AUDIT-04`) |
 | `SEC-04` | Sécurité | `[x]` Terminé | 2026-12-30 | Vérifié OK — TLS toléré LAN/privé ; noter `chainTrusted` sur `inspectTlsCertificate` (`AUDIT-08`) |
 | `SEC-05` | Sécurité | `[x]` Terminé | 2026-12-30 | `lan_guard.php` durci : `getenv('AFRO_LAN_TOKEN')`, blocage 403 chemins/ext sensibles & redirect 302 (`AUDIT-17`) |
@@ -573,9 +573,9 @@ Les fonctionnalités actuelles couvrent déjà Mikhmon local, l’API RouterOS, 
 | `ARCH-01` | Architecture | `[ ]` À faire | — | Découper `LocalMikhmonServer.kt` (2 051 l.) |
 | `ARCH-02` | Architecture | `[ ]` À faire | — | Extraire `AfroNavGraph` & supprimer `activeDashboardVm` |
 | `ARCH-03` | Architecture | `[ ]` À faire | — | Modulariser les fichiers > 1 000 l. (`ScannerScreen`, `DhcpTopologyMap`, `SnmpMonitorScreen`) |
-| `ARCH-04` | Tests | `[x]` Terminé | 2026-12-30 | Vérifié OK — **30/30 tests JUnit 4 verts** (`DeviceTaxonomy`, `NetsUtil`, `SnmpClient`, `WifiRealtime`, `BandwidthParser`, `CsvUtils`, `RouterBackupEngine`) |
+| `ARCH-04` | Tests | `[x]` Terminé | 2026-12-30 | Vérifié OK — **40/40 tests JUnit 4 verts** (+7 `EscPosCommandBuilderTest`) |
 | `ARCH-05` | Architecture/Tests | `[ ]` À faire | — | Worker sync Room HTTPS + `exportSchema=true` + tests Robolectric |
-| `INNOV-01` | Innovation | `[ ]` À faire | — | Impression Bluetooth ESC/POS + QR Code auto-login |
+| `INNOV-01` | Innovation | `[x]` Terminé | 2026-12-30 | Gestionnaire ESC/POS Bluetooth SPP & USB OTG (`58/80 mm`), QR Code `GS ( k`, tickets réseau & rapports scan IP Room |
 | `INNOV-02` | Innovation | `[~]` Partiel | 2026-12-30 | PDF de `mission.md` livré (`MissionPdfReportGenerator`), mais PV site réel + `.rsc` manquent (`INNOV-13`) |
 | `INNOV-03` | Innovation | `[ ]` À faire | — | Éditeur visuel de portail captif pour déploiement site |
 | `INNOV-04` | Innovation | `[ ]` À faire | — | Diff `.rsc` + Safe Mode / Auto-Rollback |
@@ -593,17 +593,17 @@ Les fonctionnalités actuelles couvrent déjà Mikhmon local, l’API RouterOS, 
 | `INNOV-16` | Innovation | `[ ]` À faire | — | Analyseur de congestion des canaux Wi-Fi (2,4/5/6 GHz) & canal optimal |
 | `INNOV-17` | Innovation | `[ ]` À faire | — | Alertes de seuils SNMP (CRC/drops/CPU/saturation) & journalisation Room |
 | `INNOV-18` | Innovation | `[ ]` À faire | — | Unifier les profils OID radio (UBNT/MikroTik/Cambium/Mimosa/OpenWrt) dans SNMP |
-| `INNOV-19` | Innovation | `[~]` Partiel | 2026-12-30 | `CsvUtils.kt` créé & branché sur `RouterBackupEngine`, `NetworkDiagEngine`, `SnmpMonitorStore`, `ScannerEngine` |
+| `INNOV-19` | Innovation | `[x]` Terminé | 2026-12-30 | Tous les exporteurs CSV (`AntennaAlignment`, `SpeedTest`, `PingHeatmap`, `SubnetPortScanner`, `DiagnosticCsvExporter`, `FieldLogRepository` + précédents) unifiés via `CsvUtils.quote()` |
 | `INNOV-20` | Innovation | `[~]` Partiel | 2026-12-30 | `/system/backup/save` chiffré `aes-sha256` ; chiffrement `.rsc` locaux & rétention restants |
-| `AUDIT-01` | Audit/Sécu | `[~]` Partiel | 2026-12-30 | `RouterHealthViewModel:324`, `RouterBackupEngine`, `NetworkDiagEngine` supportent `useTls` ; autres appelants & UI `resetPin()` restants |
+| `AUDIT-01` | Audit/Sécu | `[x]` Terminé | 2026-12-30 | `useTls` explicite sur `NetworkDiagEngine`, `MikroTikScriptEngine`, `RouterSecurityAuditor`, `RouterOsWizardEngine`, `WizardScreen` + `client.close()` + UI `Reset TLS` dans `SecureStorageScreen` |
 | `AUDIT-02` | Audit/Sécu | `[x]` Terminé | 2026-12-30 | Vérifié OK — `lan_guard.php` (`getenv`, blocage 403 chemins sensibles, redirect 302 sans `?token=`) |
 | `AUDIT-03` | Audit/Sécu | `[x]` Terminé | 2026-12-30 | Vérifié OK — `lastDecryptError`, pas de fallback clair, `Boolean` propagé (`AUDIT-17`) |
 | `AUDIT-04` | Audit/Sécu | `[x]` Terminé | 2026-12-30 | Vérifié OK — `AtomicReference` sur `Afro.networks()` + cookies tiers désactivés |
 | `AUDIT-05` | Audit/Play | `[x]` Terminé | 2026-12-30 | Vérifié OK — `onTimeout()` FGS, `POST_NOTIFICATIONS` & `goAsync()` Widget |
 | `AUDIT-06` | Audit/Perf | `[x]` Terminé | 2026-12-30 | Vérifié OK — `verifyPin()`/`setPinAndEnable()` sur `Dispatchers.Default` + `elapsedRealtime()` |
 | `AUDIT-07` | Audit/UI | `[x]` Terminé | 2026-12-30 | Vérifié OK — graduations Y calibrées, `Path`/`PathEffect` mémoïsés, TalkBack & état vide |
-| `AUDIT-08` | Audit/Sécu | `[~]` Partiel | 2026-12-30 | Garde DNS 53 WAN + MSS idempotent ajoutés ; alerte HTTP public / `chainTrusted` à compléter |
-| `AUDIT-09` | Audit/Métier | `[ ]` À faire | — | Libellés tarif/vente + warning Gradle (`android.disallowKotlinSourceSets=false` toujours actif) |
+| `AUDIT-08` | Audit/Sécu | `[x]` Terminé | 2026-12-30 | Garde DNS 53 WAN + MSS idempotent + bannière HTTP public non bloquante dans `WebFigScreen` (`isInsecurePublicHttpUrl`) |
+| `AUDIT-09` | Audit/Métier | `[~]` Partiel | 2026-12-30 | `assets.srcDir` migré vers `assets.directories.add` dans `app/build.gradle.kts` ; `android.disallowKotlinSourceSets=false` & libellés tarif résiduels à voir |
 | `AUDIT-10` | Audit/Fiabilité | `[x]` Terminé | 2026-12-30 | Vérifié OK — fausse synchro supprimée, export JSON SAF réel, `NetworkCallback`, `48.dp` |
 | `AUDIT-11` | Audit/PDF | `[x]` Terminé | 2026-12-30 | Vérifié OK — `WeakReference<WebView>`, `MissionLot.AUDIT`, `FileProvider`, version & `appendLogEntry` |
 | `AUDIT-12` | Audit/Tests | `[x]` Terminé | 2026-12-30 | Vérifié OK — `app/src/test/` exécuté réellement (**30/30 tests JUnit 4 verts**) |
@@ -810,4 +810,20 @@ Les fonctionnalités actuelles couvrent déjà Mikhmon local, l’API RouterOS, 
 - **Vérifications exécutées** :
   - Build (`compile_applet` & `./gradlew :app:assembleDebug --console=plain`) : **OK** — `/apk/AfroWebServ-v10.7.apk` généré (32 Mo).
   - Tests unitaires (`./gradlew :app:testDebugUnitTest --console=plain`) : **OK — 33/33 tests passés** (0 échec, 0 ignoré, 0 erreur).
+
+#### [2026-12-30] — Lot / Tâches : `INNOV-01` (Imprimante Thermique ESC/POS BT & USB), `AUDIT-01`, `AUDIT-08`, `AUDIT-09` (partiel), `INNOV-19`, Correctif fuite `ip neigh` & `v10.8`
+- **Fichiers modifiés / créés** :
+  - `data/printer/EscPosCommandBuilder.kt`, `EscPosPrinterStore.kt`, `EscPosPrinterManager.kt` (`INNOV-01`) : moteur pur Kotlin ESC/POS (58 mm 32 col / 80 mm 48 col, translittération ASCII FR, QR Code natif `GS ( k` Modèle 2, avance & coupe partielle), transport Bluetooth Classic SPP (paquets 512 o) et USB Host Bulk OUT (permission `PendingIntent.FLAG_MUTABLE` API 31+, paquets 4096 o).
+  - `ui/printer/ThermalPrinterViewModel.kt`, `ThermalPrinterScreen.kt` (`INNOV-01`) : écran Material 3 à 3 onglets (*Imprimantes*, *Tickets*, *Rapports Scan* depuis Room), flux permissions runtime Bluetooth API 31+ et `BroadcastReceiver` USB (`RECEIVER_NOT_EXPORTED`), aperçu papier thermique en temps réel.
+  - `AndroidManifest.xml` : ajout permissions `BLUETOOTH`/`BLUETOOTH_ADMIN` (`maxSdkVersion="30"`), `BLUETOOTH_CONNECT`, `BLUETOOTH_SCAN` (`neverForLocation`) et `<uses-feature>` optionnels `bluetooth` et `usb.host`.
+  - `MainActivity.kt`, `ui/outils/OutilsScreen.kt`, `ui/scanner/ScannerScreen.kt`, `ui/afrobox/AfroBoxScreen.kt` : ajout route `ThermalPrinterRoute`, carte dans `OutilsScreen` (*Terrain & Suivi*), boutons d'impression ESC/POS directs dans les boîtes d'export du Scanner et d'impression d'AfroBox.
+  - `data/network/NetworkDiagEngine.kt`, `data/routeros/MikroTikScriptEngine.kt`, `RouterSecurityAuditor.kt`, `RouterOsWizardEngine.kt`, `ui/wizard/WizardScreen.kt`, `ui/storage/SecureStorageScreen.kt` (`AUDIT-01`) : propagation explicite de `useTls`, `client.close()` sur échec login wizard, `try/finally { proc.destroy() }` sur `ip neigh`, et bouton **Reset TLS** (avec confirmation) appelant `RouterTlsConfig.resetPin()` sur les cartes routeurs épinglées.
+  - `ui/browser/WebFigScreen.kt` (`AUDIT-08`) : bannière d'avertissement non bloquante `isInsecurePublicHttpUrl()` lors d'une connexion HTTP en clair vers un hôte public.
+  - `data/network/AntennaAlignmentEngine.kt`, `SpeedTestEngine.kt`, `PingHeatmapEngine.kt`, `SubnetPortScannerEngine.kt`, `DiagnosticCsvExporter.kt`, `data/telemetry/FieldLogRepository.kt` (`INNOV-19`) : délégation des 7 fonctions `esc()` restantes à `CsvUtils.quote()` (protection CWE-1236).
+  - `app/build.gradle.kts` (`AUDIT-09` partiel) : remplacement de `assets.srcDir(...)` déprécié par `assets.directories.add(...)` et passage à `versionCode = 40`, `versionName = "10.8"`.
+  - `app/src/test/java/com/aesoltec/afrowebserv/data/printer/EscPosCommandBuilderTest.kt` : 7 tests unitaires (init/cut/QR `GS ( k`, accents FR, lots de tickets, alerte Rogue DHCP, césure colonnes).
+- **Vérifications exécutées** :
+  - Build (`compile_applet` & `./gradlew :app:assembleDebug --console=plain`) : **OK** — `/apk/AfroWebServ-v10.8.apk` généré (32 Mo).
+  - Tests unitaires (`./gradlew :app:testDebugUnitTest --console=plain`) : **OK — 40/40 tests passés** (0 échec, 0 ignoré, 0 erreur).
+
 

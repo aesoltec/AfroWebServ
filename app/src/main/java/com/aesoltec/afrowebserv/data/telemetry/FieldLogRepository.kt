@@ -211,7 +211,7 @@ class FieldLogRepository(private val dao: FieldMetricDao) {
     }
 
     fun buildCsvReport(records: List<FieldMetricEntity>): String {
-        fun esc(s: String): String = "\"${s.replace("\"", "\"\"")}\""
+        fun esc(s: String): String = com.aesoltec.afrowebserv.data.util.CsvUtils.quote(s)
         val sb = StringBuilder()
         sb.appendLine("id,horodatage,site,categorie,cible,rssi_dbm,snr_db,ccq_pct,download_mbps,upload_mbps,latence_ms,jitter_ms,pertes_pct,azimut,statut_sync,resume")
         records.forEach { r ->

@@ -607,9 +607,10 @@ object RouterOsWizardEngine {
         caps: RouterCapabilities?,
         onStep: (WizardApplyLog) -> Unit
     ): Boolean = withContext(Dispatchers.IO) {
-        val client = RouterOsApiClient(config.ip.trim(), config.apiPort, timeoutMs = 5000)
+        val client = RouterOsApiClient(config.ip.trim(), config.apiPort, timeoutMs = 5000, useTls = (config.apiPort == 8729))
         val logged = client.connectAndLogin(config.user.trim(), config.pass)
         if (!logged) {
+            client.close()
             withContext(Dispatchers.Main) {
                 onStep(
                     WizardApplyLog(
