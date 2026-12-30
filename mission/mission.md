@@ -363,6 +363,18 @@ Les fonctionnalités actuelles couvrent déjà Mikhmon local, l’API RouterOS, 
   - Implémenter `FieldTelemetrySyncWorker` (`WorkManager`, contrainte `NetworkType.CONNECTED`, retry exponentiel).
   - Stocker l’URL et le jeton/secret dans `KeystorePrefsCrypto`, signer chaque lot JSON avec HMAC-SHA256 et ne passer les lignes en `SYNCED` **qu’après réponse HTTP `200`/`201` confirmée**.
 
+### `INNOV-15` — Journalisation Room des Alertes Rogue DHCP & Historique de Site (Avant / Après)
+- **Valeur terrain** : Garder une preuve horodatée de chaque serveur Rogue DHCP détecté, de chaque alerte Evil-Twin / SSID mixte et de chaque dérogation manuelle technicien (`Autoriser` / `Rogue!`), afin de comparer l’état du réseau entre deux interventions sur un même site.
+- **Pistes techniques** :
+  - Brancher `ScannerViewModel` sur `FieldLogRepository` (Room `FieldLogDatabase`) pour archiver les événements Rogue DHCP / Evil-Twin avec IP, MAC, BSSID, canal et note.
+  - Persister les dérogations manuelles par réseau (gateway + SSID / BSSID) dans des préférences chiffrées ou Room plutôt qu’en mémoire volatile.
+
+### `INNOV-16` — Analyseur de Congestion des Canaux Wi-Fi (2,4 / 5 / 6 GHz) & Recommandation du Canal Optimal
+- **Valeur terrain** : Lors du déploiement d’un point d’accès chez un client, visualiser immédiatement l’encombrement spectral réel des canaux 1–13 (2,4 GHz) et 36–165 (5 GHz) à partir des `ScanResult` déjà collectés, avec suggestion du canal le moins pollué.
+- **Pistes techniques** :
+  - Ajouter un graphe Compose `Canvas` (arche gaussienne / largeur 20/40/80 MHz, graduations mémoïsées, `contentDescription` TalkBack) dans `WifiRealtimeTab`.
+  - Calculer un score d’interférence pondéré par RSSI et chevauchement de canal pour proposer le meilleur canal **non-DFS / DFS** au technicien.
+
 ---
 
 ## Lot 7 — Corrections Issues du Second Audit (`INNOV-02`, `RoomSyncStatusIndicator`, `MissionPdfReportGenerator`)
@@ -403,6 +415,59 @@ Les fonctionnalités actuelles couvrent déjà Mikhmon local, l’API RouterOS, 
 
 ---
 
+## Lot 8 — Corrections Issues du Troisième Audit (Scanner Wi-Fi Temps Réel & Cartographie DHCP / Rogue DHCP)
+
+### `AUDIT-13` — Régression TLS `api-ssl`, hypothèses `/24` hardcodées & paquet `DHCPDISCOVER`
+- **Constat vérifié** :
+  - `DhcpRogueDetector.kt:170-174` : instancie `RouterOsApiClient(host, port, timeoutMs = 2500)` **sans `useTls = candidate.useTls || candidate.port == 8729`** (régression directe d’`AUDIT-01` — échec silencieux sur tout MikroTik en `api-ssl`).
+  - `DhcpRogueDetector.kt:166` : comparaison de sous-réseau via `substringBeforeLast('.')` (suppose uniquement un `/24`, faux sur `/22`, `/23`, `/26`).
+  - `ScannerViewModel.kt:234-243, 440-442` & `ScannerScreen.kt:723` : `removeSuffix("0/24")` et `substringBeforeLast(".")` cassent la sélection de sous-réseau et l’adresse de broadcast Wake-on-LAN hors `/24`.
+  - `DhcpRogueDetector.kt:284-304` : `buildDhcpDiscoverPacket()` laisse le champ `chaddr` à `00:00:00:00:00:00` (certains serveurs DHCP stricts ignorent ce `DISCOVER`).
+- **Action attendue** :
+  - Utiliser un helper unique `RouterOsApiClient.forSite(candidate)` (`AUDIT-01`) dans `DhcpRogueDetector`.
+  - Remplacer tous les découpages `/24` par un helper CIDR (`ip in network..broadcast` via `ipToLong` + masque de préfixe).
+  - Renseigner un `chaddr` valide (ex. MAC locale ou unicast localement administrée) dans `buildDhcpDiscoverPacket()`.
+
+### `AUDIT-14` — Batterie, thread principal, accessibilité & modularité du module Scanner
+- **Constat vérifié** :
+  - `ScannerViewModel.kt:144, 201-225` : `startWifiRealtimeLoop()` boucle toutes les `2,5 s` **en permanence** dès l’ouverture du Scanner (même sur les onglets `Carte DHCP` / `Sous-réseau` ou lorsque l’app est en arrière-plan `ON_STOP`) — surconsommation batterie et déclenchement `startScan()`.
+  - `ScannerViewModel.kt:182-198, 208` : `wifiScanner.readSnapshot(...)` (`startScan()`, `scanResults`, `LinkProperties`) est appelé sur le thread principal (`viewModelScope`) au lieu de `withContext(Dispatchers.IO)`.
+  - `DhcpTopologyMap.kt:399-417` : `rememberInfiniteTransition` anime à 60 fps **en continu** même sans serveur Rogue/Capable ni ping en cours. `coreHost`/`innerHosts`/`outerHosts` (l.442–466) et les `Stroke`/`PathEffect` (l.511–611) sont recalculés/alloués à chaque frame hors `remember`.
+  - `WifiRealtimeTab.kt:454-467` : le bouton `Ping GW` (`btn_wifi_ping_gw`) mesure ~`30.dp` de haut (< `48.dp` minimum accessibilité). La sparkline `Canvas` alloue `Path()` à chaque frame et manque de `contentDescription`.
+  - `DhcpTopologyMap.kt` (`GroupedTopologyGrid`, l.871) : vérifier `heightIn(min = 48.dp)` sur les tuiles cliquables. `ScannerScreen.kt` (`PingMiniBarChart`) : manque `contentDescription` et utilise `String.format("%.1f", ...)` sans `Locale.ROOT`.
+  - **Taille des fichiers** (`ARCH-03`) : `ScannerScreen.kt` atteint **1 358 lignes** et `DhcpTopologyMap.kt` **1 039 lignes**.
+- **Action attendue** :
+  - Suspendre le polling Wi-Fi lorsque `activeTab != ScannerTab.WIFI` ou que le lifecycle n’est pas `STARTED` (`repeatOnLifecycle(Lifecycle.State.STARTED)`), et déplacer `readSnapshot()` sur `Dispatchers.IO`.
+  - N’activer `rememberInfiniteTransition` qu’en présence d’alertes DHCP ou d’un ping actif ; mémoïser `positionedNodes`, `Stroke`, `PathEffect` et `Path`.
+  - Ajouter `Modifier.minimumInteractiveComponentSize()` sur `btn_wifi_ping_gw`, `heightIn(min = 48.dp)` sur les tuiles grille, `semantics { contentDescription = ... }` sur les graphiques `Canvas` et `Locale.ROOT`.
+
+### `AUDIT-15` — Faux positifs de classification (`DeviceTaxonomy`), Wi-Fi & persistance des dérogations
+- **Constat vérifié** :
+  - `WifiRealtimeScanner.kt:275` : `s.contains("hAP")` après `.lowercase(Locale.ROOT)` **ne matche jamais** (majuscules `AP`).
+  - `WifiRealtimeScanner.kt:166 vs 173` : incohérence de permission (`nearbyOk` autorise `startScan()`, alors que `getScanResults()` exige `fineOk || coarseOk` — sur Android 13+, `NEARBY_WIFI_DEVICES` seul avec `neverForLocation` ne suffit pas à lire `scanResults`).
+  - `WifiRealtimeScanner.kt:272-294` : `guessWifiBrand()` ne vérifie que 11 préfixes OUI codés en dur au lieu de réutiliser `assets/oui.txt`.
+  - `DeviceTaxonomy.kt:117` : `text.contains("igd")` (et les mots-clés courts `"esp"`, `"nas"`, `"axis"`, `"wap"`, `"sip"`) génèrent des faux positifs par sous-chaîne (`"desktop"`, `"response"`, `"panasonic"`, `"swap"`, etc.).
+  - `DeviceTaxonomy.kt:62-63` : `"enGenius"` en majuscule ne matche jamais la chaîne en minuscules, `"decos"` fait doublon avec `"deco"`.
+  - `DeviceTaxonomy.kt:96` : `"adresse privée"` dans `phoneKeywords` classe à tort les PC Windows 11 / macOS / Linux utilisant la randomisation MAC en téléphones/tablettes.
+  - `DeviceTaxonomy.kt:126` : tout MikroTik (`8291`/`8728`) est classé `DHCP_CAPABLE` même s’il s’agit d’un pont/CAP avec serveur DHCP désactivé (à confirmer via `/ip/dhcp-server/print` si accessible).
+  - `ScannerViewModel.kt:265-287` : `manualAuthorizedDhcpIps` et `manualRogueDhcpIps` ne sont stockés qu’en mémoire et sont perdus à la fermeture de l’écran.
+- **Action attendue** :
+  - Corriger `"hap"` / `"engenius"`, utiliser une regex de limite de mot (`\b...\b`) pour les mots-clés `<= 4` caractères, retirer `"adresse privée"` de `phoneKeywords` et partager le lookup `assets/oui.txt` avec `WifiRealtimeScanner`.
+  - Aligner la garde de permission `getScanResults()` sur Android 13+ et afficher un message explicite si seul `NEARBY_WIFI_DEVICES` est accordé sans localisation fine.
+  - Persister les dérogations DHCP manuelles par réseau (passerelle + SSID) et confirmer l’état réel `/ip/dhcp-server/print` sur les MikroTik accessibles.
+
+### `AUDIT-16` — `ScannerEngine` : fuite de processus ARP, signal RSSI & échappement d’export
+- **Constat vérifié** :
+  - `ScannerEngine.kt:659-672` : `readArpNeighbors()` lance `ProcessBuilder` (`ip neigh`, `cat /proc/net/arp`) sans appeler `p.waitFor()` ni `p.destroy()` (risque de processus zombies).
+  - `ScannerEngine.kt:350-356` : `matchedSignal` attribue `wifiSnapshot.connected.rssiDbm` à la fois à `isSelf` **et** à `isGw` (inexact lorsque la passerelle est un routeur filaire derrière un point d’accès).
+  - `ScannerEngine.kt:800-808` : `csvEscape()` protège `=+-@` mais omet `\t` et `\r` ; `xmlEscape()` omet `'` (`&apos;`).
+  - `ScannerScreen.kt:325-331` : le fallback synthétique de `Ping GW` marque la passerelle en `DhcpStatus.AUTHORIZED` avant même que `DhcpRogueDetector` ne l’ait vérifiée.
+- **Action attendue** :
+  - Terminer proprement chaque processus dans `readArpNeighbors()` (`try/finally { p.destroy() }` + `waitFor()`).
+  - N’associer le RSSI connecté qu’à l’appareil local (ou à l’AP correspondant exactement par `BSSID`), compléter `csvEscape()`/`xmlEscape()`, et utiliser `DhcpStatus.NONE` (ou `AUTHORIZED` uniquement si confirmé) sur le fallback `Ping GW`.
+
+---
+
 ## Journal des modifications (À remplir par le LLM Codeur)
 
 ### Tableau de suivi des tâches
@@ -436,7 +501,7 @@ Les fonctionnalités actuelles couvrent déjà Mikhmon local, l’API RouterOS, 
 | `INNOV-04` | Innovation | `[ ]` À faire | — | Diff `.rsc` + Safe Mode / Auto-Rollback |
 | `INNOV-05` | Innovation | `[x]` Terminé | 2026-12-30 | Vérifié OK (avec `AlertDialog`) ; sécuriser fix DNS WAN & idempotence MSS (`AUDIT-08`) |
 | `INNOV-06` | Innovation | `[ ]` À faire | — | Pointage d’antennes capteurs + calcul Fresnel |
-| `INNOV-07` | Innovation | `[ ]` À faire | — | Profils SNMP multi-marques & vue topologique |
+| `INNOV-07` | Innovation | `[~]` Partiel | 2026-12-30 | Cartographie DHCP + Wi-Fi Direct livrés (avec corrections `AUDIT-13..16`) ; profils SNMP OID multi-marques restent à faire |
 | `INNOV-08` | Innovation | `[~]` Partiel | 2026-12-30 | Base Room/écran OK ; nouvelle carte `RoomSyncStatusCard` simule la synchro (`AUDIT-10`) |
 | `INNOV-09` | Innovation | `[~]` Partiel | 2026-12-30 | Canvas OK mais graduations Y décalées & allocs/frame (`AUDIT-07`) |
 | `INNOV-10` | Innovation | `[ ]` À faire | — | Fiche Site & transfert chiffré `.afrosite` / QR entre techniciens |
@@ -444,6 +509,8 @@ Les fonctionnalités actuelles couvrent déjà Mikhmon local, l’API RouterOS, 
 | `INNOV-12` | Innovation | `[ ]` À faire | — | Assistant 1-clic d'activation `api-ssl` (8729) & épinglage certificat |
 | `INNOV-13` | Innovation | `[ ]` À faire | — | Vrai PV de réception chantier par site (PDF + `.rsc` `.zip`) |
 | `INNOV-14` | Innovation | `[ ]` À faire | — | Synchronisation réelle Webhook HTTPS signée HMAC pour `FieldLogDatabase` |
+| `INNOV-15` | Innovation | `[ ]` À faire | — | Journalisation Room des alertes Rogue DHCP & historique site (avant / après) |
+| `INNOV-16` | Innovation | `[ ]` À faire | — | Analyseur de congestion des canaux Wi-Fi (2,4/5/6 GHz) & canal optimal |
 | `AUDIT-01` | Audit/Sécu | `[ ]` À faire | — | Centraliser `RouterOsApiClient.forSite(site)` + bouton reset pin TOFU |
 | `AUDIT-02` | Audit/Sécu | `[ ]` À faire | — | Proxy Kotlin devant `libphp.so` sur LAN + temps constant + `Set-Cookie` |
 | `AUDIT-03` | Audit/Sécu | `[ ]` À faire | — | Supprimer fallback texte clair & perte de sites si erreur Keystore |
@@ -452,10 +519,14 @@ Les fonctionnalités actuelles couvrent déjà Mikhmon local, l’API RouterOS, 
 | `AUDIT-06` | Audit/Perf | `[ ]` À faire | — | PBKDF2 sur `Dispatchers.Default` + cooldown résistant à l'horloge |
 | `AUDIT-07` | Audit/UI | `[ ]` À faire | — | Recalibrer axe Y, mémoïser `Path`/`Brush`, TalkBack & état vide oscilloscope |
 | `AUDIT-08` | Audit/Sécu | `[ ]` À faire | — | Garde pare-feu DNS WAN / idempotence MSS / alerte HTTP public / IPv6 |
-| `AUDIT-09` | Audit/Métier | `[ ]` À faire | — | Nettoyage libellés tarif/vente (« fabricants OUI ») + warning Gradle |
+| `AUDIT-09` | Audit/Métier | `[ ]` À faire | — | Libellés tarif/vente + warning Gradle (`« vendeurs OUI »` déjà retiré) |
 | `AUDIT-10` | Audit/Fiabilité | `[ ]` À faire | — | Retirer la fausse synchro `delay(1100)` + `NetworkCallback` + touch target 48dp |
 | `AUDIT-11` | Audit/PDF | `[ ]` À faire | — | Fuite `WebView`, `MissionLot.AUDIT`, `FileProvider`, `26` en dur, `appendLogEntry` |
 | `AUDIT-12` | Audit/Tests | `[ ]` À faire | — | Créer `app/src/test/` (absent) & corriger les rapports d'exécution (`observeMetricsCount`) |
+| `AUDIT-13` | Audit/Sécu | `[ ]` À faire | — | `useTls` dans `DhcpRogueDetector`, CIDR réel (hors `/24`) & `chaddr` DISCOVER |
+| `AUDIT-14` | Audit/Perf | `[ ]` À faire | — | Pause polling Wi-Fi / `Dispatchers.IO`, animations à la demande, 48dp & découpage |
+| `AUDIT-15` | Audit/Fiabilité | `[ ]` À faire | — | Faux positifs `DeviceTaxonomy`/`"hAP"`, OUI commun, perm Wi-Fi & persistance dérogations |
+| `AUDIT-16` | Audit/Fiabilité | `[ ]` À faire | — | `destroy()`/`waitFor()` ARP, signal passerelle filaire, échappement CSV/XML & fallback `Ping GW` |
 
 ---
 
@@ -540,6 +611,24 @@ Les fonctionnalités actuelles couvrent déjà Mikhmon local, l’API RouterOS, 
   2. **Sécurité & conformité** : `AUDIT-01`, `AUDIT-04`, `AUDIT-05`, `AUDIT-06`, `AUDIT-08`.
   3. **Qualité & métier** : `AUDIT-07`, `AUDIT-09`, `AUDIT-11`, `AUDIT-12` (créer de vrais tests unitaires).
   4. **Innovations** : `INNOV-13` (vrai PV site `.pdf` + `.rsc`), `INNOV-14` (synchro HTTPS signée HMAC), puis `INNOV-10..12`.
+
+#### [2026-12-30] — Revue Analyste / Architecte #3 : Audit Scanner Wi-Fi Temps Réel & Cartographie DHCP / Rogue DHCP
+- **Périmètre vérifié** : Nouveaux fichiers `DeviceTaxonomy.kt`, `DhcpRogueDetector.kt`, `WifiRealtimeScanner.kt`, `DeviceVisuals.kt`, `DhcpTopologyMap.kt`, `WifiRealtimeTab.kt`, modifications de `AndroidManifest.xml`, `ScannerEngine.kt`, `ScannerScreen.kt`, `ScannerViewModel.kt`, et vérification de l’avancement d’`AUDIT-01..12` et de `app/src/test/`.
+- **Verdict global** :
+  - **Très bon ajout métier pour les techniciens terrain** : interface 3 onglets claire (Carte DHCP, Sous-réseau, Wi-Fi Direct), aucune donnée simulée, gestion explicite des restrictions Android (anti-throttle, UDP 68, table ARP), validation `NetsUtil.isSafeHostOrIp()` active dans `runIcmpPing()`, dérogation manuelle technicien accessible (`48.dp`), et suppression effective de la mention « vendeurs OUI » (`AUDIT-09` en progrès).
+  - **Écart de périmètre sur `INNOV-07` (`[~]` Partiel)** : le tableau laissait la ligne à `[ ] À faire`, et les **profils SNMP OID multi-marques** (Ubiquiti / Mimosa / Cambium / OpenWrt) prévus initialement ne sont pas encore livrés.
+  - **`AUDIT-01` à `AUDIT-12` toujours non exécutés** (vérifié : `app/src/test/` reste absent et `observeMetricsCount()` n’existe toujours pas dans `app/src/main/`).
+- **Écarts majeurs consignés dans le Lot 8 (`AUDIT-13` à `AUDIT-16`)** :
+  1. **Régression TLS & CIDR `/24` (`AUDIT-13`)** : `DhcpRogueDetector.kt` omet `useTls` lors de la connexion RouterOS ; plusieurs tests de sous-réseau et de broadcast WoL supposent uniquement `/24` (`removeSuffix("0/24")`, `substringBeforeLast('.')`) ; `chaddr` vide dans `DHCPDISCOVER`.
+  2. **Batterie, thread UI & accessibilité (`AUDIT-14`)** : polling Wi-Fi `2,5 s` permanent même hors onglet Wi-Fi ou app en arrière-plan ; `readSnapshot()` exécuté sur le thread principal ; `rememberInfiniteTransition` actif à 60 fps sans alerte ; calculs/allocations dans `Canvas` hors `remember` ; `Ping GW` ~`30.dp` (< `48.dp`) ; fichiers volumineux (`ScannerScreen.kt` 1 358 l., `DhcpTopologyMap.kt` 1 039 l.).
+  3. **Faux positifs de classification & Wi-Fi (`AUDIT-15`)** : `"hAP"` / `"enGenius"` cassés par la casse, collisions sous-chaînes (`"igd"`, `"esp"`, `"nas"`, `"axis"`, `"wap"`, `"sip"`), `"adresse privée"` qui classe les PC modernes à MAC aléatoire en téléphones, OUI Wi-Fi dupliqués (11 entrées au lieu de `assets/oui.txt`), incohérence permission `nearbyOk` vs `getScanResults()`, et dérogations DHCP manuelles non persistées.
+  4. **`ScannerEngine` (`AUDIT-16`)** : processus ARP non fermés (`waitFor()`/`destroy()`), RSSI connecté attribué à tort à une passerelle filaire, échappement CSV (`\t`, `\r`) / XML (`'`) incomplet, et fallback `Ping GW` pré-marqué `AUTHORIZED`.
+- **Innovations ajoutées** : `INNOV-15` (journalisation Room des alertes Rogue DHCP / Evil-Twin & historique avant/après par site) et `INNOV-16` (analyseur de congestion des canaux Wi-Fi 2,4/5/6 GHz avec recommandation du meilleur canal).
+- **Ordre d’exécution recommandé au LLM Codeur** :
+  1. **Urgent** : `AUDIT-10` (fausse synchro Room), `AUDIT-02` (proxy LAN `libphp.so`), `AUDIT-03` (Keystore sans fallback clair).
+  2. **Sécurité & réseau** : `AUDIT-01` + `AUDIT-13` (TLS `api-ssl` unifié + CIDR réel), `AUDIT-04`, `AUDIT-05`, `AUDIT-06`, `AUDIT-08`.
+  3. **Qualité, batterie & tests** : `AUDIT-14`, `AUDIT-15`, `AUDIT-16`, `AUDIT-07`, `AUDIT-09`, `AUDIT-11`, `AUDIT-12` (créer de vrais tests dans `app/src/test/`).
+  4. **Innovations** : `INNOV-15` (historique Rogue DHCP Room), `INNOV-16` (congestion canaux Wi-Fi), `INNOV-13` (PV chantier `.pdf` + `.rsc`), `INNOV-14` (synchro HTTPS HMAC), puis `INNOV-10..12`.
 
 > **Instructions pour le LLM Codeur** : Copiez le modèle ci-dessous à chaque lot ou modification effectuée. Ne supprimez jamais les entrées précédentes.
 
