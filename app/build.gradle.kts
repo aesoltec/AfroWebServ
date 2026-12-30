@@ -53,6 +53,7 @@ android {
 
     buildFeatures {
         compose = true
+        buildConfig = true
     }
 
     packaging {
@@ -88,4 +89,31 @@ dependencies {
     implementation(libs.androidx.room.ktx)
     ksp(libs.androidx.room.compiler)
     testImplementation(libs.junit)
+}
+
+val versionedApkName = "AfroWebServ-v${android.defaultConfig.versionName ?: "1.0"}.apk"
+val apkExportDir = rootProject.layout.projectDirectory.dir("apk")
+
+val exportVersionedDebugApk by tasks.registering(Copy::class) {
+    val srcApk = layout.buildDirectory.file("outputs/apk/debug/app-debug.apk")
+    from(srcApk)
+    into(apkExportDir)
+    rename { versionedApkName }
+    onlyIf { srcApk.get().asFile.exists() }
+}
+
+val exportVersionedReleaseApk by tasks.registering(Copy::class) {
+    val srcApk = layout.buildDirectory.file("outputs/apk/release/app-release.apk")
+    from(srcApk)
+    into(apkExportDir)
+    rename { versionedApkName }
+    onlyIf { srcApk.get().asFile.exists() }
+}
+
+tasks.matching { it.name == "assembleDebug" }.configureEach {
+    finalizedBy(exportVersionedDebugApk)
+}
+
+tasks.matching { it.name == "assembleRelease" }.configureEach {
+    finalizedBy(exportVersionedReleaseApk)
 }

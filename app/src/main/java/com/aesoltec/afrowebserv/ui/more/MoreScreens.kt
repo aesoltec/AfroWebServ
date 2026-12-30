@@ -5,6 +5,7 @@ import android.content.Context
 import android.content.Intent
 import android.net.Uri
 import android.widget.Toast
+import com.aesoltec.afrowebserv.BuildConfig
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -108,7 +109,7 @@ fun PlusHubScreen(
                     color = AfroTextInk
                 )
                 Text(
-                    text = "AfroWebServ v10.6 • AESOLTEC AFRIQUE",
+                    text = "AfroWebServ v${BuildConfig.VERSION_NAME} • AESOLTEC AFRIQUE",
                     style = MaterialTheme.typography.bodyMedium,
                     color = AfroTextMuted
                 )
@@ -292,7 +293,7 @@ fun AProposScreen(onNavigateBack: () -> Unit) {
                 modifier = Modifier.fillMaxWidth()
             ) {
                 Column(modifier = Modifier.padding(20.dp)) {
-                    Text("AfroWebServ v10.6", fontSize = 24.sp, fontWeight = FontWeight.ExtraBold, color = AfroGreenPrimary)
+                    Text("AfroWebServ v${BuildConfig.VERSION_NAME}", fontSize = 24.sp, fontWeight = FontWeight.ExtraBold, color = AfroGreenPrimary)
                     Text("Développé par AESOLTEC AFRIQUE", fontSize = 15.sp, fontWeight = FontWeight.SemiBold, color = AfroTextInk)
                     Spacer(modifier = Modifier.height(8.dp))
                     Text(

@@ -2,6 +2,7 @@ package com.aesoltec.afrowebserv.data.server
 
 import android.content.Context
 import android.util.Log
+import com.aesoltec.afrowebserv.BuildConfig
 import com.aesoltec.afrowebserv.data.mikhmon.MikhmonRepository
 import com.aesoltec.afrowebserv.data.mikhmon.MikhmonSite
 import com.aesoltec.afrowebserv.data.network.NetsUtil
@@ -666,7 +667,7 @@ return false;
                 val out = sock.getOutputStream()
                 val headerSb = StringBuilder()
                 headerSb.append("HTTP/1.1 ${response.statusCode} ${response.statusText}\r\n")
-                headerSb.append("Server: AfroWebServ/10.6 (Android; Mikhmon-Runtime)\r\n")
+                headerSb.append("Server: AfroWebServ/${BuildConfig.VERSION_NAME} (Android; Mikhmon-Runtime)\r\n")
                 headerSb.append("Content-Type: ${response.contentType}\r\n")
                 headerSb.append("Content-Length: ${response.body.size}\r\n")
                 headerSb.append("Connection: close\r\n")
