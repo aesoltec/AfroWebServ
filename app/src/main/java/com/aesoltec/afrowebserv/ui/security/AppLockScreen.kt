@@ -32,6 +32,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -39,6 +40,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
@@ -49,6 +51,7 @@ import com.aesoltec.afrowebserv.ui.theme.AfroError
 import com.aesoltec.afrowebserv.ui.theme.AfroGreenPrimary
 import com.aesoltec.afrowebserv.ui.theme.AfroTextInk
 import com.aesoltec.afrowebserv.ui.theme.AfroTextMuted
+import kotlinx.coroutines.delay
 
 @Composable
 fun AppLockOverlay(
@@ -57,13 +60,24 @@ fun AppLockOverlay(
     val context = LocalContext.current
     var pinInput by remember { mutableStateOf("") }
     var errorMsg by remember { mutableStateOf<String?>(null) }
+    var lockoutSec by remember { mutableLongStateOf(AppLockManager.getRemainingLockoutSeconds(context)) }
     val bioEnabled = remember { AppLockManager.isBiometricEnabled(context) }
 
+    LaunchedEffect(lockoutSec) {
+        while (lockoutSec > 0L) {
+            delay(1000L)
+            lockoutSec = AppLockManager.getRemainingLockoutSeconds(context)
+        }
+    }
+
     LaunchedEffect(Unit) {
-        if (bioEnabled && context is Activity) {
+        if (bioEnabled && context is Activity && lockoutSec <= 0L) {
             AppLockManager.showBiometricPrompt(
                 activity = context,
-                onSuccess = onUnlocked,
+                onSuccess = {
+                    AppLockManager.resetFailedAttempts(context)
+                    onUnlocked()
+                },
                 onError = { errorMsg = it }
             )
         }
@@ -95,7 +109,7 @@ fun AppLockOverlay(
                     value = pinInput,
                     onValueChange = {
                         if (it.length <= 6) {
-                            pinInput = it
+                            pinInput = it.filter { ch -> ch.isDigit() }
                             errorMsg = null
                         }
                     },
@@ -103,10 +117,18 @@ fun AppLockOverlay(
                     visualTransformation = PasswordVisualTransformation(),
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.NumberPassword),
                     singleLine = true,
-                    modifier = Modifier.fillMaxWidth()
+                    enabled = lockoutSec <= 0L,
+                    modifier = Modifier.fillMaxWidth().testTag("applock_pin_input")
                 )
 
-                if (errorMsg != null) {
+                if (lockoutSec > 0L) {
+                    Text(
+                        "Trop de tentatives. Réessayez dans ${lockoutSec}s.",
+                        fontSize = 12.sp,
+                        color = AfroError,
+                        fontWeight = FontWeight.SemiBold
+                    )
+                } else if (errorMsg != null) {
                     Text(errorMsg ?: "", fontSize = 12.sp, color = AfroError)
                 }
 
@@ -115,13 +137,20 @@ fun AppLockOverlay(
                         if (AppLockManager.verifyPin(context, pinInput)) {
                             onUnlocked()
                         } else {
-                            errorMsg = "Code PIN incorrect"
+                            lockoutSec = AppLockManager.getRemainingLockoutSeconds(context)
+                            val tries = AppLockManager.getFailedAttempts(context)
+                            errorMsg = if (lockoutSec > 0L) {
+                                "Verrouillage temporaire ($lockoutSec s)"
+                            } else {
+                                "Code PIN incorrect ($tries/5)"
+                            }
                             pinInput = ""
                         }
                     },
+                    enabled = lockoutSec <= 0L && pinInput.length >= 4,
                     colors = ButtonDefaults.buttonColors(containerColor = AfroGreenPrimary),
                     shape = RoundedCornerShape(12.dp),
-                    modifier = Modifier.fillMaxWidth().height(48.dp)
+                    modifier = Modifier.fillMaxWidth().height(48.dp).testTag("applock_unlock_button")
                 ) {
                     Text("Déverrouiller", fontWeight = FontWeight.Bold)
                 }
@@ -131,12 +160,15 @@ fun AppLockOverlay(
                         onClick = {
                             AppLockManager.showBiometricPrompt(
                                 activity = context,
-                                onSuccess = onUnlocked,
+                                onSuccess = {
+                                    AppLockManager.resetFailedAttempts(context)
+                                    onUnlocked()
+                                },
                                 onError = { errorMsg = it }
                             )
                         },
                         shape = RoundedCornerShape(12.dp),
-                        modifier = Modifier.fillMaxWidth().height(48.dp)
+                        modifier = Modifier.fillMaxWidth().height(48.dp).testTag("applock_bio_button")
                     ) {
                         Icon(Icons.Default.Fingerprint, contentDescription = null, modifier = Modifier.size(20.dp))
                         Spacer(modifier = Modifier.width(6.dp))

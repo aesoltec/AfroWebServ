@@ -1,6 +1,8 @@
 package com.aesoltec.afrowebserv.data.mikhmon
 
 import android.content.Context
+import com.aesoltec.afrowebserv.data.routeros.RouterTlsConfig
+import com.aesoltec.afrowebserv.data.security.KeystorePrefsCrypto
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.InputStream
@@ -17,12 +19,17 @@ data class MikhmonSite(
     val hotspotName: String = "AES WIFI ZONE",
     val dnsName: String = "wifi.zone",
     val currency: String = "FCFA",
-    val isDefaultPassword: Boolean = pass == "1234"
+    val isDefaultPassword: Boolean = pass == "1234",
+    val useTls: Boolean = (port == 8729)
 )
 
 class MikhmonRepository(context: Context) {
     private val appContext = context.applicationContext
     private val prefs = appContext.getSharedPreferences("mikhmon_sites_prefs", Context.MODE_PRIVATE)
+
+    init {
+        RouterTlsConfig.init(appContext)
+    }
 
     companion object {
         private val TEMPLATE_IDS = setOf("MIKHMON-AIO", "mikhmon-v3", "mikhmon-v7112", "mikhmon-v7135")
@@ -54,7 +61,13 @@ class MikhmonRepository(context: Context) {
     }
 
     fun getSites(): List<MikhmonSite> {
-        val json = prefs.getString("sites_json", null) ?: return DEFAULT_SITES
+        val rawStored = prefs.getString("sites_json", null) ?: return DEFAULT_SITES
+        val wasEncrypted = KeystorePrefsCrypto.isEncryptedValue(rawStored)
+        val json = if (wasEncrypted) {
+            KeystorePrefsCrypto.decrypt(rawStored) ?: return DEFAULT_SITES
+        } else {
+            rawStored
+        }
         return try {
             val array = JSONArray(json)
             val list = mutableListOf<MikhmonSite>()
@@ -63,6 +76,7 @@ class MikhmonRepository(context: Context) {
                 val id = obj.getString("id")
                 val rawIp = obj.optString("ip", "")
                 val rawPass = obj.optString("pass", "")
+                val sitePort = obj.optInt("port", 8728)
                 // Free legacy frozen factory-template defaults (192.168.88.1 / 1234) without touching custom configs
                 val isFrozenFactory = id in TEMPLATE_IDS && rawIp == "192.168.88.1" && rawPass == "1234"
                 val finalIp = if (isFrozenFactory) "" else rawIp
@@ -72,17 +86,23 @@ class MikhmonRepository(context: Context) {
                         id = id,
                         name = obj.getString("name"),
                         ip = finalIp,
-                        port = obj.optInt("port", 8728),
+                        port = sitePort,
                         user = obj.optString("user", "admin"),
                         pass = finalPass,
                         hotspotName = obj.optString("hotspotName", "AES WIFI ZONE"),
                         dnsName = obj.optString("dnsName", "wifi.zone"),
                         currency = obj.optString("currency", "FCFA"),
-                        isDefaultPassword = finalPass == "1234"
+                        isDefaultPassword = finalPass == "1234",
+                        useTls = obj.optBoolean("useTls", sitePort == 8729)
                     )
                 )
             }
-            if (list.isEmpty()) DEFAULT_SITES else list
+            val finalList = if (list.isEmpty()) DEFAULT_SITES else list
+            // Transparently migrate plaintext JSON to Android Keystore encrypted storage
+            if (!wasEncrypted) {
+                saveSites(finalList)
+            }
+            finalList
         } catch (_: Exception) {
             DEFAULT_SITES
         }
@@ -101,9 +121,12 @@ class MikhmonRepository(context: Context) {
             obj.put("hotspotName", s.hotspotName)
             obj.put("dnsName", s.dnsName)
             obj.put("currency", s.currency)
+            obj.put("useTls", s.useTls)
             array.put(obj)
         }
-        prefs.edit().putString("sites_json", array.toString()).apply()
+        val payload = runCatching { KeystorePrefsCrypto.encrypt(array.toString()) }
+            .getOrElse { array.toString() }
+        prefs.edit().putString("sites_json", payload).apply()
     }
 
     fun addOrUpdateSite(site: MikhmonSite) {
@@ -144,6 +167,7 @@ class MikhmonRepository(context: Context) {
                     put("hotspotName", s.hotspotName)
                     put("dnsName", s.dnsName)
                     put("currency", s.currency)
+                    put("useTls", s.useTls)
                 })
             }
         }.toString()
@@ -155,18 +179,20 @@ class MikhmonRepository(context: Context) {
         for (i in 0 until array.length()) {
             val obj = array.getJSONObject(i)
             val pass = obj.optString("pass", "")
+            val port = obj.optInt("port", 8728)
             list.add(
                 MikhmonSite(
                     id = obj.optString("id", "site_${System.currentTimeMillis()}_$i"),
                     name = obj.optString("name", "Mikhmon Importé"),
                     ip = obj.optString("ip", ""),
-                    port = obj.optInt("port", 8728),
+                    port = port,
                     user = obj.optString("user", "admin"),
                     pass = pass,
                     hotspotName = obj.optString("hotspotName", "AES WIFI ZONE"),
                     dnsName = obj.optString("dnsName", "wifi.zone"),
                     currency = obj.optString("currency", "FCFA"),
-                    isDefaultPassword = pass == "1234"
+                    isDefaultPassword = pass == "1234",
+                    useTls = obj.optBoolean("useTls", port == 8729)
                 )
             )
         }

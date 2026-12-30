@@ -6,6 +6,7 @@ import android.app.NotificationManager
 import android.app.Service
 import android.content.Context
 import android.content.Intent
+import android.content.pm.ServiceInfo
 import android.os.Build
 import android.os.IBinder
 import androidx.core.app.NotificationCompat
@@ -121,10 +122,14 @@ class RouterWatchdogService : Service() {
         fun start(context: Context) {
             WatchdogStore.setEnabled(context, true)
             val intent = Intent(context, RouterWatchdogService::class.java)
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-                context.startForegroundService(intent)
-            } else {
-                context.startService(intent)
+            try {
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                    context.startForegroundService(intent)
+                } else {
+                    context.startService(intent)
+                }
+            } catch (_: Exception) {
+                WatchdogStore.setEnabled(context, false)
             }
         }
 
@@ -142,7 +147,12 @@ class RouterWatchdogService : Service() {
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
-        startForeground(FG_NOTIF_ID, buildStatusNotification("Surveillance proactive des routeurs active"))
+        val statusNotif = buildStatusNotification("Surveillance proactive des routeurs active")
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            startForeground(FG_NOTIF_ID, statusNotif, ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC)
+        } else {
+            startForeground(FG_NOTIF_ID, statusNotif)
+        }
         if (pollJob?.isActive != true) {
             pollJob = serviceScope.launch {
                 while (isActive) {
@@ -156,14 +166,19 @@ class RouterWatchdogService : Service() {
     }
 
     private suspend fun runSweepOnce() {
-        val sites = MikhmonRepository(applicationContext).getSites()
+        val sites = MikhmonRepository(applicationContext).getSites().filter { it.ip.isNotBlank() }
         val cpuLimit = WatchdogStore.getCpuThreshold(applicationContext)
         val ramLimit = WatchdogStore.getRamThreshold(applicationContext)
         val timeFmt = SimpleDateFormat("HH:mm:ss", Locale.FRANCE)
         var totalActive = 0
 
         for (site in sites) {
-            val client = RouterOsApiClient(site.ip, site.port, timeoutMs = 2500)
+            val client = RouterOsApiClient(
+                host = site.ip.trim(),
+                port = site.port,
+                timeoutMs = 2500,
+                useTls = site.useTls || site.port == 8729
+            )
             val ok = client.connectAndLogin(site.user, site.pass)
             val now = timeFmt.format(Date())
             if (!ok) {

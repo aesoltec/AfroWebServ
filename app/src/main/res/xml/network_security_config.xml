@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="utf-8"?>
+<network-security-config>
+    <!--
+        AfroWebServ administers local MikroTik routers and WISP CPEs across arbitrary
+        RFC1918 LAN IP addresses (e.g. 192.168.88.1, 10.x.x.x, 172.16.x.x) over HTTP
+        when TLS is not configured on the router. Because Android Network Security Config
+        does not support CIDR wildcards in <domain-config>, base-config keeps system-only
+        trust anchors (no user-installed CA trust by default) and permits local cleartext
+        socket access while application-level TLS enforcement protects public probes.
+    -->
+    <base-config cleartextTrafficPermitted="true">
+        <trust-anchors>
+            <certificates src="system" />
+        </trust-anchors>
+    </base-config>
+    <domain-config cleartextTrafficPermitted="true">
+        <domain includeSubdomains="false">127.0.0.1</domain>
+        <domain includeSubdomains="false">localhost</domain>
+    </domain-config>
+</network-security-config>

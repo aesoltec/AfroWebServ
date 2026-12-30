@@ -240,6 +240,7 @@ fun ServerManagerScreen(
                                     }
                                 }
                                 status.lanUrl?.let { lan ->
+                                    val lanWithToken = if (status.lanToken.isNotBlank()) "$lan/?token=${status.lanToken}" else "$lan/"
                                     Row(verticalAlignment = Alignment.CenterVertically) {
                                         Text(
                                             text = "Wi-Fi LAN : $lan/",
@@ -249,11 +250,19 @@ fun ServerManagerScreen(
                                             modifier = Modifier.weight(1f)
                                         )
                                         IconButton(onClick = {
-                                            clipboard.setText(AnnotatedString("$lan/"))
-                                            Toast.makeText(context, "Copié : $lan/", Toast.LENGTH_SHORT).show()
+                                            clipboard.setText(AnnotatedString(lanWithToken))
+                                            Toast.makeText(context, "Copié avec jeton : $lanWithToken", Toast.LENGTH_SHORT).show()
                                         }) {
                                             Icon(Icons.Default.ContentCopy, contentDescription = "Copier URL LAN", tint = AfroTextMuted)
                                         }
+                                    }
+                                    if (status.lanToken.isNotBlank()) {
+                                        Text(
+                                            text = "Jeton d'accès LAN : ${status.lanToken}",
+                                            fontFamily = JetBrainsMonoFontFamily,
+                                            fontSize = 11.sp,
+                                            color = AfroGreenPrimary
+                                        )
                                     }
                                 }
                             }

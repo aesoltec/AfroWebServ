@@ -9,6 +9,7 @@ import android.net.Uri
 import android.os.Build
 import android.os.Bundle
 import android.os.PowerManager
+import android.os.SystemClock
 import android.provider.Settings
 import android.widget.Toast
 import androidx.core.content.ContextCompat
@@ -42,7 +43,10 @@ import androidx.compose.material3.NavigationRailItemDefaults
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -51,6 +55,9 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.navigation.NavDestination.Companion.hasRoute
@@ -61,6 +68,7 @@ import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import androidx.navigation.toRoute
 import com.aesoltec.afrowebserv.data.mikhmon.MikhmonSite
+import com.aesoltec.afrowebserv.data.routeros.RouterTlsConfig
 import com.aesoltec.afrowebserv.data.server.LocalMikhmonServer
 import com.aesoltec.afrowebserv.data.server.LocalServerService
 import com.aesoltec.afrowebserv.data.vault.VaultCrypto
@@ -90,6 +98,7 @@ import com.aesoltec.afrowebserv.ui.network.SubnetVlanScreen
 import com.aesoltec.afrowebserv.ui.noc.BackupsTerminalScreen
 import com.aesoltec.afrowebserv.ui.noc.FleetDeployScreen
 import com.aesoltec.afrowebserv.ui.noc.MultiWanScreen
+import com.aesoltec.afrowebserv.ui.noc.RouterExpertAdvisorScreen
 import com.aesoltec.afrowebserv.ui.noc.ScriptRunnerScreen
 import com.aesoltec.afrowebserv.ui.noc.SecurityAuditScreen
 import com.aesoltec.afrowebserv.ui.noc.WanAlertRulesScreen
@@ -100,6 +109,7 @@ import com.aesoltec.afrowebserv.ui.scanner.ScannerScreen
 import com.aesoltec.afrowebserv.ui.security.AppLockOverlay
 import com.aesoltec.afrowebserv.ui.security.SecurityLockSettingsDialog
 import com.aesoltec.afrowebserv.ui.server.ServerManagerScreen
+import com.aesoltec.afrowebserv.ui.telemetry.FieldLogScreen
 import com.aesoltec.afrowebserv.ui.theme.AfroGreenContainer
 import com.aesoltec.afrowebserv.ui.theme.AfroGreenPrimary
 import com.aesoltec.afrowebserv.ui.theme.AfroWebServTheme
@@ -130,6 +140,8 @@ import kotlinx.serialization.Serializable
 @Serializable data class WanAlertRulesRoute(val siteId: String = "")
 @Serializable data class WanFailoverLogRoute(val siteId: String = "")
 @Serializable object FleetDeployRoute
+@Serializable object FieldLogRoute
+@Serializable data class ExpertAdvisorRoute(val siteId: String = "")
 @Serializable object MissionRoute
 @Serializable data class MoreDetailRoute(val page: String)
 
@@ -324,10 +336,7 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        LocalMikhmonServer.start(applicationContext)
-        try {
-            LocalServerService.startService(applicationContext)
-        } catch (_: Exception) { }
+        RouterTlsConfig.init(applicationContext)
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
             ContextCompat.checkSelfPermission(this, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
         ) {
@@ -337,6 +346,40 @@ class MainActivity : ComponentActivity() {
         setContent {
             AfroWebServTheme {
                 var unlocked by remember { mutableStateOf(!AppLockManager.isLockEnabled(this)) }
+                var backgroundedAtMs by remember { mutableLongStateOf(0L) }
+                val lifecycleOwner = LocalLifecycleOwner.current
+
+                DisposableEffect(lifecycleOwner) {
+                    val observer = LifecycleEventObserver { _, event ->
+                        when (event) {
+                            Lifecycle.Event.ON_STOP -> {
+                                if (!isChangingConfigurations) {
+                                    backgroundedAtMs = SystemClock.elapsedRealtime()
+                                }
+                            }
+                            Lifecycle.Event.ON_START -> {
+                                if (AppLockManager.isLockEnabled(this@MainActivity) &&
+                                    backgroundedAtMs > 0L &&
+                                    SystemClock.elapsedRealtime() - backgroundedAtMs > 8_000L
+                                ) {
+                                    unlocked = false
+                                }
+                                backgroundedAtMs = 0L
+                            }
+                            else -> Unit
+                        }
+                    }
+                    lifecycleOwner.lifecycle.addObserver(observer)
+                    onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+                }
+
+                LaunchedEffect(unlocked) {
+                    if (unlocked) {
+                        LocalMikhmonServer.start(applicationContext)
+                        LocalServerService.startService(applicationContext)
+                    }
+                }
+
                 if (unlocked) {
                     AppShell()
                 } else {
@@ -361,11 +404,12 @@ class MainActivity : ComponentActivity() {
                     }
                 )
             } else {
-                startActivity(
-                    Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS).apply {
-                        data = Uri.parse("package:$packageName")
-                    }
-                )
+                Toast.makeText(
+                    this,
+                    "Sélectionnez AfroWebServ puis « Non restreint » pour éviter l'arrêt en arrière-plan.",
+                    Toast.LENGTH_LONG
+                ).show()
+                startActivity(Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS))
             }
         } catch (_: ActivityNotFoundException) {
             Toast.makeText(this, "Paramètres d'alimentation indisponibles sur cet appareil.", Toast.LENGTH_SHORT).show()
@@ -678,6 +722,8 @@ class MainActivity : ComponentActivity() {
                                     onOpenScriptRunner = { navController.navigate(ScriptRunnerRoute(fallbackSite().id)) },
                                     onOpenFleetDeploy = { navController.navigate(FleetDeployRoute) },
                                     onOpenAppLockSettings = { showAppLockSettings = true },
+                                    onOpenFieldLog = { navController.navigate(FieldLogRoute) },
+                                    onOpenExpertAdvisor = { navController.navigate(ExpertAdvisorRoute(fallbackSite().id)) },
                                     onOpenMission = { navController.navigate(MissionRoute) }
                                 )
                             }
@@ -995,6 +1041,28 @@ class MainActivity : ComponentActivity() {
 
                             composable<FleetDeployRoute> {
                                 FleetDeployScreen(onNavigateBack = { navController.popBackStack() })
+                            }
+
+                            composable<FieldLogRoute> {
+                                FieldLogScreen(
+                                    onNavigateBack = { navController.popBackStack() },
+                                    onExportJson = { json, filename ->
+                                        pendingExportData = json
+                                        createJsonDocLauncher.launch(filename)
+                                    },
+                                    onExportCsv = { csv, filename ->
+                                        pendingExportData = csv
+                                        createCsvDocLauncher.launch(filename)
+                                    }
+                                )
+                            }
+
+                            composable<ExpertAdvisorRoute> { backStackEntry ->
+                                val route = backStackEntry.toRoute<ExpertAdvisorRoute>()
+                                RouterExpertAdvisorScreen(
+                                    initialSiteId = route.siteId,
+                                    onNavigateBack = { navController.popBackStack() }
+                                )
                             }
 
                             composable<MissionRoute> {

@@ -96,6 +96,8 @@ import com.aesoltec.afrowebserv.ui.theme.AfroTextMuted
 import com.aesoltec.afrowebserv.ui.theme.AfroWarningBg
 import com.aesoltec.afrowebserv.ui.theme.AfroWarningText
 import com.aesoltec.afrowebserv.ui.theme.JetBrainsMonoFontFamily
+import com.aesoltec.afrowebserv.data.telemetry.FieldLogRepository
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import java.text.SimpleDateFormat
@@ -394,6 +396,16 @@ fun NetworkDiagnosticsScreen(
                                                         "Trace arrêtée après ${list.size} saut(s) (filtrage ICMP possible)."
                                                     }
                                                 }
+                                                val lastHopRtt = traceHops.lastOrNull { it.rttMs != null }?.rttMs
+                                                scope.launch(Dispatchers.IO) {
+                                                    FieldLogRepository.getInstance(context).logNetworkDiagnostic(
+                                                        siteId = site.id,
+                                                        siteName = site.name,
+                                                        targetHost = traceTarget.trim(),
+                                                        latencyMs = lastHopRtt,
+                                                        summary = "Traceroute ${if (traceFromRouter) "MikroTik" else "Mobile"} (${traceHops.size} sauts) — ${traceInfo.orEmpty()}"
+                                                    )
+                                                }
                                                 isTracing = false
                                             }
                                         },
@@ -531,7 +543,18 @@ fun NetworkDiagnosticsScreen(
                                                 scope.launch {
                                                     val res = NetworkDiagEngine.probePorts(probeTarget)
                                                     portResults = res
-                                                    portInsight = NetworkDiagEngine.buildPortDiagnosticSummary(probeTarget, res)
+                                                    val summary = NetworkDiagEngine.buildPortDiagnosticSummary(probeTarget, res)
+                                                    portInsight = summary
+                                                    val openList = res.filter { it.open }.joinToString(",") { "${it.port}" }
+                                                    launch(Dispatchers.IO) {
+                                                        FieldLogRepository.getInstance(context).logNetworkDiagnostic(
+                                                            siteId = site.id,
+                                                            siteName = site.name,
+                                                            targetHost = probeTarget.trim(),
+                                                            latencyMs = res.firstOrNull { it.open }?.latencyMs?.toDouble(),
+                                                            summary = "Scan Ports ($probeTarget) · Ouverts: ${openList.ifBlank { "aucun" }} — $summary"
+                                                        )
+                                                    }
                                                     isProbingPorts = false
                                                 }
                                             },

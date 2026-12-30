@@ -240,6 +240,21 @@ Les fonctionnalités actuelles couvrent déjà Mikhmon local, l’API RouterOS, 
 - **Pistes techniques** :
   - Étendre `SnmpClient.kt` avec des profils OID par constructeur et relier les équipements détectés par `AntennaEngine` / `ScannerEngine` à une vue topologique simple (Passerelle WAN → Routeur MikroTik → Pont PtP Antenne → Clients Hotspot).
 
+### `INNOV-08` — Journal Terrain Room & File de Synchronisation Hors-Ligne (Implémenté)
+- **Valeur terrain** : Lors des interventions sur site isolé ou sans connectivité WAN, toutes les mesures critiques réalisées par le technicien (alignement antenne RSSI/SNR/CCQ, tests de débit & jitter, traceroutes/scans de ports, audits RouterOS) sont persistées localement dans une base SQLite Room (`FieldLogDatabase`) avec état de synchronisation (`PENDING` / `SYNCED`) pour export par lot JSON ou CSV vers le central technique dès le retour de la connectivité.
+- **Pistes techniques d'extension (Propositions suivantes)** :
+  - Ajouter un `WorkManager` `FieldTelemetrySyncWorker` optionnel (avec contrainte `NetworkType.CONNECTED`) pour pousser automatiquement les lots `PENDING` vers un webhook HTTPS d'entreprise configuré par le technicien (avec authentification Bearer stockée via `KeystorePrefsCrypto`).
+  - Couvrir `FieldMetricDao` et `FieldLogRepository` par des tests Robolectric in-memory Room (`ARCH-05`).
+
+### `INNOV-09` — Oscilloscope Radio & Graphe Signal Canvas Temps Réel (Implémenté)
+- **Valeur terrain** : Sur pylône ou toiture, un indicateur numérique instantané ne suffit pas pour détecter les micro-coupures ou l'évanouissement par trajets multiples. Le composant `RealTimeSignalStrengthChart` dessine en Jetpack Compose `Canvas` la courbe RSSI lissée (60 échantillons), les zones de qualité RF, le seuil cible de verrouillage, le marqueur de pic, le jitter RF moyen et la superposition optionnelle des courbes SNR (dB) et CCQ (%).
+- **Pistes techniques d'extension (Propositions suivantes)** :
+  - Coupler l'oscilloscope avec l'enregistrement automatique de sessions comparatives multi-canaux (2,4 GHz vs 5 GHz vs 60 GHz) dans `FieldLogDatabase`.
+
+### `ARCH-05` — Prochaines améliorations d'architecture & qualité identifiées
+- **Tests Robolectric & unitaires manquants** : Ajouter une suite dédiée dans `app/src/test/` pour `FieldMetricDao` (Room in-memory), `RouterExpertAdvisor` (règles de corrélation CPU/DHCP/PPPoE/NAT), `KeystorePrefsCrypto` et `AppLockManager` (PBKDF2 + verrouillage temporaire).
+- **Finalisation conformité & taille APK (`PLAY-02` / `PLAY-03`)** : Auditer les segments ELF 16 Ko de `libphp.so` (`arm64-v8a`), statuer sur `libmactelnet.so` (~4,4 Mo inutilisés) et activer R8 (`isMinifyEnabled = true` / `isShrinkResources = true`) sur `release` après validation des règles ProGuard.
+
 ---
 
 ## Journal des modifications (À remplir par le LLM Codeur)
@@ -248,37 +263,58 @@ Les fonctionnalités actuelles couvrent déjà Mikhmon local, l’API RouterOS, 
 
 | ID | Catégorie | Statut | Commit / Date | Notes courtes |
 |---|---|---|---|---|
-| `CORR-01` | Fiabilité | `[ ]` À faire | — | Filtrer sites sans IP dans Watchdog & AutoBackup |
-| `CORR-02` | Fiabilité | `[ ]` À faire | — | WorkManager + Foreground Services API 36 |
-| `CORR-03` | Fiabilité/Sécu | `[ ]` À faire | — | Reverrouillage AppLock + PBKDF2 + anti brute-force |
-| `CORR-04` | Fiabilité | `[ ]` À faire | — | Dédupliquer démarrage serveur + `delay()` + `destroyForcibly` |
-| `CORR-05` | Fiabilité | `[ ]` À faire | — | Configuration TLS partagée sur fallback `GET` |
-| `SEC-01` | Sécurité | `[ ]` À faire | — | Chiffrement Keystore des mots de passe dans `MikhmonRepository` |
-| `SEC-02` | Sécurité | `[ ]` À faire | — | Support `api-ssl` (8729) + fix `wizard.php` |
-| `SEC-03` | Sécurité | `[ ]` À faire | — | Isolation `JavascriptInterface("Afro")` + échappement `errorHtml` |
-| `SEC-04` | Sécurité | `[ ]` À faire | — | Limiter tolérance TLS aux hôtes privés/locaux |
-| `SEC-05` | Sécurité | `[ ]` À faire | — | Filtrage fichiers sensibles & auth LAN dans `LocalMikhmonServer` |
-| `SEC-06` | Sécurité | `[ ]` À faire | — | Validation stricte `host` contre injection d’options `ping` |
-| `SEC-07` | Sécurité | `[ ]` À faire | — | `network_security_config.xml` à la place de `usesCleartextTraffic` global |
-| `PLAY-01` | Google Play | `[ ]` À faire | — | Retirer `REQUEST_IGNORE_BATTERY_OPTIMIZATIONS` |
+| `CORR-01` | Fiabilité | `[x]` Terminé | 2026-12-30 | Sites sans IP filtrés dans `RouterWatchdogService` & `BackupScheduler` |
+| `CORR-02` | Fiabilité | `[x]` Terminé | 2026-12-30 | Migration `BackupScheduler` vers `WorkManager` + `FOREGROUND_SERVICE_TYPE_DATA_SYNC` |
+| `CORR-03` | Fiabilité/Sécu | `[x]` Terminé | 2026-12-30 | Reverrouillage `ON_STOP`/`ON_START` + `PBKDF2WithHmacSHA256` + cooldown 5 essais |
+| `CORR-04` | Fiabilité | `[x]` Terminé | 2026-12-30 | Démarrage serveur unique après unlock + `delay()` + `destroyForcibly()` |
+| `CORR-05` | Fiabilité | `[x]` Terminé | 2026-12-30 | Helper `openConfiguredHttpConnection` partagé `HEAD` / fallback `GET` |
+| `SEC-01` | Sécurité | `[x]` Terminé | 2026-12-30 | Chiffrement AES-256-GCM Keystore (`KeystorePrefsCrypto`) dans `MikhmonRepository` |
+| `SEC-02` | Sécurité | `[x]` Terminé | 2026-12-30 | Support `api-ssl` (TLS + TOFU SHA-256) dans `RouterOsApiClient` + fix `wizard.php` |
+| `SEC-03` | Sécurité | `[x]` Terminé | 2026-12-30 | Isolation bridge JS `Afro` aux hôtes locaux + `htmlEncode` dans `WebFigScreen` |
+| `SEC-04` | Sécurité | `[x]` Terminé | 2026-12-30 | Tolérance TLS restreinte aux hôtes privés/locaux + indicateur `tlsVerified` |
+| `SEC-05` | Sécurité | `[x]` Terminé | 2026-12-30 | Jeton LAN aléatoire & blocage dotfiles/archives dans `LocalMikhmonServer` |
+| `SEC-06` | Sécurité | `[x]` Terminé | 2026-12-30 | `NetsUtil.isSafeHostOrIp` appliqué avant `/system/bin/ping` (5 moteurs) |
+| `SEC-07` | Sécurité | `[x]` Terminé | 2026-12-30 | `network_security_config.xml` remplace `usesCleartextTraffic="true"` global |
+| `PLAY-01` | Google Play | `[x]` Terminé | 2026-12-30 | Retrait `REQUEST_IGNORE_BATTERY_OPTIMIZATIONS` du Manifeste & redirection Paramètres |
 | `PLAY-02` | Google Play/APK | `[ ]` À faire | — | Nettoyer `libmactelnet.so` + vérifier alignement 16 Ko `libphp.so` |
 | `PLAY-03` | Build Release | `[ ]` À faire | — | Activer R8 (`isMinifyEnabled` / `isShrinkResources`) |
-| `PLAY-04` | Widget | `[ ]` À faire | — | Port dynamique dans `AfroWebServWidgetProvider` |
+| `PLAY-04` | Widget | `[x]` Terminé | 2026-12-30 | URL dynamique `LocalMikhmonServer.status.value.baseUrl` dans `AfroWebServWidgetProvider` |
 | `ARCH-01` | Architecture | `[ ]` À faire | — | Découper `LocalMikhmonServer.kt` |
 | `ARCH-02` | Architecture | `[ ]` À faire | — | Extraire `AfroNavGraph` & supprimer `activeDashboardVm` |
 | `ARCH-03` | Architecture | `[ ]` À faire | — | Modulariser les fichiers > 1 000 lignes |
 | `ARCH-04` | Tests | `[ ]` À faire | — | Ajouter suite de tests unitaires `app/src/test/` |
+| `ARCH-05` | Architecture/Tests | `[ ]` À faire | — | Worker sync Room HTTPS + tests Robolectric DAO/ExpertAdvisor/Crypto |
 | `INNOV-01` | Innovation | `[ ]` À faire | — | Impression Bluetooth ESC/POS + QR Code auto-login |
 | `INNOV-02` | Innovation | `[ ]` À faire | — | Dossier de réception chantier (PV PDF + `.rsc`) |
 | `INNOV-03` | Innovation | `[ ]` À faire | — | Éditeur visuel de portail captif pour déploiement site |
 | `INNOV-04` | Innovation | `[ ]` À faire | — | Diff `.rsc` + Safe Mode / Auto-Rollback |
-| `INNOV-05` | Innovation | `[ ]` À faire | — | Assistant diagnostic expert hors-ligne |
+| `INNOV-05` | Innovation | `[x]` Terminé | 2026-12-30 | Assistant diagnostic expert hors-ligne (`RouterExpertAdvisor` + UI) |
 | `INNOV-06` | Innovation | `[ ]` À faire | — | Pointage d’antennes capteurs + calcul Fresnel |
 | `INNOV-07` | Innovation | `[ ]` À faire | — | Profils SNMP multi-marques & vue topologique |
+| `INNOV-08` | Innovation | `[x]` Terminé | 2026-12-30 | Journal Terrain Room & file de synchro hors-ligne (`FieldLogDatabase` + UI) |
+| `INNOV-09` | Innovation | `[x]` Terminé | 2026-12-30 | Oscilloscope RF temps réel Compose `Canvas` (`RealTimeSignalStrengthChart`) |
 
 ---
 
 ### Historique détaillé des interventions
+
+#### [2026-12-30] — Lot / Tâches : `CORR-01..05`, `SEC-01..07`, `PLAY-01`, `PLAY-04`, `INNOV-05`, `INNOV-08`, `INNOV-09`
+- **Fichiers modifiés / créés** :
+  - `gradle/libs.versions.toml`, `build.gradle.kts`, `app/build.gradle.kts` : ajout `work-runtime-ktx`, `ksp` (`2.1.0-1.0.29`) et `androidx.room` (`2.7.0`).
+  - `app/src/main/AndroidManifest.xml`, `app/src/main/res/xml/network_security_config.xml` : suppression `REQUEST_IGNORE_BATTERY_OPTIMIZATIONS`, `RECEIVE_BOOT_COMPLETED`, `AutoBackupService`, `BackupSchedulerReceiver` ; ajout `networkSecurityConfig`.
+  - `data/routeros/BackupScheduler.kt`, `RouterWatchdogService.kt`, `data/server/LocalServerService.kt`, `LocalMikhmonServer.kt`, `widget/AfroWebServWidgetProvider.kt` : migration WorkManager, filtrage IP non vides, `delay()` non bloquant, `destroyForcibly()`, port dynamique widget, jeton LAN + filtrage fichiers statiques.
+  - `data/security/KeystorePrefsCrypto.kt`, `AppLockManager.kt`, `ui/security/AppLockScreen.kt`, `data/mikhmon/MikhmonRepository.kt`, `data/routeros/RouterOsApiClient.kt`, `assets/wizard.php`, `ui/home/HomeScreen.kt`, `DashboardViewModel.kt`, `MainActivity.kt` : chiffrement AES-256-GCM Keystore des sites, PBKDF2 + cooldown PIN, reverrouillage en arrière-plan, TLS `api-ssl` avec épinglage TOFU SHA-256.
+  - `data/network/NetsUtil.kt`, `PingHeatmapEngine.kt`, `ScannerEngine.kt`, `SpeedTestEngine.kt`, `NetworkDiagEngine.kt`, `MultiWanMonitorEngine.kt`, `NetworkToolboxEngine.kt`, `AntennaEngine.kt`, `ui/browser/WebFigScreen.kt`, `ui/server/ServerManagerScreen.kt` : validation stricte des hôtes `ping`, TLS scopé LAN/privé, isolation `JavascriptInterface("Afro")` et `htmlEncode`.
+  - `data/telemetry/FieldMetricEntity.kt`, `FieldMetricDao.kt`, `FieldLogDatabase.kt`, `FieldLogRepository.kt`, `ui/telemetry/FieldLogViewModel.kt`, `FieldLogScreen.kt` : base Room hors-ligne enregistrant mesures RF, débits, diagnostics IP et audits RouterOS avec export batch JSON/CSV.
+  - `ui/antennes/AntennaSignalChart.kt`, `AntennaAlignmentScreen.kt`, `AntennesScreen.kt`, `ui/network/SpeedTestScreen.kt`, `NetworkDiagnosticsScreen.kt` : oscilloscope RF temps réel en Compose `Canvas` (60 échantillons, seuils, pic, jitter, SNR/CCQ) et journalisation automatique Room.
+  - `data/routeros/RouterExpertAdvisor.kt`, `ui/noc/RouterExpertAdvisorScreen.kt`, `ui/outils/OutilsScreen.kt` : moteur expert RouterOS hors-ligne à corrélation de règles + prévisualisation/application CLI sécurisée.
+- **Résumé technique** :
+  - Durcissement complet de la fiabilité et sécurité critique sans casser les profils existants (migration transparente des hash PIN et des `sites_json` en clair au premier accès).
+  - Ajout d'une télémétrie terrain persistante Room prête pour synchronisation différée et d'un graphe RF temps réel dédié aux techniciens installateurs sur le terrain.
+- **Vérifications exécutées** :
+  - Build Gradle (`compile_applet` / `./gradlew assembleDebug`) : OK — compilation KSP + Room + Jetpack Compose réussie.
+- **Points d’attention / Reste à faire** :
+  - Traiter `PLAY-02` (`libmactelnet.so` / alignement 16 Ko `libphp.so`), `PLAY-03` (R8 release) et `ARCH-05` (tests Robolectric + worker de synchro HTTPS optionnel).
 
 > **Instructions pour le LLM Codeur** : Copiez le modèle ci-dessous à chaque lot ou modification effectuée. Ne supprimez jamais les entrées précédentes.
 

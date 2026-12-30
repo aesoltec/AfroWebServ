@@ -1794,6 +1794,7 @@ private fun EditRouterDialog(
     var name by remember { mutableStateOf(initialSite.name) }
     var ip by remember { mutableStateOf(initialSite.ip) }
     var port by remember { mutableStateOf(initialSite.port.toString()) }
+    var useTls by remember { mutableStateOf(initialSite.useTls || initialSite.port == 8729) }
     var user by remember { mutableStateOf(initialSite.user) }
     var pass by remember { mutableStateOf(if (initialSite.isDefaultPassword) "" else initialSite.pass) }
     var hotspotName by remember { mutableStateOf(initialSite.hotspotName) }
@@ -1815,8 +1816,18 @@ private fun EditRouterDialog(
                         singleLine = true,
                         modifier = Modifier.weight(2f)
                     )
-                    OutlinedTextField(value = port, onValueChange = { port = it }, label = { Text("Port API") }, singleLine = true, modifier = Modifier.weight(1f))
+                    OutlinedTextField(value = port, onValueChange = { port = it.filter { c -> c.isDigit() } }, label = { Text("Port API") }, singleLine = true, modifier = Modifier.weight(1f))
                 }
+                FilterChip(
+                    selected = useTls,
+                    onClick = {
+                        val next = !useTls
+                        useTls = next
+                        if (next && (port == "8728" || port.isBlank())) port = "8729"
+                        else if (!next && port == "8729") port = "8728"
+                    },
+                    label = { Text(if (useTls) "API-SSL TLS activé (port 8729)" else "Activer API-SSL (TLS · 8729)", fontSize = 11.sp) }
+                )
                 if (suggestedGateway.isNotBlank() && ip.trim() != suggestedGateway) {
                     FilterChip(
                         selected = false,
@@ -1846,17 +1857,19 @@ private fun EditRouterDialog(
             Button(
                 onClick = {
                     if (name.isNotBlank() && ip.isNotBlank()) {
+                        val parsedPort = port.toIntOrNull() ?: if (useTls) 8729 else 8728
                         onSave(
                             initialSite.copy(
                                 name = name.trim(),
                                 ip = ip.trim(),
-                                port = port.toIntOrNull() ?: 8728,
+                                port = parsedPort,
                                 user = user.trim().ifEmpty { "admin" },
                                 pass = pass,
                                 hotspotName = hotspotName.trim().ifEmpty { "AES WIFI ZONE" },
                                 dnsName = dnsName.trim().ifEmpty { "wifi.zone" },
                                 currency = currency.trim().ifEmpty { "FCFA" },
-                                isDefaultPassword = pass == "1234" || pass.isEmpty()
+                                isDefaultPassword = pass == "1234" || pass.isEmpty(),
+                                useTls = useTls || parsedPort == 8729
                             )
                         )
                     }

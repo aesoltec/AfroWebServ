@@ -110,7 +110,8 @@ data class HttpProbeReport(
     val redirectLocation: String,
     val latencyMs: Long,
     val headersSummary: List<Pair<String, String>>,
-    val error: String? = null
+    val error: String? = null,
+    val tlsVerified: Boolean = true
 )
 
 data class SslAndHttpReport(
@@ -651,52 +652,47 @@ object NetworkToolboxEngine {
         }
     }
 
+    private fun openConfiguredHttpConnection(
+        url: URL,
+        method: String,
+        allowSelfSignedForLocal: Boolean
+    ): Pair<HttpURLConnection, Boolean> {
+        val conn = (url.openConnection() as HttpURLConnection).apply {
+            connectTimeout = 4500
+            readTimeout = 4500
+            instanceFollowRedirects = false
+            requestMethod = method
+            setRequestProperty("User-Agent", "AfroWebServ-NetDiag/1.0")
+        }
+        var tlsVerified = true
+        if (conn is HttpsURLConnection && allowSelfSignedForLocal) {
+            val trustLocal = arrayOf<TrustManager>(object : X509TrustManager {
+                override fun checkClientTrusted(c: Array<X509Certificate>?, a: String?) {}
+                override fun checkServerTrusted(c: Array<X509Certificate>?, a: String?) {}
+                override fun getAcceptedIssuers(): Array<X509Certificate> = emptyArray()
+            })
+            val sc = SSLContext.getInstance("TLS")
+            sc.init(null, trustLocal, SecureRandom())
+            conn.sslSocketFactory = sc.socketFactory
+            conn.hostnameVerifier = HostnameVerifier { _, _ -> true }
+            tlsVerified = false
+        }
+        return conn to tlsVerified
+    }
+
     private fun probeHttpEndpoint(targetUrl: String): HttpProbeReport {
         val startNs = System.nanoTime()
         return try {
             val url = URL(targetUrl)
-            val conn = (url.openConnection() as HttpURLConnection).apply {
-                connectTimeout = 4500
-                readTimeout = 4500
-                instanceFollowRedirects = false
-                requestMethod = "HEAD"
-                setRequestProperty("User-Agent", "AfroWebServ-NetDiag/1.0")
-            }
-            if (conn is HttpsURLConnection) {
-                val trustAll = arrayOf<TrustManager>(object : X509TrustManager {
-                    override fun checkClientTrusted(c: Array<X509Certificate>?, a: String?) {}
-                    override fun checkServerTrusted(c: Array<X509Certificate>?, a: String?) {}
-                    override fun getAcceptedIssuers(): Array<X509Certificate> = emptyArray()
-                })
-                val sc = SSLContext.getInstance("TLS")
-                sc.init(null, trustAll, SecureRandom())
-                conn.sslSocketFactory = sc.socketFactory
-                conn.hostnameVerifier = HostnameVerifier { _, _ -> true }
-            }
+            val allowSelfSigned = NetsUtil.isPrivateOrLocalAddress(url.host)
+            var (conn, tlsVerified) = openConfiguredHttpConnection(url, "HEAD", allowSelfSigned)
             var code = conn.responseCode
             if (code == 405 || code == 501) {
                 conn.disconnect()
-                val getConn = (url.openConnection() as HttpURLConnection).apply {
-                    connectTimeout = 4500
-                    readTimeout = 4500
-                    instanceFollowRedirects = false
-                    requestMethod = "GET"
-                }
-                code = getConn.responseCode
-                val msg = getConn.responseMessage ?: ""
-                val headers = extractHeaders(getConn)
-                getConn.disconnect()
-                val elapsed = ((System.nanoTime() - startNs) / 1_000_000L).coerceAtLeast(1L)
-                return HttpProbeReport(
-                    url = targetUrl,
-                    statusCode = code,
-                    statusMessage = msg,
-                    serverHeader = headers.firstOrNull { it.first.equals("Server", true) }?.second.orEmpty(),
-                    contentType = headers.firstOrNull { it.first.equals("Content-Type", true) }?.second.orEmpty(),
-                    redirectLocation = headers.firstOrNull { it.first.equals("Location", true) }?.second.orEmpty(),
-                    latencyMs = elapsed,
-                    headersSummary = headers
-                )
+                val pair = openConfiguredHttpConnection(url, "GET", allowSelfSigned)
+                conn = pair.first
+                tlsVerified = pair.second
+                code = conn.responseCode
             }
             val msg = conn.responseMessage ?: ""
             val headers = extractHeaders(conn)
@@ -710,7 +706,8 @@ object NetworkToolboxEngine {
                 contentType = headers.firstOrNull { it.first.equals("Content-Type", true) }?.second.orEmpty(),
                 redirectLocation = headers.firstOrNull { it.first.equals("Location", true) }?.second.orEmpty(),
                 latencyMs = elapsed,
-                headersSummary = headers
+                headersSummary = headers,
+                tlsVerified = tlsVerified
             )
         } catch (e: Exception) {
             val elapsed = ((System.nanoTime() - startNs) / 1_000_000L).coerceAtLeast(1L)
@@ -723,7 +720,8 @@ object NetworkToolboxEngine {
                 redirectLocation = "",
                 latencyMs = elapsed,
                 headersSummary = emptyList(),
-                error = e.message ?: "Connexion HTTP impossible"
+                error = e.message ?: "Connexion HTTP impossible",
+                tlsVerified = false
             )
         }
     }

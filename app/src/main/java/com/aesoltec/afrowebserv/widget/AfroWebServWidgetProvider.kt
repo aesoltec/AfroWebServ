@@ -34,14 +34,15 @@ class AfroWebServWidgetProvider : AppWidgetProvider() {
 
         fun updateWidget(context: Context, manager: AppWidgetManager, appWidgetId: Int) {
             val views = RemoteViews(context.packageName, R.layout.widget_afrowebserv)
-            val serverUp = LocalMikhmonServer.status.value.isRunning
+            val srvStatus = LocalMikhmonServer.status.value
+            val serverUp = srvStatus.isRunning
             val sitesCount = MikhmonRepository(context).getSites().size
             val clientsCount = WatchdogStore.getLastActiveClients(context)
             val alertsCount = WatchdogStore.getAlerts(context).size
 
             views.setTextViewText(
                 R.id.widget_server_status,
-                if (serverUp) "● Serveur ACTIF · 127.0.0.1:8080" else "○ Serveur local arrêté"
+                if (serverUp) "● Serveur ACTIF · ${srvStatus.baseUrl.removePrefix("http://")}" else "○ Serveur local arrêté"
             )
             views.setTextViewText(
                 R.id.widget_metrics,

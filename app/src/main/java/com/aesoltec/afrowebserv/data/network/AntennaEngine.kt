@@ -242,7 +242,8 @@ class AntennaEngine(private val context: Context) {
             }
         } catch (_: IOException) { }
 
-        // 2. HTTPS port 443 (handles self-signed Ubiquiti/Grandstream/Switch CPE certs)
+        // 2. HTTPS port 443 (handles self-signed Ubiquiti/Grandstream/Switch CPE certs on private LAN only)
+        if (!NetsUtil.isPrivateOrLocalAddress(ip)) return
         try {
             val tm = arrayOf<TrustManager>(object : X509TrustManager {
                 override fun checkClientTrusted(chain: Array<X509Certificate>, authType: String) {}

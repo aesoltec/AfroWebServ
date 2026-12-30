@@ -1022,6 +1022,7 @@ object MultiWanMonitorEngine {
     }
 
     private fun measureLocalIcmp(host: String): Double? {
+        if (!com.aesoltec.afrowebserv.data.network.NetsUtil.isSafeHostOrIp(host)) return null
         return try {
             val t0 = System.nanoTime()
             val p = ProcessBuilder("/system/bin/ping", "-c", "1", "-W", "1", host).start()

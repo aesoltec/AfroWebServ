@@ -1,5 +1,6 @@
 package com.aesoltec.afrowebserv.data.routeros
 
+import android.content.Context
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.io.DataInputStream
@@ -9,8 +10,50 @@ import java.io.InputStream
 import java.io.OutputStream
 import java.net.InetSocketAddress
 import java.net.Socket
+import java.security.KeyStore
 import java.security.MessageDigest
+import java.security.cert.CertificateException
+import java.security.cert.X509Certificate
 import java.util.Locale
+import javax.net.ssl.SSLContext
+import javax.net.ssl.SSLSocket
+import javax.net.ssl.TrustManagerFactory
+import javax.net.ssl.X509TrustManager
+
+/**
+ * Trust-On-First-Use (TOFU) TLS certificate fingerprint store for MikroTik api-ssl (8729).
+ * Accepts system-trusted CAs immediately; for self-signed RouterOS certificates, pins the
+ * SHA-256 fingerprint on first connection and rejects unexpected certificate replacements.
+ */
+object RouterTlsConfig {
+    private const val PREFS = "afrowebserv_tls_tofu_pins"
+    @Volatile
+    private var appContext: Context? = null
+
+    fun init(context: Context) {
+        appContext = context.applicationContext
+    }
+
+    fun getPinnedFingerprint(host: String, port: Int): String? {
+        val ctx = appContext ?: return null
+        return ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+            .getString("${host.trim().lowercase(Locale.ROOT)}:$port", null)
+    }
+
+    fun saveFingerprint(host: String, port: Int, sha256Hex: String) {
+        val ctx = appContext ?: return
+        ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
+            .putString("${host.trim().lowercase(Locale.ROOT)}:$port", sha256Hex)
+            .apply()
+    }
+
+    fun resetPin(host: String, port: Int) {
+        val ctx = appContext ?: return
+        ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
+            .remove("${host.trim().lowercase(Locale.ROOT)}:$port")
+            .apply()
+    }
+}
 
 data class SystemResource(
     val identity: String = "MikroTik",
@@ -200,7 +243,8 @@ data class RouterCapabilities(
 class RouterOsApiClient(
     private val host: String,
     private val port: Int = 8728,
-    private val timeoutMs: Int = 3500
+    private val timeoutMs: Int = 3500,
+    private val useTls: Boolean = (port == 8729)
 ) {
     private var socket: Socket? = null
     private var input: InputStream? = null
@@ -208,13 +252,63 @@ class RouterOsApiClient(
     var lastConnectLatencyMs: Long = 0L
         private set
 
+    private fun openConnectedSocket(): Socket {
+        val raw = Socket()
+        raw.connect(InetSocketAddress(host, port), timeoutMs)
+        raw.soTimeout = timeoutMs
+        if (!useTls) return raw
+
+        val tmf = TrustManagerFactory.getInstance(TrustManagerFactory.getDefaultAlgorithm()).apply {
+            init(null as KeyStore?)
+        }
+        val defaultTm = tmf.trustManagers.filterIsInstance<X509TrustManager>().first()
+        val tofuTm = object : X509TrustManager {
+            override fun checkClientTrusted(chain: Array<out X509Certificate>?, authType: String?) {
+                defaultTm.checkClientTrusted(chain, authType)
+            }
+
+            override fun checkServerTrusted(chain: Array<out X509Certificate>?, authType: String?) {
+                try {
+                    defaultTm.checkServerTrusted(chain, authType)
+                    return
+                } catch (caErr: CertificateException) {
+                    val leaf = chain?.firstOrNull() ?: throw caErr
+                    val fp = sha256Hex(leaf.encoded)
+                    val pinned = RouterTlsConfig.getPinnedFingerprint(host, port)
+                    if (pinned == null) {
+                        RouterTlsConfig.saveFingerprint(host, port, fp)
+                    } else if (!pinned.equals(fp, ignoreCase = true)) {
+                        throw CertificateException(
+                            "Certificat TLS du routeur $host:$port modifié (empreinte attendue $pinned, reçue $fp)."
+                        )
+                    }
+                }
+            }
+
+            override fun getAcceptedIssuers(): Array<X509Certificate> = defaultTm.acceptedIssuers
+        }
+
+        val sslCtx = SSLContext.getInstance("TLS").apply {
+            init(null, arrayOf(tofuTm), null)
+        }
+        val sslSocket = sslCtx.socketFactory.createSocket(raw, host, port, true) as SSLSocket
+        sslSocket.soTimeout = timeoutMs
+        sslSocket.enabledProtocols = sslSocket.supportedProtocols
+            .filter { it == "TLSv1.2" || it == "TLSv1.3" }
+            .ifEmpty { sslSocket.enabledProtocols.toList() }
+            .toTypedArray()
+        sslSocket.startHandshake()
+        return sslSocket
+    }
+
+    private fun sha256Hex(bytes: ByteArray): String =
+        MessageDigest.getInstance("SHA-256").digest(bytes).joinToString("") { "%02x".format(it) }
+
     suspend fun connectAndLogin(user: String, pass: String): Boolean = withContext(Dispatchers.IO) {
         try {
             val t0 = System.currentTimeMillis()
-            val s = Socket()
-            s.connect(InetSocketAddress(host, port), timeoutMs)
+            val s = openConnectedSocket()
             lastConnectLatencyMs = System.currentTimeMillis() - t0
-            s.soTimeout = timeoutMs
             socket = s
             input = DataInputStream(s.getInputStream())
             output = DataOutputStream(s.getOutputStream())

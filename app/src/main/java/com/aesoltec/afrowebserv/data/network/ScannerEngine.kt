@@ -336,6 +336,7 @@ class ScannerEngine(private val context: Context) {
     }
 
     private fun runIcmpPing(ip: String): Triple<Boolean, Int, Double?> {
+        if (!NetsUtil.isSafeHostOrIp(ip)) return Triple(false, 0, null)
         val startNs = System.nanoTime()
         return try {
             val process = ProcessBuilder("/system/bin/ping", "-c", "1", "-W", "1", ip)

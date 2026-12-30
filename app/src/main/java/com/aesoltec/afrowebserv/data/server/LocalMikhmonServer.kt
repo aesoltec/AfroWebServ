@@ -11,6 +11,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -61,7 +62,8 @@ data class LocalServerStatus(
     val engineMode: ServerEngineMode = ServerEngineMode.EMBEDDED_KOTLIN,
     val hasNativePhpBinary: Boolean = false,
     val logs: List<ServerLogEntry> = emptyList(),
-    val lastError: String? = null
+    val lastError: String? = null,
+    val lanToken: String = ""
 ) {
     val baseUrl: String get() = "http://127.0.0.1:$port"
     val lanUrl: String? get() = if (exposeOnLan && !lanIp.isNullOrBlank()) "http://$lanIp:$port" else null
@@ -125,6 +127,11 @@ object LocalMikhmonServer {
     private val lastGeneratedBatches = ConcurrentHashMap<String, GeneratedBatchCache>()
     private val timeFormat = SimpleDateFormat("HH:mm:ss", Locale.ROOT)
     private val phpAccessRegex = Regex("""(\[?[:\da-fA-F.]+\]?):\d+\s+\[(\d+)\]:\s+(\w+)\s+(.*)""")
+    private val sessionLanToken: String by lazy {
+        val alphabet = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"
+        val rnd = SecureRandom()
+        buildString(10) { repeat(10) { append(alphabet[rnd.nextInt(alphabet.length)]) } }
+    }
 
     private val THEMES = listOf(
         MikhmonThemePalette("dark", "Dark", "#25292d", "#2e3338", "#3d444b", "#f1f3f5", "#adb5bd", "#1d2124", "#00a65a"),
@@ -173,7 +180,7 @@ object LocalMikhmonServer {
         }
     }
 
-    private fun startInternal(ctx: Context, desiredPort: Int, lanEnabled: Boolean) {
+    private suspend fun startInternal(ctx: Context, desiredPort: Int, lanEnabled: Boolean) {
         try {
             val htdocsDir = File(ctx.filesDir, "htdocs").apply { mkdirs() }
             PhpHtdocsInstaller.installAndPatch(ctx, htdocsDir)
@@ -292,7 +299,7 @@ object LocalMikhmonServer {
                             ready = true
                             break
                         } catch (_: Exception) {
-                            Thread.sleep(100)
+                            delay(100)
                         }
                     }
 
@@ -309,7 +316,8 @@ object LocalMikhmonServer {
                                 hasWeakMikhmonPassword = hasWeak,
                                 engineMode = ServerEngineMode.NATIVE_PHP,
                                 hasNativePhpBinary = true,
-                                lastError = null
+                                lastError = null,
+                                lanToken = if (lanEnabled) sessionLanToken else ""
                             )
                         }
 
@@ -405,7 +413,8 @@ object LocalMikhmonServer {
                 hasWeakMikhmonPassword = hasWeak,
                 engineMode = ServerEngineMode.EMBEDDED_KOTLIN,
                 hasNativePhpBinary = hasNativeBinary,
-                lastError = null
+                lastError = null,
+                lanToken = if (lanEnabled) sessionLanToken else ""
             )
         }
     }
@@ -450,7 +459,7 @@ object LocalMikhmonServer {
                 )
             }
             startJob = scope.launch {
-                Thread.sleep(1000)
+                delay(1000)
                 if (!userStopped && nativePhpProcess == null) {
                     startInternal(ctx, desiredPort, lanEnabled)
                 }
@@ -485,7 +494,10 @@ object LocalMikhmonServer {
         startJob?.cancel()
         startJob = null
         try {
-            nativePhpProcess?.destroy()
+            nativePhpProcess?.let { proc ->
+                proc.destroy()
+                if (proc.isAlive) proc.destroyForcibly()
+            }
         } catch (_: Exception) { }
         nativePhpProcess = null
         try {
@@ -720,12 +732,47 @@ object LocalMikhmonServer {
         return map
     }
 
+    private fun isLoopbackClient(clientIp: String): Boolean {
+        val clean = clientIp.trim().removePrefix("::ffff:")
+        return clean == "127.0.0.1" || clean == "::1" || clean == "0:0:0:0:0:0:0:1"
+    }
+
+    private fun hasValidLanAuth(req: HttpRequest): Boolean {
+        if (isLoopbackClient(req.clientIp)) return true
+        val qToken = req.queryParams["token"]?.trim()
+        val hToken = req.headers["x-afro-token"]?.trim()
+        val cookieHeader = req.headers["cookie"].orEmpty()
+        val cToken = cookieHeader.split(";")
+            .map { it.trim() }
+            .firstOrNull { it.startsWith("afro_lan_token=") }
+            ?.removePrefix("afro_lan_token=")
+        return qToken == sessionLanToken || hToken == sessionLanToken || cToken == sessionLanToken
+    }
+
     private suspend fun routeRequest(req: HttpRequest, context: Context): HttpResponse {
         val cleanPath = req.path.trim()
         val lowerPath = cleanPath.lowercase(Locale.ROOT)
         val repo = MikhmonRepository(context)
         val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
         val sites = repo.getSites()
+
+        // Block sensitive endpoints on non-loopback LAN clients unless authenticated with the session LAN token
+        val isSensitiveRoute = lowerPath == "/routers.php" ||
+            lowerPath == "/api/routers" ||
+            lowerPath == "/afrobox.php" ||
+            lowerPath == "/wizard.php" ||
+            lowerPath == "/scanner.php" ||
+            lowerPath == "/scan.php" ||
+            lowerPath == "/afro.php" ||
+            lowerPath.startsWith("/mikhmon") ||
+            lowerPath.endsWith(".php")
+        if (isSensitiveRoute && !hasValidLanAuth(req)) {
+            return htmlResponse(
+                """<!doctype html><html lang="fr"><head><meta charset="utf-8"><title>Accès LAN protégé</title></head><body style="font-family:sans-serif;padding:24px;"><h2>Accès LAN protégé</h2><p>Ajoutez <code>?token=&lt;jeton&gt;</code> (visible dans AfroWebServ &rarr; Serveur Web) pour accéder à cette ressource depuis le Wi-Fi.</p></body></html>""",
+                statusCode = 401,
+                statusText = "Unauthorized"
+            )
+        }
 
         // 1. Static assets inside filesDir/htdocs or APK assets
         if (!lowerPath.endsWith(".php") && cleanPath != "/") {
@@ -1863,6 +1910,16 @@ object LocalMikhmonServer {
         val rootCanonical = root.canonicalPath
         val rel = requestPath.trimStart('/')
         if (rel.isEmpty() || rel.contains("..")) return null
+
+        // Block dotfiles, config/include directories, and sensitive backup/database artifacts
+        val segments = rel.split('/').filter { it.isNotEmpty() }
+        if (segments.any { it.startsWith(".") || it.equals("include", ignoreCase = true) }) return null
+        val lowerRel = rel.lowercase(Locale.ROOT)
+        if (lowerRel.endsWith(".bak") || lowerRel.endsWith(".log") || lowerRel.endsWith(".zip") ||
+            lowerRel.endsWith(".db") || lowerRel.endsWith(".sqlite") || lowerRel.endsWith(".env") ||
+            lowerRel.endsWith(".ini") || lowerRel.endsWith(".sh")
+        ) return null
+
         val target = File(root, rel)
         val finalFile = if (target.isDirectory) {
             File(target, "index.html").takeIf { it.exists() && it.isFile } ?: return null
@@ -1883,6 +1940,11 @@ object LocalMikhmonServer {
     private fun serveBundledAsset(context: Context, requestPath: String): HttpResponse? {
         val rel = requestPath.trimStart('/')
         if (rel.isEmpty() || rel.contains("..") || rel.contains("/")) return null
+        val allowedPublicAssets = setOf(
+            "afro.css", "afro-grid.js", "afro-scan.js", "afro-menu.js",
+            "md5.js", "logo.png", "schema.png", "oui.txt"
+        )
+        if (rel.lowercase(Locale.ROOT) !in allowedPublicAssets) return null
         return try {
             val bytes = context.assets.open(rel).use { it.readBytes() }
             HttpResponse(

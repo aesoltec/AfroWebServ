@@ -351,8 +351,10 @@ object NetworkDiagEngine {
         onHop: suspend (TraceHop) -> Unit
     ): List<TraceHop> = withContext(Dispatchers.IO) {
         val cleanTarget = target.trim()
+        if (!NetsUtil.isSafeHostOrIp(cleanTarget)) return@withContext emptyList()
         val targetIp = runCatching { InetAddress.getByName(cleanTarget).hostAddress ?: cleanTarget }
             .getOrDefault(cleanTarget)
+        if (!NetsUtil.isSafeHostOrIp(targetIp)) return@withContext emptyList()
         val hops = mutableListOf<TraceHop>()
         val fromRegex = Regex("""(?:From|from)\s+([0-9.]+)""")
         val timeRegex = Regex("""time=([0-9.]+)\s*ms""")

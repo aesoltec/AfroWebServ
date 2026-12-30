@@ -269,7 +269,7 @@ fun AntennesScreen(
                 ) {
                     Icon(Icons.Default.GraphicEq, contentDescription = null, modifier = Modifier.size(20.dp))
                     Spacer(modifier = Modifier.width(8.dp))
-                    Text("Diagnostic Signal, Bip Audio & Journal", fontWeight = FontWeight.Bold, fontSize = 14.sp)
+                    Text("Oscilloscope Signal Canvas, Bip Audio & Journal", fontWeight = FontWeight.Bold, fontSize = 14.sp)
                 }
             }
 

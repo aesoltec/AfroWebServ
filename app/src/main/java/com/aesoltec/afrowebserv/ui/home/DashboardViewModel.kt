@@ -88,10 +88,6 @@ class DashboardViewModel(application: Application) : AndroidViewModel(applicatio
     private var isDashboardVisible: Boolean = true
 
     init {
-        LocalMikhmonServer.start(application)
-        try {
-            LocalServerService.startService(application)
-        } catch (_: Exception) { }
         val loadedSnmp = SnmpConfigStore.load(application)
         _uiState.update { it.copy(snmpConfig = loadedSnmp) }
         loadSitesAndRefresh()
@@ -176,7 +172,7 @@ class DashboardViewModel(application: Application) : AndroidViewModel(applicatio
         }
         _uiState.update { it.copy(isRefreshing = true) }
         viewModelScope.launch {
-            val client = RouterOsApiClient(site.ip, site.port)
+            val client = RouterOsApiClient(site.ip, site.port, useTls = site.useTls || site.port == 8729)
             val telemetry = client.fetchFullTelemetry(site.user, site.pass)
             val timeStr = SimpleDateFormat("HH:mm:ss", Locale.getDefault()).format(Date())
             _uiState.update {
@@ -460,7 +456,7 @@ class DashboardViewModel(application: Application) : AndroidViewModel(applicatio
         val site = _uiState.value.selectedSite ?: return
         _uiState.update { it.copy(voucherLoading = true) }
         viewModelScope.launch {
-            val client = RouterOsApiClient(site.ip, site.port)
+            val client = RouterOsApiClient(site.ip, site.port, useTls = site.useTls || site.port == 8729)
             val list = if (client.connectAndLogin(site.user, site.pass)) {
                 client.getHotspotUsers()
             } else emptyList()
@@ -495,7 +491,7 @@ class DashboardViewModel(application: Application) : AndroidViewModel(applicatio
 
             var pushed = 0
             if (pushToRouter) {
-                val client = RouterOsApiClient(site.ip, site.port)
+                val client = RouterOsApiClient(site.ip, site.port, useTls = site.useTls || site.port == 8729)
                 if (client.connectAndLogin(site.user, site.pass)) {
                     for (u in generated) {
                         if (client.addHotspotUser(u.name, u.name, u.profile, u.uptimeLimit, u.comment)) {

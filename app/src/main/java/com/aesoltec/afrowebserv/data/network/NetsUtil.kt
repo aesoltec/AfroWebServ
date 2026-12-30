@@ -191,6 +191,61 @@ object NetsUtil {
         return preferred.subnet.removeSuffix("0/24")
     }
 
+    fun isSafeHostOrIp(rawHost: String): Boolean {
+        val host = rawHost.trim()
+        if (host.isEmpty() || host.length > 253 || host.startsWith("-")) return false
+        if (host.any { it.isWhitespace() || it.code < 32 }) return false
+
+        // Strict IPv4 check
+        val ipv4Regex = Regex("""^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$""")
+        val ipv4Match = ipv4Regex.matchEntire(host)
+        if (ipv4Match != null) {
+            return ipv4Match.groupValues.drop(1).all { octet ->
+                val v = octet.toIntOrNull()
+                v != null && v in 0..255
+            }
+        }
+
+        // Strict IPv6 literal check (no leading '-' or spaces)
+        val unwrapped = host.removePrefix("[").removeSuffix("]")
+        if (unwrapped.contains(':') && unwrapped.matches(Regex("""^[0-9a-fA-F:]+(%[A-Za-z0-9._-]+)?$"""))) {
+            return true
+        }
+
+        // RFC 1123 hostname
+        val hostRegex = Regex("""^[A-Za-z0-9]([A-Za-z0-9-]{0,61}[A-Za-z0-9])?(\.[A-Za-z0-9]([A-Za-z0-9-]{0,61}[A-Za-z0-9])?)*$""")
+        return hostRegex.matches(host)
+    }
+
+    fun isPrivateOrLocalAddress(rawHost: String): Boolean {
+        val clean = rawHost.trim().removePrefix("[").removeSuffix("]").lowercase(java.util.Locale.ROOT)
+        if (clean.isBlank()) return false
+        if (clean == "localhost" || clean == "127.0.0.1" || clean == "::1" ||
+            clean.endsWith(".local") || clean.endsWith(".lan") || clean.endsWith(".home")
+        ) {
+            return true
+        }
+        val ipv4 = Regex("""^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$""").matchEntire(clean)
+        if (ipv4 != null) {
+            val octets = ipv4.groupValues.drop(1).mapNotNull { it.toIntOrNull() }
+            if (octets.size == 4 && octets.all { it in 0..255 }) {
+                val b0 = octets[0]
+                val b1 = octets[1]
+                if (b0 == 10 || b0 == 127) return true
+                if (b0 == 172 && b1 in 16..31) return true
+                if (b0 == 192 && b1 == 168) return true
+                if (b0 == 169 && b1 == 254) return true
+                // Carrier-Grade NAT 100.64.0.0/10 (common in WISP CPEs)
+                if (b0 == 100 && (b1 and 0xC0) == 64) return true
+                return false
+            }
+        }
+        return runCatching {
+            val addr = InetAddress.getByName(clean)
+            addr.isSiteLocalAddress || addr.isLoopbackAddress || addr.isLinkLocalAddress
+        }.getOrDefault(false)
+    }
+
     fun getNetworksJson(): String {
         val arr = org.json.JSONArray()
         for (n in getLocalNetworks()) {

@@ -32,11 +32,13 @@ import androidx.compose.material.icons.filled.History
 import androidx.compose.material.icons.filled.Lan
 import androidx.compose.material.icons.filled.Language
 import androidx.compose.material.icons.filled.NotificationsActive
+import androidx.compose.material.icons.filled.Psychology
 import androidx.compose.material.icons.filled.Radar
 import androidx.compose.material.icons.filled.Route
 import androidx.compose.material.icons.filled.Security
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.Speed
+import androidx.compose.material.icons.filled.Storage
 import androidx.compose.material.icons.filled.TableChart
 import androidx.compose.material.icons.filled.Terminal
 import androidx.compose.material.icons.filled.Wifi
@@ -89,6 +91,8 @@ fun OutilsScreen(
     onOpenScriptRunner: () -> Unit = {},
     onOpenFleetDeploy: () -> Unit = {},
     onOpenAppLockSettings: () -> Unit = {},
+    onOpenFieldLog: () -> Unit = {},
+    onOpenExpertAdvisor: () -> Unit = {},
     onOpenMission: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
@@ -227,6 +231,17 @@ fun OutilsScreen(
 
         item {
             ToolCard(
+                title = "Journal Terrain & Synchro Hors-Ligne (Room)",
+                subtitle = "Base locale SQLite/Room : mesures RF, débits, traceroutes & export lot JSON/CSV",
+                color = AfroGreenPrimary,
+                icon = Icons.Default.Storage,
+                testTag = "tool_field_log",
+                onClick = onOpenFieldLog
+            )
+        }
+
+        item {
+            ToolCard(
                 title = "Exporter Rapport Diagnostic (CSV)",
                 subtitle = "Compilation CSV : Heatmap Ping · Scan Ports · Tests Débit · Alignement Antennes",
                 color = AfroSuccess,
@@ -354,6 +369,17 @@ fun OutilsScreen(
                 icon = Icons.Default.Security,
                 testTag = "tool_security_audit",
                 onClick = onOpenSecurityAudit
+            )
+        }
+
+        item {
+            ToolCard(
+                title = "Assistant Diagnostic Expert RouterOS",
+                subtitle = "Corrélation 100% hors-ligne CPU, DHCP, NAT, PPPoE/MSS, logs & correctifs CLI",
+                color = AfroPurple,
+                icon = Icons.Default.Psychology,
+                testTag = "tool_expert_advisor",
+                onClick = onOpenExpertAdvisor
             )
         }
 

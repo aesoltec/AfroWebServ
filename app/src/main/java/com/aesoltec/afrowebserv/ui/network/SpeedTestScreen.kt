@@ -115,6 +115,8 @@ import com.aesoltec.afrowebserv.ui.theme.AfroTextMuted
 import com.aesoltec.afrowebserv.ui.theme.AfroWarningBg
 import com.aesoltec.afrowebserv.ui.theme.AfroWarningText
 import com.aesoltec.afrowebserv.ui.theme.JetBrainsMonoFontFamily
+import com.aesoltec.afrowebserv.data.telemetry.FieldLogRepository
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.launch
@@ -270,6 +272,19 @@ fun SpeedTestScreen(
                     isRunning = false
                     event.completedRecord?.let { rec ->
                         logs = SpeedTestLogStore.saveRecord(context, rec)
+                        scope.launch(Dispatchers.IO) {
+                            FieldLogRepository.getInstance(context).logSpeedTest(
+                                siteId = selectedSite?.id.orEmpty(),
+                                siteName = selectedSite?.name ?: rec.connectionType,
+                                targetLabel = rec.targetLabel,
+                                downloadMbps = rec.downloadMbps,
+                                uploadMbps = rec.uploadMbps,
+                                pingAvgMs = rec.pingAvgMs,
+                                jitterMs = rec.jitterMs,
+                                packetLossPct = rec.packetLossPct,
+                                connectionType = rec.connectionType
+                            )
+                        }
                     }
                 } else if (event.phase == SpeedTestPhase.ERROR) {
                     isRunning = false

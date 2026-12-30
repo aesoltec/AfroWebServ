@@ -1,32 +1,31 @@
 package com.aesoltec.afrowebserv.data.routeros
 
-import android.app.AlarmManager
-import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
-import android.app.PendingIntent
-import android.app.Service
-import android.content.BroadcastReceiver
 import android.content.Context
-import android.content.Intent
 import android.net.ConnectivityManager
 import android.net.NetworkCapabilities
 import android.os.Build
-import android.os.IBinder
 import androidx.core.app.NotificationCompat
+import androidx.work.Constraints
+import androidx.work.CoroutineWorker
+import androidx.work.ExistingPeriodicWorkPolicy
+import androidx.work.ExistingWorkPolicy
+import androidx.work.NetworkType
+import androidx.work.OneTimeWorkRequestBuilder
+import androidx.work.PeriodicWorkRequestBuilder
+import androidx.work.WorkManager
+import androidx.work.WorkerParameters
+import androidx.work.workDataOf
 import com.aesoltec.afrowebserv.R
 import com.aesoltec.afrowebserv.data.mikhmon.MikhmonRepository
-import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.SupervisorJob
-import kotlinx.coroutines.cancel
-import kotlinx.coroutines.launch
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
+import java.util.concurrent.TimeUnit
 
 data class ScheduledBackupConfig(
     val enabled: Boolean = false,
@@ -144,33 +143,31 @@ object BackupSchedulerStore {
 }
 
 object BackupSchedulerEngine {
-    const val ACTION_AUTO_BACKUP_ALARM = "com.aesoltec.afrowebserv.AUTO_BACKUP_ALARM"
-    private const val ALARM_REQ_CODE = 7401
-
-    private fun buildAlarmPendingIntent(context: Context): PendingIntent {
-        val intent = Intent(context, BackupSchedulerReceiver::class.java).apply {
-            action = ACTION_AUTO_BACKUP_ALARM
-        }
-        val flags = PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
-        return PendingIntent.getBroadcast(context, ALARM_REQ_CODE, intent, flags)
-    }
+    private const val WORK_PERIODIC_NAME = "afrowebserv_auto_backup_periodic"
+    private const val WORK_ONCE_NAME = "afrowebserv_auto_backup_once"
 
     fun applySchedule(context: Context, config: ScheduledBackupConfig): ScheduledBackupConfig {
-        val alarmManager = context.getSystemService(Context.ALARM_SERVICE) as AlarmManager
-        val pi = buildAlarmPendingIntent(context)
+        val wm = WorkManager.getInstance(context.applicationContext)
         if (!config.enabled) {
-            alarmManager.cancel(pi)
+            wm.cancelUniqueWork(WORK_PERIODIC_NAME)
             val updated = config.copy(nextRunEpochMs = 0L)
             BackupSchedulerStore.saveConfig(context, updated)
             return updated
         }
-        val intervalMs = config.intervalHours.coerceIn(1, 720) * 3_600_000L
+        val hours = config.intervalHours.coerceIn(1, 720)
+        val intervalMs = hours * 3_600_000L
         val nextMs = System.currentTimeMillis() + intervalMs
-        alarmManager.setInexactRepeating(
-            AlarmManager.RTC_WAKEUP,
-            nextMs,
-            intervalMs,
-            pi
+        val constraints = Constraints.Builder()
+            .setRequiredNetworkType(if (config.wifiOnly) NetworkType.UNMETERED else NetworkType.CONNECTED)
+            .build()
+        val request = PeriodicWorkRequestBuilder<AutoBackupWorker>(hours.toLong(), TimeUnit.HOURS)
+            .setConstraints(constraints)
+            .setInputData(workDataOf("ignore_wifi" to false))
+            .build()
+        wm.enqueueUniquePeriodicWork(
+            WORK_PERIODIC_NAME,
+            ExistingPeriodicWorkPolicy.UPDATE,
+            request
         )
         val updated = config.copy(nextRunEpochMs = nextMs)
         BackupSchedulerStore.saveConfig(context, updated)
@@ -178,14 +175,18 @@ object BackupSchedulerEngine {
     }
 
     fun triggerImmediateRun(context: Context, ignoreWifiConstraint: Boolean = true) {
-        val intent = Intent(context, AutoBackupService::class.java).apply {
-            putExtra("ignore_wifi", ignoreWifiConstraint)
-        }
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-            context.startForegroundService(intent)
-        } else {
-            context.startService(intent)
-        }
+        val cfg = BackupSchedulerStore.loadConfig(context)
+        val wm = WorkManager.getInstance(context.applicationContext)
+        val constraints = Constraints.Builder()
+            .setRequiredNetworkType(
+                if (!ignoreWifiConstraint && cfg.wifiOnly) NetworkType.UNMETERED else NetworkType.CONNECTED
+            )
+            .build()
+        val request = OneTimeWorkRequestBuilder<AutoBackupWorker>()
+            .setConstraints(constraints)
+            .setInputData(workDataOf("ignore_wifi" to ignoreWifiConstraint))
+            .build()
+        wm.enqueueUniqueWork(WORK_ONCE_NAME, ExistingWorkPolicy.REPLACE, request)
     }
 
     fun isWifiConnected(context: Context): Boolean {
@@ -303,62 +304,20 @@ object BackupSchedulerEngine {
     }
 }
 
-class BackupSchedulerReceiver : BroadcastReceiver() {
-    override fun onReceive(context: Context, intent: Intent) {
-        val cfg = BackupSchedulerStore.loadConfig(context)
-        when (intent.action) {
-            Intent.ACTION_BOOT_COMPLETED -> {
-                if (cfg.enabled) {
-                    BackupSchedulerEngine.applySchedule(context, cfg)
-                }
-            }
-            BackupSchedulerEngine.ACTION_AUTO_BACKUP_ALARM -> {
-                if (cfg.enabled) {
-                    val nextMs = System.currentTimeMillis() + cfg.intervalHours.coerceIn(1, 720) * 3_600_000L
-                    BackupSchedulerStore.saveConfig(context, cfg.copy(nextRunEpochMs = nextMs))
-                    BackupSchedulerEngine.triggerImmediateRun(context, ignoreWifiConstraint = false)
-                }
-            }
-        }
-    }
-}
-
-class AutoBackupService : Service() {
-    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+class AutoBackupWorker(
+    appContext: Context,
+    workerParams: WorkerParameters
+) : CoroutineWorker(appContext, workerParams) {
 
     companion object {
-        private const val CH_FG = "afrowebserv_autobackup_fg"
         private const val CH_RESULT = "afrowebserv_autobackup_res"
-        private const val FG_ID = 4202
+        private const val RESULT_NOTIF_ID = 4203
     }
 
-    override fun onBind(intent: Intent?): IBinder? = null
-
-    override fun onCreate() {
-        super.onCreate()
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-            val nm = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
-            nm.createNotificationChannel(
-                NotificationChannel(CH_FG, "Sauvegardes automatiques", NotificationManager.IMPORTANCE_LOW)
-            )
-            nm.createNotificationChannel(
-                NotificationChannel(CH_RESULT, "Résultats sauvegardes", NotificationManager.IMPORTANCE_DEFAULT)
-            )
-        }
-    }
-
-    override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
-        val ignoreWifi = intent?.getBooleanExtra("ignore_wifi", false) ?: false
-        startForeground(FG_ID, buildNotification("Sauvegarde périodique des routeurs MikroTik…"))
-        scope.launch {
-            runBackupSweep(ignoreWifi)
-            stopSelf(startId)
-        }
-        return START_NOT_STICKY
-    }
-
-    private suspend fun runBackupSweep(ignoreWifi: Boolean) {
+    override suspend fun doWork(): Result {
         val ctx = applicationContext
+        ensureNotificationChannel(ctx)
+        val ignoreWifi = inputData.getBoolean("ignore_wifi", false)
         val cfg = BackupSchedulerStore.loadConfig(ctx)
         val ts = SimpleDateFormat("dd/MM HH:mm:ss", Locale.FRANCE).format(Date())
 
@@ -367,21 +326,27 @@ class AutoBackupService : Service() {
                 ctx,
                 ScheduledBackupLogEntry(ts, "Planificateur", "SKIP", "Ignoré : Wi-Fi non connecté (mode Wi-Fi uniquement)")
             )
-            return
+            return Result.retry()
         }
 
-        val sites = MikhmonRepository(ctx).getSites()
-        if (sites.isEmpty()) {
+        val allSites = MikhmonRepository(ctx).getSites()
+        val configuredSites = allSites.filter { it.ip.isNotBlank() }
+        if (configuredSites.isEmpty()) {
             BackupSchedulerStore.appendLog(
                 ctx,
-                ScheduledBackupLogEntry(ts, "Planificateur", "SKIP", "Aucun routeur MikroTik enregistré.")
+                ScheduledBackupLogEntry(
+                    ts,
+                    "Planificateur",
+                    "SKIP",
+                    "Aucun routeur avec adresse IP configurée."
+                )
             )
-            return
+            return Result.success()
         }
 
         var okCount = 0
         var errCount = 0
-        for (site in sites) {
+        for (site in configuredSites) {
             val before = File(ctx.filesDir, "router_backups").walkTopDown().filter { it.isFile }.sumOf { it.length() }
             val (ok, msg) = RouterBackupEngine.captureLiveSnapshot(
                 context = ctx,
@@ -409,33 +374,33 @@ class AutoBackupService : Service() {
         }
 
         val retention = BackupSchedulerEngine.applyRetentionPolicies(ctx, cfg)
-        BackupSchedulerStore.saveConfig(ctx, cfg.copy(lastRunEpochMs = System.currentTimeMillis()))
+        val nowMs = System.currentTimeMillis()
+        val nextMs = if (cfg.enabled) nowMs + cfg.intervalHours.coerceIn(1, 720) * 3_600_000L else 0L
+        BackupSchedulerStore.saveConfig(ctx, cfg.copy(lastRunEpochMs = nowMs, nextRunEpochMs = nextMs))
 
         val summary = "$okCount OK, $errCount erreur(s)" +
             if (retention.prunedCount > 0) " · ${retention.prunedCount} purgé(s)" else ""
-        val nm = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+        val nm = ctx.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
         nm.notify(
-            FG_ID + 1,
-            NotificationCompat.Builder(this, CH_RESULT)
+            RESULT_NOTIF_ID,
+            NotificationCompat.Builder(ctx, CH_RESULT)
                 .setSmallIcon(R.mipmap.ic_launcher)
                 .setContentTitle("Sauvegarde MikroTik terminée")
                 .setContentText(summary)
                 .setAutoCancel(true)
                 .build()
         )
+        return Result.success()
     }
 
-    private fun buildNotification(text: String): Notification {
-        return NotificationCompat.Builder(this, CH_FG)
-            .setSmallIcon(R.mipmap.ic_launcher)
-            .setContentTitle("AfroWebServ · Backup Auto")
-            .setContentText(text)
-            .setOngoing(true)
-            .build()
-    }
-
-    override fun onDestroy() {
-        scope.cancel()
-        super.onDestroy()
+    private fun ensureNotificationChannel(ctx: Context) {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            val nm = ctx.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+            if (nm.getNotificationChannel(CH_RESULT) == null) {
+                nm.createNotificationChannel(
+                    NotificationChannel(CH_RESULT, "Résultats sauvegardes", NotificationManager.IMPORTANCE_DEFAULT)
+                )
+            }
+        }
     }
 }

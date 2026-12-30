@@ -758,7 +758,7 @@ object SpeedTestEngine {
     }
 
     private fun runIcmpPing(host: String): Double? {
-        if (!host.matches(Regex("""^[A-Za-z0-9.\-:]+$"""))) return null
+        if (!NetsUtil.isSafeHostOrIp(host)) return null
         return try {
             val startNs = System.nanoTime()
             val proc = ProcessBuilder("/system/bin/ping", "-c", "1", "-W", "1", host)

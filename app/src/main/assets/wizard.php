@@ -75,7 +75,7 @@ function script(&$err){global $P;
  $t('/system ntp client set enabled=yes primary-ntp=162.159.200.1 secondary-ntp=216.239.35.0');
  $t('/system ntp server set enabled=yes');
  $t('/interface list add name=LAN-AFRO');$t("/interface list member add list=LAN-AFRO interface=$br");
- if(c('secure')){foreach(['telnet','ftp','api-ssl'] as $x)$t("/ip service set $x disabled=yes");
+ if(c('secure')){foreach(['telnet','ftp'] as $x)$t("/ip service set $x disabled=yes");
   $t('/ip neighbor discovery-settings set discover-interface-list=LAN-AFRO');$t('/tool mac-server set allowed-interface-list=LAN-AFRO');$t('/tool mac-server mac-winbox set allowed-interface-list=LAN-AFRO');}
  if(($hr=v('reboot'))!==''){if(!preg_match('/^([01]\d|2[0-3]):[0-5]\d$/',$hr))$err[]='Heure de redémarrage : HH:MM';
   $t("/system scheduler add name=afro-reboot start-time=$hr:00 interval=1d on-event=\"/system reboot\"");}

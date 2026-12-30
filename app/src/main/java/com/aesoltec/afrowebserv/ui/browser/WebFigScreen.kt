@@ -9,6 +9,7 @@ import android.net.http.SslError
 import android.os.Handler
 import android.os.Looper
 import android.print.PrintManager
+import android.text.TextUtils
 import android.view.ViewGroup
 import android.webkit.CookieManager
 import android.webkit.JavascriptInterface
@@ -384,34 +385,40 @@ fun WebFigScreen(
                         val mainHandler = Handler(Looper.getMainLooper())
                         var localhostRetries = 0
 
-                        // JavascriptInterface executes on JavaBridge background thread -> dispatch UI/Print to Main Looper
-                        addJavascriptInterface(object {
-                            @JavascriptInterface
-                            fun save(name: String, content: String) {
-                                mainHandler.post {
-                                    pendingSaveContent = content
-                                    val safeName = name.ifBlank { "export.json" }
-                                    try {
-                                        saveDocumentLauncher.launch(safeName)
-                                    } catch (_: Exception) {
-                                        pendingSaveContent = null
-                                        Toast.makeText(ctx, "Aucune application disponible pour enregistrer ce fichier.", Toast.LENGTH_LONG).show()
+                        // JavascriptInterface executes on JavaBridge background thread -> expose ONLY on local AfroWebServ/Mikhmon origin
+                        if (isLocalMikhmon) {
+                            addJavascriptInterface(object {
+                                @JavascriptInterface
+                                fun save(name: String, content: String) {
+                                    mainHandler.post {
+                                        val currentHost = webViewRef.url?.let { runCatching { Uri.parse(it).host }.getOrNull() }
+                                        if (currentHost != "127.0.0.1" && currentHost != "localhost") return@post
+                                        pendingSaveContent = content
+                                        val safeName = name.ifBlank { "export.json" }
+                                        try {
+                                            saveDocumentLauncher.launch(safeName)
+                                        } catch (_: Exception) {
+                                            pendingSaveContent = null
+                                            Toast.makeText(ctx, "Aucune application disponible pour enregistrer ce fichier.", Toast.LENGTH_LONG).show()
+                                        }
                                     }
                                 }
-                            }
 
-                            @JavascriptInterface
-                            fun networks(): String = NetsUtil.getNetworksJson()
+                                @JavascriptInterface
+                                fun networks(): String = NetsUtil.getNetworksJson()
 
-                            @JavascriptInterface
-                            fun print() {
-                                mainHandler.post {
-                                    val pm = ctx.getSystemService(Context.PRINT_SERVICE) as? PrintManager
-                                    val adapter = createPrintDocumentAdapter("Tickets")
-                                    pm?.print("Tickets", adapter, null)
+                                @JavascriptInterface
+                                fun print() {
+                                    mainHandler.post {
+                                        val currentHost = webViewRef.url?.let { runCatching { Uri.parse(it).host }.getOrNull() }
+                                        if (currentHost != "127.0.0.1" && currentHost != "localhost") return@post
+                                        val pm = ctx.getSystemService(Context.PRINT_SERVICE) as? PrintManager
+                                        val adapter = createPrintDocumentAdapter("Tickets")
+                                        pm?.print("Tickets", adapter, null)
+                                    }
                                 }
-                            }
-                        }, "Afro")
+                            }, "Afro")
+                        }
 
                         setDownloadListener { url, _, _, _, _ ->
                             try {
@@ -475,7 +482,8 @@ fun WebFigScreen(
                                         return
                                     }
 
-                                    val baseHost = host.ifEmpty { "routeur" }
+                                    val safeReqUrl = TextUtils.htmlEncode(reqUrl)
+                                    val baseHost = TextUtils.htmlEncode(host.ifEmpty { "routeur" })
                                     val errorHtml = """
                                         <!doctype html>
                                         <html lang="fr">
@@ -497,7 +505,7 @@ fun WebFigScreen(
                                         <body>
                                           <div class="card">
                                             <h2>Équipement non joignable</h2>
-                                            <p>Impossible d'établir la connexion web avec <code>$reqUrl</code>.</p>
+                                            <p>Impossible d'établir la connexion web avec <code>$safeReqUrl</code>.</p>
                                             <p>Essayez les ports et protocoles habituels des équipements MikroTik & antennes :</p>
                                             <div>
                                               <a class="btn" href="http://$baseHost/">HTTP (Port 80)</a>
@@ -521,8 +529,11 @@ fun WebFigScreen(
                         webChromeClient = object : WebChromeClient() {
                             override fun onProgressChanged(view: WebView?, newProgress: Int) {
                                 progress = newProgress / 100f
-                                if (newProgress == 100) {
-                                    view?.evaluateJavascript("window.print = function(){ Afro.print(); }", null)
+                                if (newProgress == 100 && isLocalMikhmon) {
+                                    val host = view?.url?.let { runCatching { Uri.parse(it).host }.getOrNull() }
+                                    if (host == "127.0.0.1" || host == "localhost") {
+                                        view.evaluateJavascript("if(window.Afro){window.print=function(){Afro.print();};}", null)
+                                    }
                                 }
                             }
 

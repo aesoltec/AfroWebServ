@@ -101,7 +101,11 @@ import com.aesoltec.afrowebserv.data.network.AntennaAlignmentEngine
 import com.aesoltec.afrowebserv.data.network.RadioLinkReading
 import com.aesoltec.afrowebserv.data.network.SignalQuality
 import com.aesoltec.afrowebserv.data.network.SignalSourceMode
+import androidx.compose.runtime.rememberCoroutineScope
 import com.aesoltec.afrowebserv.data.routeros.RouterOsApiClient
+import com.aesoltec.afrowebserv.data.telemetry.FieldLogRepository
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
 import com.aesoltec.afrowebserv.ui.theme.AfroBackground
 import com.aesoltec.afrowebserv.ui.theme.AfroError
 import com.aesoltec.afrowebserv.ui.theme.AfroErrorContainer
@@ -171,7 +175,11 @@ fun AntennaAlignmentScreen(
     var currentReading by remember { mutableStateOf<RadioLinkReading?>(null) }
     var statusError by remember { mutableStateOf<String?>(null) }
 
+    val scope = rememberCoroutineScope()
+    val fieldLogRepo = remember { FieldLogRepository.getInstance(context) }
+
     val signalHistory = remember { mutableStateListOf<Int>() }
+    val sampleHistory = remember { mutableStateListOf<RadioSamplePoint>() }
     var peakRssiDbm by remember { mutableStateOf<Int?>(null) }
 
     var azimuthText by remember { mutableStateOf("") }
@@ -182,11 +190,14 @@ fun AntennaAlignmentScreen(
 
     fun resetSessionStats() {
         signalHistory.clear()
+        sampleHistory.clear()
         peakRssiDbm = currentReading?.rssiDbm
     }
 
     fun recordMeasurement(reading: RadioLinkReading, autoLabel: String? = null) {
         val peak = maxOf(peakRssiDbm ?: reading.rssiDbm, reading.rssiDbm)
+        val noteVal = autoLabel ?: noteText.trim()
+        val azimuthVal = azimuthText.trim()
         val entry = AlignmentLogEntry(
             id = "align_${System.currentTimeMillis()}",
             timestampMs = System.currentTimeMillis(),
@@ -202,11 +213,24 @@ fun AntennaAlignmentScreen(
             } else {
                 "${reading.txRate} / ${reading.rxRate}"
             },
-            azimuthLabel = azimuthText.trim(),
-            note = autoLabel ?: noteText.trim(),
+            azimuthLabel = azimuthVal,
+            note = noteVal,
             qualityLabel = reading.quality.label
         )
         logs = AlignmentLogStore.append(context, entry)
+        scope.launch(Dispatchers.IO) {
+            fieldLogRepo.logAntennaMeasurement(
+                siteId = selectedSite?.id.orEmpty(),
+                siteName = selectedSite?.name ?: reading.targetName,
+                targetHost = reading.macOrBssid.ifBlank { reading.targetName },
+                rssiDbm = reading.rssiDbm,
+                snrDb = reading.snrDb,
+                ccqPercent = reading.effectiveCcq,
+                azimuthLabel = azimuthVal,
+                note = noteVal,
+                qualityLabel = reading.quality.label
+            )
+        }
     }
 
     // Lifecycle cleanup so audio and sockets stop cleanly when navigating away or backgrounding
@@ -287,7 +311,12 @@ fun AntennaAlignmentScreen(
                             statusError = "Aucun routeur MikroTik avec IP renseignée. Utilisez « Wi-Fi Appareil » ou « SNMP / IP Universel »."
                             availableStations = emptyList()
                         } else {
-                            val activeClient = client ?: RouterOsApiClient(site.ip, site.port, timeoutMs = 2500).also {
+                            val activeClient = client ?: RouterOsApiClient(
+                                host = site.ip,
+                                port = site.port,
+                                timeoutMs = 2500,
+                                useTls = site.useTls || site.port == 8729
+                            ).also {
                                 client = it
                             }
                             val ok = activeClient.connectAndLogin(site.user, site.pass)
@@ -318,6 +347,16 @@ fun AntennaAlignmentScreen(
                     signalHistory.add(nextReading.rssiDbm)
                     while (signalHistory.size > 40) {
                         signalHistory.removeAt(0)
+                    }
+                    sampleHistory.add(
+                        RadioSamplePoint(
+                            rssiDbm = nextReading.rssiDbm,
+                            snrDb = nextReading.snrDb,
+                            ccqPercent = nextReading.effectiveCcq
+                        )
+                    )
+                    while (sampleHistory.size > 60) {
+                        sampleHistory.removeAt(0)
                     }
                     val prevPeak = peakRssiDbm
                     if (prevPeak == null || nextReading.rssiDbm > prevPeak) {
@@ -431,6 +470,7 @@ fun AntennaAlignmentScreen(
                                 onClick = {
                                     sourceMode = SignalSourceMode.DEVICE_WIFI
                                     signalHistory.clear()
+                                    sampleHistory.clear()
                                     peakRssiDbm = null
                                     currentReading = null
                                     refreshNonce++
@@ -452,6 +492,7 @@ fun AntennaAlignmentScreen(
                                 onClick = {
                                     sourceMode = SignalSourceMode.SNMP_CPE
                                     signalHistory.clear()
+                                    sampleHistory.clear()
                                     peakRssiDbm = null
                                     currentReading = null
                                     refreshNonce++
@@ -473,6 +514,7 @@ fun AntennaAlignmentScreen(
                                 onClick = {
                                     sourceMode = SignalSourceMode.MIKROTIK_RADIO
                                     signalHistory.clear()
+                                    sampleHistory.clear()
                                     peakRssiDbm = null
                                     currentReading = null
                                     refreshNonce++
@@ -598,6 +640,15 @@ fun AntennaAlignmentScreen(
                     targetThresholdDbm = targetThresholdDbm,
                     history = signalHistory,
                     onResetPeak = { resetSessionStats() }
+                )
+            }
+
+            // 2b. Dedicated Real-Time Canvas Signal Strength Chart
+            item {
+                RealTimeSignalStrengthChart(
+                    samples = sampleHistory,
+                    targetThresholdDbm = targetThresholdDbm,
+                    peakRssiDbm = peakRssiDbm
                 )
             }
 
