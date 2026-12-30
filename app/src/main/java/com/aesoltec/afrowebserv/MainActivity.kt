@@ -110,6 +110,7 @@ import com.aesoltec.afrowebserv.ui.security.AppLockOverlay
 import com.aesoltec.afrowebserv.ui.security.SecurityLockSettingsDialog
 import com.aesoltec.afrowebserv.ui.server.ServerManagerScreen
 import com.aesoltec.afrowebserv.ui.snmp.SnmpMonitorScreen
+import com.aesoltec.afrowebserv.ui.storage.SecureStorageScreen
 import com.aesoltec.afrowebserv.ui.telemetry.FieldLogScreen
 import com.aesoltec.afrowebserv.ui.theme.AfroGreenContainer
 import com.aesoltec.afrowebserv.ui.theme.AfroGreenPrimary
@@ -143,6 +144,7 @@ import kotlinx.serialization.Serializable
 @Serializable object FleetDeployRoute
 @Serializable data class SnmpMonitorRoute(val initialHost: String = "")
 @Serializable object FieldLogRoute
+@Serializable object SecureStorageRoute
 @Serializable data class ExpertAdvisorRoute(val siteId: String = "")
 @Serializable object MissionRoute
 @Serializable data class MoreDetailRoute(val page: String)
@@ -727,6 +729,7 @@ class MainActivity : ComponentActivity() {
                                     onOpenSnmpMonitor = { navController.navigate(SnmpMonitorRoute()) },
                                     onOpenAppLockSettings = { showAppLockSettings = true },
                                     onOpenFieldLog = { navController.navigate(FieldLogRoute) },
+                                    onOpenSecureStorage = { navController.navigate(SecureStorageRoute) },
                                     onOpenExpertAdvisor = { navController.navigate(ExpertAdvisorRoute(fallbackSite().id)) },
                                     onOpenMission = { navController.navigate(MissionRoute) }
                                 )
@@ -1070,6 +1073,12 @@ class MainActivity : ComponentActivity() {
                                         pendingExportData = csv
                                         createCsvDocLauncher.launch(filename)
                                     }
+                                )
+                            }
+
+                            composable<SecureStorageRoute> {
+                                SecureStorageScreen(
+                                    onNavigateBack = { navController.popBackStack() }
                                 )
                             }
 

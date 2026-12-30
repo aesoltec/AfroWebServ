@@ -3,6 +3,11 @@ package com.aesoltec.afrowebserv.data.mikhmon
 import android.content.Context
 import com.aesoltec.afrowebserv.data.routeros.RouterTlsConfig
 import com.aesoltec.afrowebserv.data.security.KeystorePrefsCrypto
+import com.aesoltec.afrowebserv.data.storage.SecureLocalStorageRepository
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.launch
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.InputStream
@@ -25,9 +30,21 @@ data class MikhmonSite(
 class MikhmonRepository(context: Context) {
     private val appContext = context.applicationContext
     private val prefs = appContext.getSharedPreferences("mikhmon_sites_prefs", Context.MODE_PRIVATE)
+    private val roomMirrorScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
     init {
         RouterTlsConfig.init(appContext)
+    }
+
+    private fun mirrorSitesToRoomAsync(sites: List<MikhmonSite>) {
+        val snapshot = sites.toList()
+        roomMirrorScope.launch {
+            runCatching {
+                SecureLocalStorageRepository.getInstance(appContext).syncRouterSites(snapshot) { ip, port ->
+                    RouterTlsConfig.getPinnedFingerprint(ip, port).orEmpty()
+                }
+            }
+        }
     }
 
     companion object {
@@ -115,6 +132,8 @@ class MikhmonRepository(context: Context) {
             // Transparently migrate plaintext JSON to Android Keystore encrypted storage
             if (!wasEncrypted) {
                 saveSites(finalList)
+            } else {
+                mirrorSitesToRoomAsync(finalList)
             }
             finalList
         } catch (e: Exception) {
@@ -150,6 +169,7 @@ class MikhmonRepository(context: Context) {
             .getOrNull() ?: return false
         prefs.edit().putString("sites_json", encrypted).apply()
         lastDecryptError = false
+        mirrorSitesToRoomAsync(sites)
         return true
     }
 

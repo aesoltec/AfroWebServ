@@ -10,6 +10,7 @@ import com.aesoltec.afrowebserv.data.network.DhcpRogueDetector
 import com.aesoltec.afrowebserv.data.network.DhcpStatus
 import com.aesoltec.afrowebserv.data.network.LatencySource
 import com.aesoltec.afrowebserv.data.network.NetsUtil
+import com.aesoltec.afrowebserv.data.network.NetworkDeviceType
 import com.aesoltec.afrowebserv.data.network.NetworkInfo
 import com.aesoltec.afrowebserv.data.network.PingTestSummary
 import com.aesoltec.afrowebserv.data.network.ScanEvent
@@ -18,17 +19,23 @@ import com.aesoltec.afrowebserv.data.network.ScannerEngine
 import com.aesoltec.afrowebserv.data.network.WifiBand
 import com.aesoltec.afrowebserv.data.network.WifiRealtimeScanner
 import com.aesoltec.afrowebserv.data.network.WifiScanSnapshot
+import com.aesoltec.afrowebserv.data.storage.IpScanSessionWithHosts
+import com.aesoltec.afrowebserv.data.storage.SecureLocalStorageRepository
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import java.text.SimpleDateFormat
+import java.util.Date
 import java.util.Locale
 
 enum class ScannerTab(val label: String) {
@@ -121,11 +128,17 @@ data class ScannerUiState(
 class ScannerViewModel(application: Application) : AndroidViewModel(application) {
     private val scannerEngine = ScannerEngine(application)
     private val wifiScanner = WifiRealtimeScanner(application)
+    private val storageRepository = SecureLocalStorageRepository.getInstance(application)
     private var scanJob: Job? = null
     private var wifiLoopJob: Job? = null
+    private var scanStartedAtMs: Long = 0L
 
     private val _uiState = MutableStateFlow(ScannerUiState())
     val uiState: StateFlow<ScannerUiState> = _uiState.asStateFlow()
+
+    val scanHistory: StateFlow<List<IpScanSessionWithHosts>> =
+        storageRepository.observeScanSessions(limit = 30)
+            .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
     private val dhcpPrefs = application.getSharedPreferences("afrowebserv_dhcp_overrides", Context.MODE_PRIVATE)
 
@@ -368,6 +381,7 @@ class ScannerViewModel(application: Application) : AndroidViewModel(application)
         val start = _uiState.value.startIp.trim()
         val end = _uiState.value.endIp.trim()
         val extended = _uiState.value.extendedPortScan
+        scanStartedAtMs = System.currentTimeMillis()
 
         scanJob?.cancel()
         _uiState.update {
@@ -414,6 +428,9 @@ class ScannerViewModel(application: Application) : AndroidViewModel(application)
                             }
                         }
                         is ScanEvent.Completed -> {
+                            var persistedSummary = ""
+                            var persistedHosts: List<ScannedHost> = emptyList()
+                            var persistedDhcpCtx = event.dhcpContext
                             _uiState.update { state ->
                                 val temp = state.copy(
                                     hosts = event.hosts,
@@ -433,7 +450,29 @@ class ScannerViewModel(application: Application) : AndroidViewModel(application)
                                     if (rogueCount > 0) append(" · ⚠ $rogueCount ROGUE DHCP")
                                     else if (capCount > 0) append(" · $capCount DHCP possible")
                                 }
+                                persistedSummary = summary
+                                persistedHosts = finalState.hosts
+                                persistedDhcpCtx = finalState.dhcpContext
                                 finalState.copy(statusMessage = summary)
+                            }
+                            val elapsed = (System.currentTimeMillis() - scanStartedAtMs).coerceAtLeast(0L)
+                            val matchingSubnet = _uiState.value.subnets.firstOrNull { net ->
+                                NetsUtil.isIpInCidr(start, net.subnet)
+                            }?.subnet.orEmpty()
+                            viewModelScope.launch {
+                                runCatching {
+                                    storageRepository.recordIpScan(
+                                        startIp = start,
+                                        endIp = end,
+                                        subnetCidr = matchingSubnet,
+                                        dhcpContext = persistedDhcpCtx,
+                                        hosts = persistedHosts,
+                                        extendedPortScan = extended,
+                                        arpRestricted = event.arpRestricted,
+                                        durationMs = elapsed,
+                                        summary = persistedSummary
+                                    )
+                                }
                             }
                         }
                     }
@@ -529,6 +568,66 @@ class ScannerViewModel(application: Application) : AndroidViewModel(application)
 
     fun exportData(format: String): String {
         return scannerEngine.exportData(_uiState.value.filteredHosts, format)
+    }
+
+    fun restoreScanSession(sessionWithHosts: IpScanSessionWithHosts) {
+        val s = sessionWithHosts.session
+        val restoredHosts = sessionWithHosts.hosts.mapIndexed { idx, h ->
+            val devType = runCatching { NetworkDeviceType.valueOf(h.deviceType) }
+                .getOrDefault(NetworkDeviceType.UNKNOWN)
+            val dStatus = runCatching { DhcpStatus.valueOf(h.dhcpStatus) }
+                .getOrDefault(DhcpStatus.NONE)
+            val ports = h.openPortsCsv.split(',')
+                .mapNotNull { it.trim().toIntOrNull() }
+            ScannedHost(
+                key = idx.toLong() + 1L,
+                ip = h.ipAddress,
+                name = h.hostName,
+                mac = h.macAddress,
+                vendor = h.vendor,
+                ports = ports,
+                os = h.osGuess,
+                upnp = h.upnpInfo,
+                ping = h.latencyMs != null || h.packetLossPct < 100,
+                ttl = h.ttl,
+                latencyMs = h.latencyMs,
+                latencySource = if (h.latencyMs != null) LatencySource.ICMP else LatencySource.NONE,
+                isMikroTik = h.isMikroTik,
+                mndpInfo = h.mndpInfo,
+                deviceType = devType,
+                dhcpStatus = dStatus,
+                dhcpNote = h.dhcpNote,
+                isGateway = h.isGateway,
+                isLocalDevice = h.isLocalDevice,
+                signalDbm = h.signalDbm,
+                packetLossPct = h.packetLossPct
+            )
+        }
+        val dateLabel = SimpleDateFormat("dd/MM HH:mm", Locale.FRANCE).format(Date(s.scannedAtMs))
+        _uiState.update {
+            it.copy(
+                startIp = s.startIp,
+                endIp = s.endIp,
+                hosts = restoredHosts,
+                isScanning = false,
+                isEnriching = false,
+                progress = 1f,
+                arpRestricted = s.arpRestricted,
+                statusMessage = "Archive du $dateLabel · ${s.summary}"
+            )
+        }
+    }
+
+    fun deleteScanSession(sessionId: Long) {
+        viewModelScope.launch {
+            runCatching { storageRepository.deleteScanSession(sessionId) }
+        }
+    }
+
+    fun clearScanHistory() {
+        viewModelScope.launch {
+            runCatching { storageRepository.clearScanHistory() }
+        }
     }
 
     override fun onCleared() {

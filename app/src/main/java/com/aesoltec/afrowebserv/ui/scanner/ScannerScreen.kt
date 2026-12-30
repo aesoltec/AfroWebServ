@@ -30,8 +30,10 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.AddCircleOutline
 import androidx.compose.material.icons.filled.ContentCopy
+import androidx.compose.material.icons.filled.DeleteOutline
 import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.GppBad
+import androidx.compose.material.icons.filled.History
 import androidx.compose.material.icons.filled.Lan
 import androidx.compose.material.icons.filled.Language
 import androidx.compose.material.icons.filled.Lock
@@ -128,10 +130,12 @@ fun ScannerScreen(
     modifier: Modifier = Modifier
 ) {
     val uiState by scannerViewModel.uiState.collectAsStateWithLifecycle()
+    val scanHistory by scannerViewModel.scanHistory.collectAsStateWithLifecycle()
     val clipboardManager: ClipboardManager = LocalClipboardManager.current
 
     var selectedHostForAction by remember { mutableStateOf<ScannedHost?>(null) }
     var showExportFormatDialog by remember { mutableStateOf(false) }
+    var showHistoryDialog by remember { mutableStateOf(false) }
 
     // Keep detail dialog synced if host latency or DHCP classification updates
     val activeDetailHost = selectedHostForAction?.let { selected ->
@@ -170,6 +174,12 @@ fun ScannerScreen(
                     }
                 },
                 actions = {
+                    IconButton(
+                        onClick = { showHistoryDialog = true },
+                        modifier = Modifier.testTag("btn_scanner_history")
+                    ) {
+                        Icon(Icons.Default.History, contentDescription = "Historique des scans IP", tint = Color.White)
+                    }
                     IconButton(
                         onClick = { onOpenPortScanner("${uiState.startIp}-${uiState.endIp}") },
                         modifier = Modifier.testTag("btn_scanner_open_port_scan")
@@ -642,6 +652,84 @@ fun ScannerScreen(
             confirmButton = {
                 TextButton(onClick = { scannerViewModel.clearWolFeedback() }) {
                     Text("OK")
+                }
+            }
+        )
+    }
+
+    if (showHistoryDialog) {
+        val dateFmt = remember { java.text.SimpleDateFormat("dd/MM/yyyy HH:mm", java.util.Locale.FRANCE) }
+        AlertDialog(
+            onDismissRequest = { showHistoryDialog = false },
+            title = { Text("Historique Scans IP (${scanHistory.size})", fontWeight = FontWeight.Bold) },
+            text = {
+                Column(
+                    modifier = Modifier.verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    if (scanHistory.isEmpty()) {
+                        Text(
+                            "Aucun scan archivé pour le moment. Chaque scan IP terminé est sauvegardé automatiquement dans Room.",
+                            fontSize = 12.sp,
+                            color = AfroTextMuted
+                        )
+                    } else {
+                        scanHistory.forEach { item ->
+                            val s = item.session
+                            Surface(
+                                color = AfroBackground,
+                                shape = RoundedCornerShape(12.dp),
+                                border = BorderStroke(1.dp, AfroOutline),
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                Column(modifier = Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                    Row(verticalAlignment = Alignment.CenterVertically) {
+                                        Column(modifier = Modifier.weight(1f)) {
+                                            Text(
+                                                "${s.startIp} → ${s.endIp}",
+                                                fontWeight = FontWeight.Bold,
+                                                fontSize = 13.sp,
+                                                fontFamily = JetBrainsMonoFontFamily,
+                                                color = AfroTextInk
+                                            )
+                                            Text(
+                                                dateFmt.format(java.util.Date(s.scannedAtMs)),
+                                                fontSize = 11.sp,
+                                                color = AfroTextMuted
+                                            )
+                                        }
+                                        IconButton(onClick = { scannerViewModel.deleteScanSession(s.id) }) {
+                                            Icon(Icons.Default.DeleteOutline, contentDescription = "Supprimer archive", tint = AfroError)
+                                        }
+                                    }
+                                    Text(
+                                        s.summary.ifBlank { "${s.hostCount} hôte(s)" },
+                                        fontSize = 11.sp,
+                                        color = AfroTextInk
+                                    )
+                                    TextButton(
+                                        onClick = {
+                                            scannerViewModel.restoreScanSession(item)
+                                            showHistoryDialog = false
+                                        },
+                                        modifier = Modifier.fillMaxWidth()
+                                    ) {
+                                        Text("Charger cette capture sur la carte", fontWeight = FontWeight.SemiBold)
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = { showHistoryDialog = false }) { Text("Fermer") }
+            },
+            dismissButton = {
+                if (scanHistory.isNotEmpty()) {
+                    TextButton(onClick = { scannerViewModel.clearScanHistory() }) {
+                        Text("Purger", color = AfroError)
+                    }
                 }
             }
         )

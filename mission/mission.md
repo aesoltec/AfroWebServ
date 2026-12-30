@@ -799,4 +799,15 @@ Les fonctionnalités actuelles couvrent déjà Mikhmon local, l’API RouterOS, 
 - **Points d’attention / Reste à faire** :
   - Terminer les appelants `(host, port)` restants d’`AUDIT-01` + UI `RouterTlsConfig.resetPin()`, `AUDIT-09` (terminologie / `assets.srcDir`), chiffrement des snapshots `.rsc` locaux + rétention (`INNOV-20`), migration des 6 exporteurs CSV restants vers `CsvUtils` (`INNOV-19`), puis `PLAY-02/03` et `ARCH-01..03`.
 
+#### [2026-12-30] — Lot / Tâches : Stockage Room Chiffré (`router_configs`, `ip_scan_sessions`/`hosts`, `credential_vaults`), Catégorisation `OutilsScreen` & `v10.7`
+- **Fichiers modifiés / créés** :
+  - `data/storage/LocalSecretCipher.kt`, `RouterConfigEntity.kt`, `RouterConfigDao.kt`, `IpScanHistoryEntity.kt`, `IpScanHistoryDao.kt`, `CredentialVaultEntity.kt`, `CredentialVaultDao.kt`, `AfroLocalDatabase.kt`, `SecureLocalStorageRepository.kt` : base Room `afrowebserv_secure_storage.db` stockant localement les configurations routeurs (mots de passe chiffrés AES-256-GCM via AndroidKeyStore sans fallback en clair), les sessions et hôtes d'historique de scan IP (cascade + rétention 30 sessions) et les coffres-forts (secrets Keystore et archives PBKDF2 `.aws` scellées + vérification d'intégrité SHA-256).
+  - `data/mikhmon/MikhmonRepository.kt`, `ui/scanner/ScannerViewModel.kt`, `ui/scanner/ScannerScreen.kt` : synchronisation miroir des routeurs Mikhmon vers `RouterConfigDao`, archivage automatique des scans IP terminés dans `IpScanHistoryDao` et dialogue d'historique/restauration dans le Scanner.
+  - `ui/storage/SecureStorageViewModel.kt`, `ui/storage/SecureStorageScreen.kt`, `MainActivity.kt` : écran dédié (3 onglets : Routeurs, Historique IP, Coffres-forts) câblé via `SecureStorageRoute`.
+  - `ui/outils/OutilsScreen.kt` : regroupement complet des 28 outils en **7 catégories techniques repliables** (*Diagnostic & Mesure Réseau*, *Découverte IP, Ports & VLAN*, *Antennes, Radio & Points d'Accès*, *Supervision NOC & Multi-WAN*, *Administration MikroTik & Serveur*, *Sécurité, Coffres & Sauvegardes*, *Terrain, Journaux & Suivi Chantier*) avec barre de recherche et puces de filtrage par catégorie.
+  - `app/build.gradle.kts` : passage à `versionCode = 39`, `versionName = "10.7"` (export automatique `/apk/AfroWebServ-v10.7.apk`).
+  - `app/src/test/java/com/aesoltec/afrowebserv/data/storage/SecureLocalStorageRepositoryTest.kt` : 3 tests JUnit 4 (refus du repli en clair, rétention historique IP, intégrité SHA-256 / scellement `.aws`).
+- **Vérifications exécutées** :
+  - Build (`compile_applet` & `./gradlew :app:assembleDebug --console=plain`) : **OK** — `/apk/AfroWebServ-v10.7.apk` généré (32 Mo).
+  - Tests unitaires (`./gradlew :app:testDebugUnitTest --console=plain`) : **OK — 33/33 tests passés** (0 échec, 0 ignoré, 0 erreur).
 
