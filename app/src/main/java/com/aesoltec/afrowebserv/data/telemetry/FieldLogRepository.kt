@@ -185,6 +185,35 @@ class FieldLogRepository(private val dao: FieldMetricDao) {
         )
     }
 
+    suspend fun logSecurityEvent(
+        siteId: String,
+        siteName: String,
+        eventType: String,
+        targetHost: String,
+        macOrBssid: String = "",
+        channel: Int? = null,
+        summary: String,
+        extraDetails: Map<String, String> = emptyMap()
+    ): Long {
+        val details = JSONObject().apply {
+            put("eventType", eventType)
+            if (macOrBssid.isNotBlank()) put("macOrBssid", macOrBssid)
+            channel?.takeIf { it > 0 }?.let { put("channel", it) }
+            extraDetails.forEach { (k, v) -> put(k, v) }
+        }
+        return dao.insertMetric(
+            FieldMetricEntity(
+                siteId = siteId,
+                siteName = siteName.ifBlank { "Audit LAN / Wi-Fi" },
+                category = FieldMetricCategory.SECURITY_EVENT,
+                targetHost = targetHost,
+                summary = "[$eventType] $summary",
+                detailsJson = details.toString(),
+                syncStatus = FieldSyncStatus.PENDING
+            )
+        )
+    }
+
     suspend fun markBatchSynced(ids: List<Long>) {
         if (ids.isEmpty()) return
         dao.markSynced(ids, System.currentTimeMillis())

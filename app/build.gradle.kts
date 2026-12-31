@@ -13,8 +13,8 @@ android {
         applicationId = "com.aistudio.afrowebserv.krpxza"
         minSdk = 26
         targetSdk = 36
-        versionCode = 47
-        versionName = "10.15"
+        versionCode = 48
+        versionName = "10.16"
     }
 
     signingConfigs {

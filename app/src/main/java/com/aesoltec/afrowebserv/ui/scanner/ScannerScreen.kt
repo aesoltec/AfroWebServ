@@ -669,6 +669,49 @@ fun ScannerScreen(
                     modifier = Modifier.verticalScroll(rememberScrollState()),
                     verticalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
+                    uiState.lastDiffReport?.let { diff ->
+                        Surface(
+                            color = if (diff.newRogueDhcpIps.isNotEmpty() || diff.macChanges.isNotEmpty()) AfroErrorContainer else AfroGreenContainer,
+                            shape = RoundedCornerShape(12.dp),
+                            border = BorderStroke(
+                                1.dp,
+                                if (diff.newRogueDhcpIps.isNotEmpty() || diff.macChanges.isNotEmpty()) AfroError else AfroGreenPrimary
+                            ),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .testTag("scanner_diff_report_card")
+                        ) {
+                            Column(modifier = Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                                Text(
+                                    text = "Comparatif Avant / Après (${dateFmt.format(java.util.Date(diff.baselineTimestampMs))})",
+                                    fontWeight = FontWeight.Bold,
+                                    fontSize = 11.5.sp,
+                                    color = AfroTextInk
+                                )
+                                Text(
+                                    text = diff.summaryLine,
+                                    fontSize = 11.sp,
+                                    color = AfroTextInk
+                                )
+                                if (diff.newRogueDhcpIps.isNotEmpty()) {
+                                    Text(
+                                        text = "Nouveaux Rogue : ${diff.newRogueDhcpIps.joinToString(", ")}",
+                                        fontSize = 10.sp,
+                                        fontFamily = JetBrainsMonoFontFamily,
+                                        color = AfroError
+                                    )
+                                }
+                                if (diff.macChanges.isNotEmpty()) {
+                                    Text(
+                                        text = "MAC modifiée : ${diff.macChanges.joinToString(", ") { "${it.ip} (${it.previousMac} → ${it.currentMac})" }}",
+                                        fontSize = 10.sp,
+                                        fontFamily = JetBrainsMonoFontFamily,
+                                        color = AfroError
+                                    )
+                                }
+                            }
+                        }
+                    }
                     if (scanHistory.isEmpty()) {
                         Text(
                             "Aucun scan archivé pour le moment. Chaque scan IP terminé est sauvegardé automatiquement dans Room.",
@@ -709,14 +752,29 @@ fun ScannerScreen(
                                         fontSize = 11.sp,
                                         color = AfroTextInk
                                     )
-                                    TextButton(
-                                        onClick = {
-                                            scannerViewModel.restoreScanSession(item)
-                                            showHistoryDialog = false
-                                        },
-                                        modifier = Modifier.fillMaxWidth()
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.spacedBy(6.dp)
                                     ) {
-                                        Text("Charger cette capture sur la carte", fontWeight = FontWeight.SemiBold)
+                                        TextButton(
+                                            onClick = {
+                                                scannerViewModel.restoreScanSession(item)
+                                                showHistoryDialog = false
+                                            },
+                                            modifier = Modifier.weight(1f)
+                                        ) {
+                                            Text("Charger", fontWeight = FontWeight.SemiBold, fontSize = 12.sp)
+                                        }
+                                        if (uiState.hosts.isNotEmpty()) {
+                                            TextButton(
+                                                onClick = { scannerViewModel.compareCurrentWithSession(item) },
+                                                modifier = Modifier
+                                                    .weight(1f)
+                                                    .testTag("btn_diff_session_${s.id}")
+                                            ) {
+                                                Text("Comparer", fontWeight = FontWeight.SemiBold, fontSize = 12.sp)
+                                            }
+                                        }
                                     }
                                 }
                             }

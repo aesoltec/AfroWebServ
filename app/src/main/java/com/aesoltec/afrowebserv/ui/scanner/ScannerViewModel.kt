@@ -7,6 +7,8 @@ import androidx.lifecycle.viewModelScope
 import com.aesoltec.afrowebserv.data.network.ActiveDhcpContext
 import com.aesoltec.afrowebserv.data.network.DeviceTaxonomy
 import com.aesoltec.afrowebserv.data.network.DhcpRogueDetector
+import com.aesoltec.afrowebserv.data.network.DhcpSiteDiffEngine
+import com.aesoltec.afrowebserv.data.network.DhcpSiteDiffReport
 import com.aesoltec.afrowebserv.data.network.DhcpStatus
 import com.aesoltec.afrowebserv.data.network.LatencySource
 import com.aesoltec.afrowebserv.data.network.NetsUtil
@@ -21,6 +23,7 @@ import com.aesoltec.afrowebserv.data.network.WifiRealtimeScanner
 import com.aesoltec.afrowebserv.data.network.WifiScanSnapshot
 import com.aesoltec.afrowebserv.data.storage.IpScanSessionWithHosts
 import com.aesoltec.afrowebserv.data.storage.SecureLocalStorageRepository
+import com.aesoltec.afrowebserv.data.telemetry.FieldLogRepository
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -88,7 +91,9 @@ data class ScannerUiState(
     val wifiRssiHistory: List<Int> = emptyList(),
     val wifiBandFilter: WifiBand = WifiBand.ALL,
     val isWifiLive: Boolean = true,
-    val wifiScanTick: Int = 0
+    val wifiScanTick: Int = 0,
+    val lastDiffReport: DhcpSiteDiffReport? = null,
+    val loggedSecurityEventsCount: Int = 0
 ) {
     val rogueDhcpCount: Int get() = hosts.count { it.dhcpStatus == DhcpStatus.ROGUE_UNAUTHORIZED }
     val dhcpCapableCount: Int get() = hosts.count { it.dhcpStatus == DhcpStatus.CAPABLE_IDLE }
@@ -129,6 +134,8 @@ class ScannerViewModel(application: Application) : AndroidViewModel(application)
     private val scannerEngine = ScannerEngine(application)
     private val wifiScanner = WifiRealtimeScanner(application)
     private val storageRepository = SecureLocalStorageRepository.getInstance(application)
+    private val fieldLogRepo = FieldLogRepository.getInstance(application)
+    private val loggedEvilTwinKeys = mutableSetOf<String>()
     private var scanJob: Job? = null
     private var wifiLoopJob: Job? = null
     private var scanStartedAtMs: Long = 0L
@@ -152,8 +159,11 @@ class ScannerViewModel(application: Application) : AndroidViewModel(application)
                 Tuple4(n, p, d, w)
             }
             val netKey = networkOverrideKey(baseDhcp, initialWifi)
-            val savedAuth = dhcpPrefs.getStringSet("auth_$netKey", emptySet())?.toSet().orEmpty()
-            val savedRogue = dhcpPrefs.getStringSet("rogue_$netKey", emptySet())?.toSet().orEmpty()
+            val legacyKey = legacyNetworkOverrideKey(baseDhcp, initialWifi)
+            val savedAuth = (dhcpPrefs.getStringSet("auth_$netKey", null)
+                ?: dhcpPrefs.getStringSet("auth_$legacyKey", emptySet())).orEmpty().toSet()
+            val savedRogue = (dhcpPrefs.getStringSet("rogue_$netKey", null)
+                ?: dhcpPrefs.getStringSet("rogue_$legacyKey", emptySet())).orEmpty().toSet()
             _uiState.update {
                 it.copy(
                     subnets = nets,
@@ -177,6 +187,12 @@ class ScannerViewModel(application: Application) : AndroidViewModel(application)
     private data class Tuple4<A, B, C, D>(val a: A, val b: B, val c: C, val d: D)
 
     private fun networkOverrideKey(dhcp: ActiveDhcpContext, wifi: WifiScanSnapshot): String {
+        val bssidPart = wifi.connected.bssid.replace(":", "").takeLast(6)
+        val raw = "${wifi.connected.ssid.ifBlank { "lan" }}_${bssidPart}_${dhcp.gatewayIp.orEmpty()}"
+        return raw.replace(Regex("[^A-Za-z0-9._-]"), "_")
+    }
+
+    private fun legacyNetworkOverrideKey(dhcp: ActiveDhcpContext, wifi: WifiScanSnapshot): String {
         val raw = "${wifi.connected.ssid.ifBlank { "lan" }}_${dhcp.gatewayIp.orEmpty()}"
         return raw.replace(Regex("[^A-Za-z0-9._-]"), "_")
     }
@@ -247,6 +263,38 @@ class ScannerViewModel(application: Application) : AndroidViewModel(application)
                     dhcpContext = if (state.hosts.isEmpty()) dhcpCtx else state.dhcpContext,
                     wifiScanTick = state.wifiScanTick + 1
                 )
+            }
+            archiveMixedSsidEvents(snap, dhcpCtx)
+        }
+    }
+
+    private fun archiveMixedSsidEvents(snap: WifiScanSnapshot, dhcpCtx: ActiveDhcpContext) {
+        val suspects = snap.accessPoints.filter { it.isDuplicateSsidWarning }
+        if (suspects.isEmpty()) return
+        val newSuspects = suspects.filter { loggedEvilTwinKeys.add("${it.ssid}|${it.bssid}") }
+        if (newSuspects.isEmpty()) return
+        val siteId = "wifi_${networkOverrideKey(dhcpCtx, snap)}"
+        val siteLabel = snap.connected.ssid.ifBlank { "Scan Wi-Fi" }
+        _uiState.update { it.copy(loggedSecurityEventsCount = it.loggedSecurityEventsCount + newSuspects.size) }
+        viewModelScope.launch(Dispatchers.IO) {
+            newSuspects.forEach { ap ->
+                runCatching {
+                    fieldLogRepo.logSecurityEvent(
+                        siteId = siteId,
+                        siteName = siteLabel,
+                        eventType = "EVIL_TWIN_SSID",
+                        targetHost = ap.ssid,
+                        macOrBssid = ap.bssid,
+                        channel = ap.channel,
+                        summary = "SSID mixte détecté « ${ap.ssid} » (${ap.security}, ${ap.rssiDbm} dBm, CH ${ap.channel})",
+                        extraDetails = mapOf(
+                            "security" to ap.security,
+                            "band" to ap.band.label,
+                            "bssid" to ap.bssid,
+                            "rssiDbm" to ap.rssiDbm.toString()
+                        )
+                    )
+                }
             }
         }
     }
@@ -335,30 +383,79 @@ class ScannerViewModel(application: Application) : AndroidViewModel(application)
     }
 
     fun markDhcpAsAuthorized(ip: String) {
+        var snapshotState: ScannerUiState? = null
         _uiState.update { state ->
             val newAuth = state.manualAuthorizedDhcpIps + ip
             val newRogue = state.manualRogueDhcpIps - ip
             reclassifyState(state.copy(manualAuthorizedDhcpIps = newAuth, manualRogueDhcpIps = newRogue))
-                .also { persistDhcpOverrides(it) }
+                .also {
+                    persistDhcpOverrides(it)
+                    snapshotState = it
+                }
         }
+        snapshotState?.let { logManualDhcpOverride(it, ip, "OVERRIDE_ALLOW_DHCP", "Dérogation technicien : serveur DHCP autorisé ($ip)") }
     }
 
     fun markDhcpAsRogue(ip: String) {
+        var snapshotState: ScannerUiState? = null
         _uiState.update { state ->
             val newRogue = state.manualRogueDhcpIps + ip
             val newAuth = state.manualAuthorizedDhcpIps - ip
             reclassifyState(state.copy(manualAuthorizedDhcpIps = newAuth, manualRogueDhcpIps = newRogue))
-                .also { persistDhcpOverrides(it) }
+                .also {
+                    persistDhcpOverrides(it)
+                    snapshotState = it
+                }
         }
+        snapshotState?.let { logManualDhcpOverride(it, ip, "OVERRIDE_MARK_ROGUE", "Dérogation technicien : serveur DHCP marqué Rogue ($ip)") }
     }
 
     fun resetDhcpOverride(ip: String) {
+        var snapshotState: ScannerUiState? = null
         _uiState.update { state ->
             val newRogue = state.manualRogueDhcpIps - ip
             val newAuth = state.manualAuthorizedDhcpIps - ip
             reclassifyState(state.copy(manualAuthorizedDhcpIps = newAuth, manualRogueDhcpIps = newRogue))
-                .also { persistDhcpOverrides(it) }
+                .also {
+                    persistDhcpOverrides(it)
+                    snapshotState = it
+                }
         }
+        snapshotState?.let { logManualDhcpOverride(it, ip, "OVERRIDE_RESET_DHCP", "Dérogation technicien réinitialisée ($ip)") }
+    }
+
+    private fun logManualDhcpOverride(state: ScannerUiState, ip: String, eventType: String, summary: String) {
+        val host = state.hosts.firstOrNull { it.ip == ip }
+        val siteId = "lan_${networkOverrideKey(state.dhcpContext, state.wifiSnapshot)}"
+        val siteName = state.wifiSnapshot.connected.ssid.ifBlank { state.dhcpContext.gatewayIp ?: "LAN" }
+        _uiState.update { it.copy(loggedSecurityEventsCount = it.loggedSecurityEventsCount + 1) }
+        viewModelScope.launch(Dispatchers.IO) {
+            runCatching {
+                fieldLogRepo.logSecurityEvent(
+                    siteId = siteId,
+                    siteName = siteName,
+                    eventType = eventType,
+                    targetHost = ip,
+                    macOrBssid = host?.mac.orEmpty(),
+                    channel = state.wifiSnapshot.connected.channel.takeIf { it > 0 },
+                    summary = summary,
+                    extraDetails = mapOf(
+                        "gateway" to state.dhcpContext.gatewayIp.orEmpty(),
+                        "ssid" to state.wifiSnapshot.connected.ssid,
+                        "vendor" to host?.vendor.orEmpty()
+                    )
+                )
+            }
+        }
+    }
+
+    fun compareCurrentWithSession(baseline: IpScanSessionWithHosts) {
+        val diff = DhcpSiteDiffEngine.computeDiff(baseline, _uiState.value.hosts)
+        _uiState.update { it.copy(lastDiffReport = diff) }
+    }
+
+    fun clearDiffReport() {
+        _uiState.update { it.copy(lastDiffReport = null) }
     }
 
     private fun reclassifyState(state: ScannerUiState): ScannerUiState {
@@ -459,7 +556,24 @@ class ScannerViewModel(application: Application) : AndroidViewModel(application)
                             val matchingSubnet = _uiState.value.subnets.firstOrNull { net ->
                                 NetsUtil.isIpInCidr(start, net.subnet)
                             }?.subnet.orEmpty()
-                            viewModelScope.launch {
+                            val prevSession = scanHistory.value.firstOrNull {
+                                (matchingSubnet.isNotBlank() && it.session.subnetCidr == matchingSubnet) ||
+                                    it.session.startIp == start
+                            } ?: scanHistory.value.firstOrNull()
+                            val diff = prevSession?.let { DhcpSiteDiffEngine.computeDiff(it, persistedHosts) }
+                            val rogues = persistedHosts.filter { it.dhcpStatus == DhcpStatus.ROGUE_UNAUTHORIZED }
+                            if (diff != null || rogues.isNotEmpty()) {
+                                _uiState.update {
+                                    it.copy(
+                                        lastDiffReport = diff,
+                                        loggedSecurityEventsCount = it.loggedSecurityEventsCount + rogues.size
+                                    )
+                                }
+                            }
+                            val currentWifi = _uiState.value.wifiSnapshot
+                            val siteId = "lan_${networkOverrideKey(persistedDhcpCtx, currentWifi)}"
+                            val siteLabel = currentWifi.connected.ssid.ifBlank { persistedDhcpCtx.gatewayIp ?: matchingSubnet.ifBlank { "LAN" } }
+                            viewModelScope.launch(Dispatchers.IO) {
                                 runCatching {
                                     storageRepository.recordIpScan(
                                         startIp = start,
@@ -472,6 +586,25 @@ class ScannerViewModel(application: Application) : AndroidViewModel(application)
                                         durationMs = elapsed,
                                         summary = persistedSummary
                                     )
+                                }
+                                rogues.forEach { r ->
+                                    runCatching {
+                                        fieldLogRepo.logSecurityEvent(
+                                            siteId = siteId,
+                                            siteName = siteLabel,
+                                            eventType = "ROGUE_DHCP",
+                                            targetHost = r.ip,
+                                            macOrBssid = r.mac,
+                                            channel = currentWifi.connected.channel.takeIf { it > 0 },
+                                            summary = "Serveur Rogue DHCP détecté : ${r.ip} (${r.vendor.ifBlank { r.mac.ifBlank { "MAC inconnue" } }}) — ${r.dhcpNote}",
+                                            extraDetails = mapOf(
+                                                "gateway" to persistedDhcpCtx.gatewayIp.orEmpty(),
+                                                "subnet" to matchingSubnet,
+                                                "vendor" to r.vendor,
+                                                "note" to r.dhcpNote
+                                            )
+                                        )
+                                    }
                                 }
                             }
                         }

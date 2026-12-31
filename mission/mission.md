@@ -635,7 +635,7 @@ Les fonctionnalités actuelles couvrent déjà Mikhmon local, l’API RouterOS, 
 | `INNOV-12` | Innovation | `[ ]` À faire | — | Assistant 1-clic d'activation `api-ssl` (8729) & épinglage certificat |
 | `INNOV-13` | Innovation | `[ ]` À faire | — | Vrai PV de réception chantier par site (PDF + `.rsc` `.zip`) |
 | `INNOV-14` | Innovation | `[ ]` À faire | — | Synchronisation réelle Webhook HTTPS signée HMAC pour `FieldLogDatabase` |
-| `INNOV-15` | Innovation | `[ ]` À faire | — | Journalisation Room des alertes Rogue DHCP & historique site (avant / après) |
+| `INNOV-15` | Innovation | `[x]` Terminé | 2026-12-31 | Logs Room Rogue DHCP / Evil-Twin / dérogations (`SECURITY_EVENT`), clé SSID+BSSID+GW & comparateur Avant/Après (`DhcpSiteDiffEngine`) |
 | `INNOV-16` | Innovation | `[x]` Terminé | 2026-12-31 | Analyseur spectral universel 2,4/5/6 GHz (`WifiChannelAnalyzer`, arches gaussiennes Canvas, DFS/non-DFS, canal optimal) |
 | `INNOV-17` | Innovation | `[x]` Terminé | 2026-12-31 | Alertes seuils SNMP (`SnmpThresholdMonitor`, hystérésis 2 cycles CPU/RAM/saturation/CRC/drops/RSSI/offline) + log Room `FieldLogRepository` |
 | `INNOV-18` | Innovation | `[x]` Terminé | 2026-12-31 | Registre unifié `SnmpVendorProfiles` (Ubiquiti airMAX, Cambium ePMP, Mimosa, OpenWrt, MikroTik) dans `SnmpClient` & `AntennaAlignmentEngine` |
@@ -965,3 +965,17 @@ Les fonctionnalités actuelles couvrent déjà Mikhmon local, l’API RouterOS, 
   - Tests unitaires (`./gradlew :app:testDebugUnitTest --console=plain`) : **OK — 63/63 tests passés** (0 échec, 0 ignoré, 0 erreur).
 - **Points d’attention / Reste à faire** :
   - Prochaine tâche universelle recommandée : `INNOV-15` (journalisation Room des alertes Rogue DHCP & Evil-Twin + historique site avant/après) et `INNOV-14` (synchronisation Webhook HTTPS signée HMAC).
+
+#### [2026-12-31] — Lot / Tâches : `INNOV-15` (Journalisation Room Rogue DHCP / Evil-Twin / dérogations & comparatif Avant/Après) & `v10.16`
+- **Fichiers modifiés / créés** :
+  - `data/network/DhcpSiteDiffEngine.kt` (`INNOV-15`) : comparateur universel Avant/Après entre deux scans réseau IP (nouveaux hôtes, hôtes disparus, nouveaux/résolus Rogue DHCP, et changements d’adresse MAC sur une même IP).
+  - `data/telemetry/FieldMetricEntity.kt` & `FieldLogRepository.kt` : ajout de la catégorie `SECURITY_EVENT` (*Alerte LAN / Wi-Fi*, sans migration de schéma Room) et de `logSecurityEvent(...)`.
+  - `ui/scanner/ScannerViewModel.kt` : archivage automatique dans `FieldLogDatabase` des alertes `ROGUE_DHCP`, des détections `EVIL_TWIN_SSID` (dédoublonnées par session), et des dérogations manuelles technicien (`OVERRIDE_ALLOW_DHCP` / `OVERRIDE_MARK_ROGUE` / `OVERRIDE_RESET_DHCP`) ; clé de persistance enrichie par **SSID + BSSID + passerelle** (avec repli sur la clé héritée).
+  - `ui/scanner/ScannerScreen.kt` : carte **Comparatif Avant / Après** et bouton **Comparer** sur chaque session archivée dans la boîte *Historique Scans IP*.
+  - `app/build.gradle.kts` : passage à `versionCode = 48`, `versionName = "10.16"` (export automatique `/apk/AfroWebServ-v10.16.apk`).
+  - `app/src/test/java/com/aesoltec/afrowebserv/data/network/DhcpSiteDiffEngineTest.kt` : 2 tests unitaires JUnit 4 (détection nouveaux/disparus/Rogue/spoof MAC et état stable).
+- **Vérifications exécutées** :
+  - Build (`compile_applet` & `./gradlew :app:assembleDebug --console=plain`) : **OK** — `/apk/AfroWebServ-v10.16.apk` généré.
+  - Tests unitaires (`./gradlew :app:testDebugUnitTest --console=plain`) : **OK — 65/65 tests passés** (0 échec, 0 ignoré, 0 erreur).
+- **Points d’attention / Reste à faire** :
+  - Prochaine tâche universelle recommandée : `INNOV-14` (synchronisation réelle Webhook HTTPS signée HMAC-SHA256 pour `FieldLogDatabase`).
