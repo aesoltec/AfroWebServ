@@ -11,12 +11,14 @@ object FieldMetricCategory {
     const val SPEED_TEST = "SPEED_TEST"
     const val NET_DIAG = "NET_DIAG"
     const val ROUTEROS_AUDIT = "ROUTEROS_AUDIT"
+    const val SNMP_ALERT = "SNMP_ALERT"
 
     fun labelFor(category: String): String = when (category) {
         ANTENNA_ALIGNMENT -> "Alignement RF"
         SPEED_TEST -> "Test Débit"
         NET_DIAG -> "Diagnostic IP"
         ROUTEROS_AUDIT -> "Expert RouterOS"
+        SNMP_ALERT -> "Alerte SNMP"
         else -> category
     }
 }

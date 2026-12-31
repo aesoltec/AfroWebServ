@@ -627,7 +627,7 @@ Les fonctionnalités actuelles couvrent déjà Mikhmon local, l’API RouterOS, 
 | `INNOV-04` | Innovation | `[ ]` À faire | — | Diff `.rsc` + Safe Mode / Auto-Rollback |
 | `INNOV-05` | Innovation | `[x]` Terminé | 2026-12-30 | Vérifié OK — garde pare-feu port 53 WAN avant DNS relais + MSS clamp idempotent (`AUDIT-08`) |
 | `INNOV-06` | Innovation | `[ ]` À faire | — | Pointage d’antennes capteurs + calcul Fresnel |
-| `INNOV-07` | Innovation | `[~]` Partiel | 2026-12-30 | Carte DHCP + Wi-Fi + `SnmpMonitorScreen` (MIB-II/IF-MIB/HC 64b) livrés ; profils OID radio unifiés restent (`INNOV-18`) |
+| `INNOV-07` | Innovation | `[x]` Terminé | 2026-12-31 | Carte DHCP + Wi-Fi + `SnmpMonitorScreen` (MIB-II/IF-MIB/HC 64b) + profils OID radio multi-marques (`INNOV-18`) |
 | `INNOV-08` | Innovation | `[x]` Terminé | 2026-12-30 | Vérifié OK — export JSON SAF réel, `NetworkCallback` & `48.dp` (`AUDIT-10`) |
 | `INNOV-09` | Innovation | `[x]` Terminé | 2026-12-30 | Vérifié OK — axe Y recalibré, mémoïsation, TalkBack & état vide (`AUDIT-07`) |
 | `INNOV-10` | Innovation | `[ ]` À faire | — | Fiche Site & transfert chiffré `.afrosite` / QR entre techniciens |
@@ -636,9 +636,9 @@ Les fonctionnalités actuelles couvrent déjà Mikhmon local, l’API RouterOS, 
 | `INNOV-13` | Innovation | `[ ]` À faire | — | Vrai PV de réception chantier par site (PDF + `.rsc` `.zip`) |
 | `INNOV-14` | Innovation | `[ ]` À faire | — | Synchronisation réelle Webhook HTTPS signée HMAC pour `FieldLogDatabase` |
 | `INNOV-15` | Innovation | `[ ]` À faire | — | Journalisation Room des alertes Rogue DHCP & historique site (avant / après) |
-| `INNOV-16` | Innovation | `[ ]` À faire | — | Analyseur de congestion des canaux Wi-Fi (2,4/5/6 GHz) & canal optimal |
-| `INNOV-17` | Innovation | `[ ]` À faire | — | Alertes de seuils SNMP (CRC/drops/CPU/saturation) & journalisation Room |
-| `INNOV-18` | Innovation | `[ ]` À faire | — | Unifier les profils OID radio (UBNT/MikroTik/Cambium/Mimosa/OpenWrt) dans SNMP |
+| `INNOV-16` | Innovation | `[x]` Terminé | 2026-12-31 | Analyseur spectral universel 2,4/5/6 GHz (`WifiChannelAnalyzer`, arches gaussiennes Canvas, DFS/non-DFS, canal optimal) |
+| `INNOV-17` | Innovation | `[x]` Terminé | 2026-12-31 | Alertes seuils SNMP (`SnmpThresholdMonitor`, hystérésis 2 cycles CPU/RAM/saturation/CRC/drops/RSSI/offline) + log Room `FieldLogRepository` |
+| `INNOV-18` | Innovation | `[x]` Terminé | 2026-12-31 | Registre unifié `SnmpVendorProfiles` (Ubiquiti airMAX, Cambium ePMP, Mimosa, OpenWrt, MikroTik) dans `SnmpClient` & `AntennaAlignmentEngine` |
 | `INNOV-19` | Innovation | `[x]` Terminé | 2026-12-30 | Tous les exporteurs CSV (`AntennaAlignment`, `SpeedTest`, `PingHeatmap`, `SubnetPortScanner`, `DiagnosticCsvExporter`, `FieldLogRepository` + précédents) unifiés via `CsvUtils.quote()` |
 | `INNOV-20` | Innovation | `[~]` Partiel | 2026-12-30 | `/system/backup/save` chiffré `aes-sha256` ; chiffrement `.rsc` locaux & rétention restants |
 | `AUDIT-01` | Audit/Sécu | `[x]` Terminé | 2026-12-30 | `useTls` explicite sur `NetworkDiagEngine`, `MikroTikScriptEngine`, `RouterSecurityAuditor`, `RouterOsWizardEngine`, `WizardScreen` + `client.close()` + UI `Reset TLS` dans `SecureStorageScreen` |
@@ -939,3 +939,29 @@ Les fonctionnalités actuelles couvrent déjà Mikhmon local, l’API RouterOS, 
   - Tests unitaires (`./gradlew :app:testDebugUnitTest --console=plain`) : **OK — 56/56 tests passés** (0 échec, 0 ignoré, 0 erreur).
 - **Points d’attention / Reste à faire** :
   - Lot 11 (`DEF-01` à `DEF-09`) complété selon une approche universelle ; les chantiers transverses restants (`PLAY-02`, `PLAY-03`, `ARCH-01..03`) restent suivis dans le tableau général.
+
+#### [2026-12-31] — Lot / Tâches : `INNOV-16` (Analyseur universel de congestion des canaux Wi-Fi 2,4 / 5 / 6 GHz) & `v10.14`
+- **Fichiers modifiés / créés** :
+  - `data/network/WifiChannelAnalyzer.kt` (`INNOV-16`) : moteur pur Kotlin 100 % universel (tout point d’accès 802.11, sans dépendance constructeur) calculant la congestion pondérée par puissance RSSI et recouvrement spectral (`20/40/80/160 MHz`) sur 2,4 GHz (`1..13`, non-chevauchants `1/6/11`), 5 GHz (non-DFS vs DFS) et 6 GHz (canaux PSC), avec recommandation du canal optimal et option d’exclusion de l’AP actif.
+  - `ui/scanner/WifiChannelAnalyzerCard.kt` & `ui/scanner/WifiRealtimeTab.kt` : intégration dans l’onglet *Wi-Fi Direct* d’un graphe `Canvas` d’arches gaussiennes (2,4 GHz) et diagramme de congestion (5/6 GHz), badge `OPTIMAL CH`, classement top 3, alternative DFS sur 5 GHz, état vide explicite, `testTag` et accessibilité TalkBack.
+  - `app/build.gradle.kts` : passage à `versionCode = 46`, `versionName = "10.14"` (export automatique `/apk/AfroWebServ-v10.14.apk`).
+  - `app/src/test/java/com/aesoltec/afrowebserv/data/network/WifiChannelAnalyzerTest.kt` : 4 tests unitaires JUnit 4 (recommandation 2,4 GHz non-chevauchante, recouvrement 40 MHz, séparation non-DFS/DFS sur 5 GHz, liste vide sur toutes bandes).
+- **Vérifications exécutées** :
+  - Build (`compile_applet` & `./gradlew :app:assembleDebug --console=plain`) : **OK** — `/apk/AfroWebServ-v10.14.apk` généré.
+  - Tests unitaires (`./gradlew :app:testDebugUnitTest --console=plain`) : **OK — 60/60 tests passés** (0 échec, 0 ignoré, 0 erreur).
+- **Points d’attention / Reste à faire** :
+  - Prochaines tâches universelles recommandées : `INNOV-18` (unification profils OID radio multi-marques dans SNMP) et `INNOV-17` (alertes de seuils SNMP & journalisation Room).
+
+#### [2026-12-31] — Lot / Tâches : `INNOV-17` (Alertes seuils SNMP + Room), `INNOV-18` (Profils OID radio multi-marques unifiés), clôture `INNOV-07` & `v10.15`
+- **Fichiers modifiés / créés** :
+  - `data/network/SnmpVendorProfiles.kt` (`INNOV-18`) : registre partagé multi-constructeurs (`UBIQUITI_AIRMAX`, `CAMBIUM_EPMP`, `MIMOSA`, `OPENWRT`, `MIKROTIK`) réutilisé par `SnmpClient.pollRouter()` et `AntennaAlignmentEngine.fetchSnmpCpeSignal()` pour corréler RSSI / bruit / SNR / CCQ avec les métriques Ethernet MIB-II / IF-MIB.
+  - `data/network/SnmpThresholdMonitor.kt` (`INNOV-17`) : évaluateur universel avec hystérésis de **2 cycles consécutifs** (CPU, RAM, saturation > 85 %, erreurs/CRC/s, paquets rejetés/s, RSSI faible, équipement hors ligne) évitant le spam d’alertes et d’écritures Room.
+  - `data/telemetry/FieldMetricEntity.kt` & `FieldLogRepository.kt` : ajout de la catégorie `SNMP_ALERT` (sans migration de schéma Room) et de `logSnmpAlert(...)`.
+  - `ui/snmp/SnmpMonitorViewModel.kt` & `SnmpMonitorScreen.kt` : bannière d’alertes de seuils actives, interrupteur `Alertes Room ON/OFF`, carte **Télémétrie Radio SNMP** multi-marques dans *Détail & Flux*, et aide de diagnostic SNMP universelle (Linux `snmpd`, Cisco, pfSense, Ubiquiti, switches ; exemple RouterOS laissé en option).
+  - `app/build.gradle.kts` : passage à `versionCode = 47`, `versionName = "10.15"` (export automatique `/apk/AfroWebServ-v10.15.apk`).
+  - `app/src/test/java/com/aesoltec/afrowebserv/data/network/SnmpProfilesAndAlertsTest.kt` : 3 tests unitaires JUnit 4 (parsing Ubiquiti/Cambium/Mimosa, hystérésis 2 cycles + non-duplication + récupération, alerte hors ligne isolée par hôte).
+- **Vérifications exécutées** :
+  - Build (`compile_applet` & `./gradlew :app:assembleDebug --console=plain`) : **OK** — `/apk/AfroWebServ-v10.15.apk` généré.
+  - Tests unitaires (`./gradlew :app:testDebugUnitTest --console=plain`) : **OK — 63/63 tests passés** (0 échec, 0 ignoré, 0 erreur).
+- **Points d’attention / Reste à faire** :
+  - Prochaine tâche universelle recommandée : `INNOV-15` (journalisation Room des alertes Rogue DHCP & Evil-Twin + historique site avant/après) et `INNOV-14` (synchronisation Webhook HTTPS signée HMAC).

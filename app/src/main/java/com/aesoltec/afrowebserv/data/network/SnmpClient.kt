@@ -93,7 +93,8 @@ data class SnmpSnapshot(
     val deviceRole: SnmpDeviceRole = SnmpDeviceRole.OTHER,
     val totalRxBps: Double = 0.0,
     val totalTxBps: Double = 0.0,
-    val peakUtilizationPct: Double = 0.0
+    val peakUtilizationPct: Double = 0.0,
+    val radioTelemetry: SnmpRadioTelemetry? = null
 ) {
     val totalRxMbps: Double get() = totalRxBps / 1_000_000.0
     val totalTxMbps: Double get() = totalTxBps / 1_000_000.0
@@ -482,6 +483,21 @@ object SnmpClient {
                     it.operUp && !n.startsWith("lo") && !n.contains("loopback")
                 }
 
+                // 5. Optional multi-vendor radio telemetry (UBNT / Cambium / Mimosa / OpenWrt / MikroTik)
+                val radioTelemetry = if (
+                    role == SnmpDeviceRole.ACCESS_POINT ||
+                    SnmpVendorProfiles.matchProfile(sysDescr, sysName) != null
+                ) {
+                    val radioInts = linkedMapOf<String, Long>()
+                    SnmpVendorProfiles.candidateSubtreeOids(sysDescr, sysName).forEach { oid ->
+                        walkSubtree(socket, address, config.port, config.community, oid, 4, config.version).forEach { vb ->
+                            val v = (vb.value as? BerValue.IntVal)?.value
+                            if (v != null) radioInts[vb.oid] = v
+                        }
+                    }
+                    SnmpVendorProfiles.parseRadioTelemetry(radioInts, sysDescr, sysName)
+                } else null
+
                 SnmpSnapshot(
                     host = targetHost,
                     sysName = sysName.ifBlank { targetHost },
@@ -502,7 +518,8 @@ object SnmpClient {
                     deviceRole = role,
                     totalRxBps = trafficIfs.sumOf { it.rxBps },
                     totalTxBps = trafficIfs.sumOf { it.txBps },
-                    peakUtilizationPct = trafficIfs.maxOfOrNull { it.utilizationPct } ?: 0.0
+                    peakUtilizationPct = trafficIfs.maxOfOrNull { it.utilizationPct } ?: 0.0,
+                    radioTelemetry = radioTelemetry
                 )
             }
         } catch (e: Exception) {

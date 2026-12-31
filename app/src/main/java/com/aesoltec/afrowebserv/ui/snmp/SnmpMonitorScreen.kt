@@ -40,6 +40,7 @@ import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Router
 import androidx.compose.material.icons.filled.Speed
 import androidx.compose.material.icons.filled.Storage
+import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material.icons.filled.Wifi
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
@@ -98,11 +99,14 @@ import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
+import com.aesoltec.afrowebserv.data.network.SnmpAlertSeverity
 import com.aesoltec.afrowebserv.data.network.SnmpClient
 import com.aesoltec.afrowebserv.data.network.SnmpDeviceRole
 import com.aesoltec.afrowebserv.data.network.SnmpInterfaceMetric
 import com.aesoltec.afrowebserv.data.network.SnmpMonitorStore
+import com.aesoltec.afrowebserv.data.network.SnmpRadioTelemetry
 import com.aesoltec.afrowebserv.data.network.SnmpSnapshot
+import com.aesoltec.afrowebserv.data.network.SnmpThresholdAlert
 import com.aesoltec.afrowebserv.data.network.SnmpVersion
 import com.aesoltec.afrowebserv.data.network.SnmpWatchedDevice
 import com.aesoltec.afrowebserv.ui.theme.AfroBackground
@@ -291,13 +295,15 @@ fun SnmpMonitorScreen(
                     onDeleteDevice = { viewModel.removeDevice(it.host) },
                     onImportSites = { viewModel.importSavedSites() },
                     onOpenDiscover = { showDiscoverDialog = true },
-                    onPollIntervalChange = { viewModel.setPollInterval(it) }
+                    onPollIntervalChange = { viewModel.setPollInterval(it) },
+                    onToggleAutoLogAlerts = { viewModel.toggleAutoLogAlerts() }
                 )
             } else {
                 SnmpDetailTab(
                     device = selectedDevice,
                     snapshot = selectedDevice?.let { state.snapshots[it.host] },
                     history = selectedDevice?.let { state.histories[it.host] } ?: SnmpDeviceSeries(),
+                    deviceAlerts = selectedDevice?.let { d -> state.activeAlerts.filter { it.host == d.host } }.orEmpty(),
                     onPollSingle = { selectedDevice?.let { viewModel.pollSingle(it) } },
                     onPickDevice = { activeTab = 0 }
                 )
@@ -344,7 +350,8 @@ private fun SnmpFleetTab(
     onDeleteDevice: (SnmpWatchedDevice) -> Unit,
     onImportSites: () -> Unit,
     onOpenDiscover: () -> Unit,
-    onPollIntervalChange: (Int) -> Unit
+    onPollIntervalChange: (Int) -> Unit,
+    onToggleAutoLogAlerts: () -> Unit
 ) {
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
@@ -368,6 +375,16 @@ private fun SnmpFleetTab(
             }
         }
 
+        if (state.activeAlerts.isNotEmpty()) {
+            item {
+                SnmpAlertsSummaryBanner(
+                    alerts = state.activeAlerts,
+                    loggedCount = state.loggedAlertsCount,
+                    onOpenAlertDevice = onSelectDevice
+                )
+            }
+        }
+
         item {
             Row(
                 modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
@@ -382,8 +399,18 @@ private fun SnmpFleetTab(
                 OutlinedButton(onClick = onImportSites, modifier = Modifier.testTag("btn_snmp_import_sites")) {
                     Icon(Icons.Default.Router, contentDescription = null, modifier = Modifier.size(16.dp))
                     Spacer(Modifier.width(6.dp))
-                    Text("Importer routeurs", fontSize = 12.sp)
+                    Text("Importer sites", fontSize = 12.sp)
                 }
+                FilterChip(
+                    selected = state.autoLogAlertsToRoom,
+                    onClick = onToggleAutoLogAlerts,
+                    label = { Text(if (state.autoLogAlertsToRoom) "Alertes Room ON" else "Alertes Room OFF", fontSize = 11.sp) },
+                    colors = FilterChipDefaults.filterChipColors(
+                        selectedContainerColor = AfroGreenContainer,
+                        selectedLabelColor = AfroGreenDark
+                    ),
+                    modifier = Modifier.testTag("chip_snmp_autolog_room")
+                )
                 listOf(3, 5, 10, 30).forEach { sec ->
                     FilterChip(
                         selected = state.pollIntervalSec == sec,
@@ -561,6 +588,7 @@ private fun SnmpDetailTab(
     device: SnmpWatchedDevice?,
     snapshot: SnmpSnapshot?,
     history: SnmpDeviceSeries,
+    deviceAlerts: List<SnmpThresholdAlert>,
     onPollSingle: () -> Unit,
     onPickDevice: () -> Unit
 ) {
@@ -626,20 +654,43 @@ private fun SnmpDetailTab(
                         Surface(color = AfroErrorContainer, shape = RoundedCornerShape(10.dp), modifier = Modifier.fillMaxWidth()) {
                             Column(modifier = Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                                 Text(snapshot.errorMessage ?: "Injoignable", fontSize = 11.sp, color = AfroError)
+                                Text(
+                                    text = "Vérifiez UDP/161, le pare-feu et la communauté sur l'équipement (Linux snmpd, Cisco, pfSense, Ubiquiti, switch ou routeur).",
+                                    fontSize = 10.5.sp,
+                                    color = AfroError.copy(alpha = 0.85f)
+                                )
                                 val rosCmd = "/snmp set enabled=yes\n/snmp community set [find default=yes] name=${device.community}"
                                 OutlinedButton(
                                     onClick = {
                                         clipboard.setText(AnnotatedString(rosCmd))
-                                        Toast.makeText(context, "Commande MikroTik SNMP copiée", Toast.LENGTH_SHORT).show()
+                                        Toast.makeText(context, "Exemple RouterOS SNMP copié", Toast.LENGTH_SHORT).show()
                                     }
                                 ) {
                                     Icon(Icons.Default.ContentCopy, contentDescription = null, modifier = Modifier.size(15.dp))
                                     Spacer(Modifier.width(6.dp))
-                                    Text("Copier config MikroTik SNMP", fontSize = 11.sp)
+                                    Text("Copier ex. MikroTik (optionnel)", fontSize = 11.sp)
                                 }
                             }
                         }
                     }
+                }
+            }
+        }
+
+        if (deviceAlerts.isNotEmpty()) {
+            item {
+                SnmpAlertsSummaryBanner(
+                    alerts = deviceAlerts,
+                    loggedCount = 0,
+                    onOpenAlertDevice = {}
+                )
+            }
+        }
+
+        snapshot?.radioTelemetry?.let { radio ->
+            if (radio.hasUsefulMetric) {
+                item {
+                    SnmpRadioTelemetryCard(radio = radio)
                 }
             }
         }
@@ -726,6 +777,130 @@ private fun SnmpDetailTab(
             }
         }
         item { Spacer(Modifier.height(72.dp)) }
+    }
+}
+
+@Composable
+private fun SnmpAlertsSummaryBanner(
+    alerts: List<SnmpThresholdAlert>,
+    loggedCount: Int,
+    onOpenAlertDevice: (String) -> Unit
+) {
+    val hasCritical = alerts.any { it.severity == SnmpAlertSeverity.CRITICAL }
+    val bg = if (hasCritical) AfroErrorContainer else AfroOrange.copy(alpha = 0.14f)
+    val fg = if (hasCritical) AfroError else AfroOrange
+    Card(
+        shape = RoundedCornerShape(14.dp),
+        colors = CardDefaults.cardColors(containerColor = bg),
+        border = BorderStroke(1.dp, fg.copy(alpha = 0.5f)),
+        modifier = Modifier
+            .fillMaxWidth()
+            .testTag("snmp_alerts_banner")
+    ) {
+        Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Icon(Icons.Default.Warning, contentDescription = null, tint = fg, modifier = Modifier.size(18.dp))
+                    Text(
+                        text = "${alerts.size} alerte(s) de seuil SNMP (≥ 2 cycles)",
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = fg
+                    )
+                }
+                if (loggedCount > 0) {
+                    Text(
+                        text = "Room: $loggedCount",
+                        fontFamily = JetBrainsMonoFontFamily,
+                        fontSize = 10.sp,
+                        color = fg
+                    )
+                }
+            }
+            alerts.take(4).forEach { alert ->
+                Surface(
+                    shape = RoundedCornerShape(8.dp),
+                    color = Color.White.copy(alpha = 0.72f),
+                    onClick = { onOpenAlertDevice(alert.host) },
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            text = alert.message,
+                            fontSize = 11.sp,
+                            color = AfroTextInk,
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f)
+                        )
+                        Spacer(Modifier.width(8.dp))
+                        Text(
+                            text = alert.valueText,
+                            fontFamily = JetBrainsMonoFontFamily,
+                            fontSize = 10.5.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = if (alert.severity == SnmpAlertSeverity.CRITICAL) AfroError else AfroOrange
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun SnmpRadioTelemetryCard(radio: SnmpRadioTelemetry) {
+    Card(
+        shape = RoundedCornerShape(14.dp),
+        colors = CardDefaults.cardColors(containerColor = Color.White),
+        border = BorderStroke(1.dp, AfroGreenPrimary.copy(alpha = 0.4f)),
+        modifier = Modifier
+            .fillMaxWidth()
+            .testTag("snmp_radio_telemetry_card")
+    ) {
+        Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Icon(Icons.Default.Wifi, contentDescription = null, tint = AfroGreenPrimary, modifier = Modifier.size(18.dp))
+                    Text("Télémétrie Radio SNMP", fontSize = 13.sp, fontWeight = FontWeight.Bold, color = AfroTextInk)
+                }
+                Surface(color = AfroGreenContainer, shape = RoundedCornerShape(6.dp)) {
+                    Text(
+                        text = radio.vendor.label,
+                        fontSize = 10.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        color = AfroGreenDark,
+                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
+                    )
+                }
+            }
+            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                radio.rssiDbm?.let {
+                    FleetKpiTile("RSSI", "$it dBm", if (it >= -70) AfroSuccess else if (it >= -78) AfroOrange else AfroError, Modifier.weight(1f))
+                }
+                radio.noiseFloorDbm?.let {
+                    FleetKpiTile("Bruit", "$it dBm", AfroInfo, Modifier.weight(1f))
+                }
+                radio.computedSnrDb?.let {
+                    FleetKpiTile("SNR", "$it dB", if (it >= 20) AfroSuccess else AfroOrange, Modifier.weight(1f))
+                }
+                radio.ccqPct?.let {
+                    FleetKpiTile("CCQ", "$it%", if (it >= 80) AfroSuccess else AfroOrange, Modifier.weight(1f))
+                }
+            }
+        }
     }
 }
 

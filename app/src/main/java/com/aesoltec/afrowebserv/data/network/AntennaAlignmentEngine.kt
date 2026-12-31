@@ -375,27 +375,19 @@ object AntennaAlignmentEngine {
         if (cleanHost.isEmpty()) {
             return@withContext null to "Saisissez l'IP de l'antenne, borne Wi-Fi ou passerelle."
         }
-        // Standard + Vendor RF OIDs: Ubiquiti airMAX (41112.1.4.5.1.5 / .7), MikroTik mtxrWlStat (14988.1.1.1.1.1.4), Cambium ePMP (17713.21.1.2.19)
+        // Shared multi-vendor RF OID profiles (Ubiquiti airMAX, Cambium ePMP, Mimosa, OpenWrt, MikroTik)
         val probe = SnmpClient.probeCustomOids(
             host = cleanHost,
             community = community.ifBlank { "public" },
-            subtreeOids = listOf(
-                "1.3.6.1.4.1.41112.1.4.5.1.5", // UBNT StaSignal
-                "1.3.6.1.4.1.41112.1.4.5.1.8", // UBNT NoiseFloor
-                "1.3.6.1.4.1.41112.1.4.5.1.7", // UBNT CCQ
-                "1.3.6.1.4.1.14988.1.1.1.1.1.4", // MikroTik Signal Strength
-                "1.3.6.1.4.1.14988.1.1.1.2.1.3", // MikroTik Reg Signal
-                "1.3.6.1.4.1.17713.21.1.2.19"    // Cambium ePMP RSSI
-            )
+            subtreeOids = SnmpVendorProfiles.allRadioSubtreeOids()
         )
         if (!probe.reachable) {
             return@withContext null to "SNMP injoignable sur $cleanHost:161 (communauté '${community.ifBlank { "public" }}'). Basculez sur « Wi-Fi Appareil » ou activez SNMP sur la CPE."
         }
 
-        val rssiCandidate = probe.valuesByOid.entries.firstOrNull { (_, v) -> v in -120L..-10L }?.value?.toInt()
-        val ccqCandidate = probe.valuesByOid.entries.firstOrNull { (oid, v) ->
-            oid.startsWith("1.3.6.1.4.1.41112.1.4.5.1.7") && v in 0L..100L
-        }?.value?.toInt()
+        val radio = SnmpVendorProfiles.parseRadioTelemetry(probe.valuesByOid, probe.sysDescr, probe.sysName)
+        val rssiCandidate = radio?.rssiDbm
+        val ccqCandidate = radio?.ccqPct
 
         val localWifi = context?.let { readDeviceWifiSignal(it) }
         val finalRssi = rssiCandidate ?: localWifi?.rssiDbm
@@ -408,9 +400,10 @@ object AntennaAlignmentEngine {
             sourceMode = SignalSourceMode.SNMP_CPE,
             targetName = probe.sysName.ifBlank { cleanHost },
             macOrBssid = cleanHost,
-            interfaceName = "SNMP (${probe.responseMs} ms)",
+            interfaceName = radio?.vendor?.label ?: "SNMP (${probe.responseMs} ms)",
             rssiDbm = finalRssi,
-            snrDb = localWifi?.snrDb,
+            snrDb = radio?.computedSnrDb ?: localWifi?.snrDb,
+            noiseFloorDbm = radio?.noiseFloorDbm,
             txCcq = ccqCandidate,
             txRate = if (rssiCandidate != null) "MIB RF" else (localWifi?.txRate ?: "SNMP"),
             rxRate = "${probe.responseMs} ms RTT",

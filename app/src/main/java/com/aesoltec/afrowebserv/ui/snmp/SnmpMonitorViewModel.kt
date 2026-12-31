@@ -11,8 +11,11 @@ import com.aesoltec.afrowebserv.data.network.SnmpDeviceRole
 import com.aesoltec.afrowebserv.data.network.SnmpDiscoveryHit
 import com.aesoltec.afrowebserv.data.network.SnmpMonitorStore
 import com.aesoltec.afrowebserv.data.network.SnmpSnapshot
+import com.aesoltec.afrowebserv.data.network.SnmpThresholdAlert
+import com.aesoltec.afrowebserv.data.network.SnmpThresholdMonitor
 import com.aesoltec.afrowebserv.data.network.SnmpVersion
 import com.aesoltec.afrowebserv.data.network.SnmpWatchedDevice
+import com.aesoltec.afrowebserv.data.telemetry.FieldLogRepository
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.async
@@ -48,7 +51,10 @@ data class SnmpMonitorUiState(
     val isDiscovering: Boolean = false,
     val discoveryProgressText: String = "",
     val discoveryHits: List<SnmpDiscoveryHit> = emptyList(),
-    val statusNotice: String? = null
+    val statusNotice: String? = null,
+    val activeAlerts: List<SnmpThresholdAlert> = emptyList(),
+    val autoLogAlertsToRoom: Boolean = true,
+    val loggedAlertsCount: Int = 0
 ) {
     val onlineCount: Int get() = devices.count { snapshots[it.host]?.reachable == true }
     val avgCpuPct: Int
@@ -75,6 +81,8 @@ class SnmpMonitorViewModel(application: Application) : AndroidViewModel(applicat
     private var liveJob: Job? = null
     private var discoveryJob: Job? = null
     private val maxHistoryPoints = 30
+    private val fieldLogRepo = FieldLogRepository.getInstance(application)
+    private var alertStreaks: Map<String, Int> = emptyMap()
 
     init {
         val loaded = SnmpMonitorStore.loadDevices(application)
@@ -115,6 +123,76 @@ class SnmpMonitorViewModel(application: Application) : AndroidViewModel(applicat
         _uiState.update { it.copy(pollIntervalSec = safe) }
     }
 
+    fun toggleAutoLogAlerts() {
+        _uiState.update { it.copy(autoLogAlertsToRoom = !it.autoLogAlertsToRoom) }
+    }
+
+    private fun processThresholdsForPoll(
+        results: List<Pair<String, SnmpSnapshot>>
+    ) {
+        val devicesByHost = _uiState.value.devices.associateBy { it.host }
+        var streaks = alertStreaks
+        val newlyTriggeredAll = mutableListOf<SnmpThresholdAlert>()
+        val updatedActiveByHost = _uiState.value.activeAlerts.groupBy { it.host }.toMutableMap()
+
+        results.forEach { (host, snap) ->
+            val label = devicesByHost[host]?.label ?: snap.sysName.ifBlank { host }
+            val eval = SnmpThresholdMonitor.evaluate(
+                host = host,
+                deviceLabel = label,
+                snapshot = snap,
+                previousStreaks = streaks
+            )
+            streaks = eval.updatedStreaks
+            if (eval.activeAlerts.isEmpty()) {
+                updatedActiveByHost.remove(host)
+            } else {
+                updatedActiveByHost[host] = eval.activeAlerts
+            }
+            newlyTriggeredAll += eval.newlyTriggeredAlerts
+        }
+
+        alertStreaks = streaks
+        val mergedActive = updatedActiveByHost.values.flatten()
+            .sortedByDescending { it.severity == com.aesoltec.afrowebserv.data.network.SnmpAlertSeverity.CRITICAL }
+
+        val shouldLog = _uiState.value.autoLogAlertsToRoom && newlyTriggeredAll.isNotEmpty()
+        _uiState.update { state ->
+            state.copy(
+                activeAlerts = mergedActive,
+                loggedAlertsCount = if (shouldLog) state.loggedAlertsCount + newlyTriggeredAll.size else state.loggedAlertsCount,
+                statusNotice = if (shouldLog) {
+                    "${newlyTriggeredAll.size} alerte(s) SNMP archivée(s) dans le journal Room."
+                } else state.statusNotice
+            )
+        }
+
+        if (shouldLog) {
+            val snapsByHost = results.toMap()
+            viewModelScope.launch(Dispatchers.IO) {
+                newlyTriggeredAll.forEach { alert ->
+                    val snap = snapsByHost[alert.host]
+                    val iface = alert.interfaceName?.let { n -> snap?.interfaces?.firstOrNull { it.name == n } }
+                    runCatching {
+                        fieldLogRepo.logSnmpAlert(
+                            siteId = "snmp_${alert.host}",
+                            siteName = alert.deviceLabel,
+                            targetHost = alert.host,
+                            severity = alert.severity.label,
+                            metric = alert.metric.label,
+                            interfaceName = alert.interfaceName,
+                            valueText = alert.valueText,
+                            summary = alert.message,
+                            rssiDbm = snap?.radioTelemetry?.rssiDbm,
+                            errorRatePerSec = iface?.errorRatePerSec,
+                            utilizationPct = iface?.utilizationPct
+                        )
+                    }
+                }
+            }
+        }
+    }
+
     fun addOrUpdateDevice(device: SnmpWatchedDevice) {
         val cleanHost = device.host.trim()
         if (cleanHost.isEmpty()) return
@@ -140,11 +218,13 @@ class SnmpMonitorViewModel(application: Application) : AndroidViewModel(applicat
     fun removeDevice(host: String) {
         val updated = _uiState.value.devices.filterNot { it.host == host }
         SnmpMonitorStore.saveDevices(getApplication(), updated)
+        alertStreaks = alertStreaks.filterKeys { !it.startsWith("$host|") }
         _uiState.update { state ->
             state.copy(
                 devices = updated,
                 snapshots = state.snapshots - host,
                 histories = state.histories - host,
+                activeAlerts = state.activeAlerts.filterNot { it.host == host },
                 selectedHost = if (state.selectedHost == host) updated.firstOrNull()?.host else state.selectedHost
             )
         }
@@ -249,6 +329,7 @@ class SnmpMonitorViewModel(application: Application) : AndroidViewModel(applicat
                     isPolling = false
                 )
             }
+            processThresholdsForPoll(results)
         }
     }
 
@@ -270,6 +351,7 @@ class SnmpMonitorViewModel(application: Application) : AndroidViewModel(applicat
                 }
                 state.copy(snapshots = newSnaps, histories = newHist)
             }
+            processThresholdsForPoll(listOf(device.host to snap))
         }
     }
 

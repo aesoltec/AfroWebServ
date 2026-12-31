@@ -150,6 +150,41 @@ class FieldLogRepository(private val dao: FieldMetricDao) {
         )
     }
 
+    suspend fun logSnmpAlert(
+        siteId: String,
+        siteName: String,
+        targetHost: String,
+        severity: String,
+        metric: String,
+        interfaceName: String?,
+        valueText: String,
+        summary: String,
+        rssiDbm: Int? = null,
+        errorRatePerSec: Double? = null,
+        utilizationPct: Double? = null
+    ): Long {
+        val details = JSONObject().apply {
+            put("severity", severity)
+            put("metric", metric)
+            if (!interfaceName.isNullOrBlank()) put("interface", interfaceName)
+            put("value", valueText)
+            errorRatePerSec?.let { put("errorRatePerSec", it) }
+            utilizationPct?.let { put("utilizationPct", it) }
+        }
+        return dao.insertMetric(
+            FieldMetricEntity(
+                siteId = siteId,
+                siteName = siteName.ifBlank { targetHost },
+                category = FieldMetricCategory.SNMP_ALERT,
+                targetHost = targetHost,
+                rssiDbm = rssiDbm,
+                summary = "[$severity · $metric] $summary",
+                detailsJson = details.toString(),
+                syncStatus = FieldSyncStatus.PENDING
+            )
+        )
+    }
+
     suspend fun markBatchSynced(ids: List<Long>) {
         if (ids.isEmpty()) return
         dao.markSynced(ids, System.currentTimeMillis())

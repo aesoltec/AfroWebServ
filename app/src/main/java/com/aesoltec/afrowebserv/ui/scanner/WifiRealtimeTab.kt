@@ -261,6 +261,15 @@ fun WifiRealtimeTabContent(
             }
         }
 
+        // 4b. Universal Wi-Fi Channel Congestion Analyzer (2.4 / 5 / 6 GHz — INNOV-16)
+        item {
+            WifiChannelAnalyzerCard(
+                accessPoints = snap.accessPoints,
+                connected = conn,
+                selectedBandFilter = uiState.wifiBandFilter
+            )
+        }
+
         // 5. Nearby Access Points List
         if (filteredAps.isEmpty()) {
             item {
