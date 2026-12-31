@@ -421,6 +421,8 @@ internal fun FindingsAndComplianceTab(
     onExportSarif: () -> Unit,
     onExportMarkdown: () -> Unit,
     onExportFindingsCsv: () -> Unit,
+    onExportPdf: () -> Unit,
+    onSharePdf: () -> Unit,
     onUpdateMetadata: (String, String) -> Unit,
     onUpdateCheckStatus: (String, CheckStatus) -> Unit,
     onUpdateCheckNote: (String, String) -> Unit,
@@ -469,10 +471,18 @@ internal fun FindingsAndComplianceTab(
                                 Text("SARIF", fontSize = 11.sp)
                             }
                             Button(onClick = onExportMarkdown, colors = ButtonDefaults.buttonColors(containerColor = AfroGreenPrimary), modifier = Modifier.weight(1f).height(48.dp).testTag("btn_export_markdown")) {
-                                Text("Rapport MD", fontSize = 11.sp)
+                                Text("Markdown", fontSize = 11.sp)
                             }
                             OutlinedButton(onClick = onExportFindingsCsv, modifier = Modifier.weight(1f).height(48.dp).testTag("btn_export_findings_csv")) {
                                 Text("CSV", fontSize = 11.sp)
+                            }
+                        }
+                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            Button(onClick = onExportPdf, colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFB71C1C)), modifier = Modifier.weight(1f).height(48.dp).testTag("btn_export_audit_pdf")) {
+                                Text("Enregistrer PDF A4", fontSize = 11.sp)
+                            }
+                            OutlinedButton(onClick = onSharePdf, modifier = Modifier.weight(1f).height(48.dp).testTag("btn_share_audit_pdf")) {
+                                Text("Partager PDF", fontSize = 11.sp)
                             }
                         }
                         LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {

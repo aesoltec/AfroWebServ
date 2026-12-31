@@ -16,6 +16,10 @@
    - Ne jamais casser la compatibilité du format coffre-fort `.aws` (`VaultCrypto.kt`, en-tête `AWS1`) ni des instances Mikhmon existantes dans `filesDir/htdocs`.
 3. **Traçabilité obligatoire** :
    - À chaque tâche traitée, mettre à jour son statut dans le tableau de suivi (`[ ]` → `[x]`) et ajouter une entrée structurée dans le **Journal des modifications** (section 7) précisant : date, ID de tâche, fichiers modifiés, résumé des changements, et résultat de compilation/tests.
+4. **Règle d’universalité des outils (Prioritaire)** :
+   - **Ne jamais se focaliser uniquement sur MikroTik pour développer les outils d'audit, de diagnostic ou de réseau.**
+   - Tous les nouveaux outils doivent être **universels, multi-constructeurs et agnostiques de l'OS/équipement cible** (serveurs Linux/Windows/BSD, API & Web HTTPS, pare-feux pfSense/OPNsense/Cisco/Fortinet, bornes Ubiquiti/OpenWrt, switches, IoT, etc.).
+   - RouterOS/MikroTik ne doit rester qu'un connecteur ou un profil optionnel parmi d'autres, jamais une dépendance obligatoire ou l'axe central d'un outil.
 
 ---
 
@@ -548,6 +552,48 @@ Les fonctionnalités actuelles couvrent déjà Mikhmon local, l’API RouterOS, 
 
 ---
 
+## Lot 11 — Boîte à Outils Défensive & Diagnostique (Suivi progressif)
+
+> **Périmètre de sécurité strict** : Ce lot regroupe exclusivement les capacités **défensives, d’audit autorisé et de diagnostic réseau/infrastructure** intégrables dans AfroWebServ (Kotlin natif pur / API RouterOS / analyse passive / passerelle d’audit autorisée). Les outils purement offensifs, d’exploitation, de force brute, de cassage hors-ligne ou de capture MitM sont exclus du périmètre applicatif.
+
+### `DEF-01` — Scanner TCP & Bannières limité en débit (`ServiceExposureEngine`)
+- **Portée** : Découverte de ports autorisés par le périmètre (`ScopePolicyValidator`) et lecture passive de bannières pour inventaire d’exposition.
+- **Implémentation** : `ServiceExposureEngine.kt` + import depuis `PortScanSnapshotStore` / `ScannerEngine`.
+
+### `DEF-02` — Inspecteur Passif HTTP/TLS & En-têtes (`HttpSecurityHeaderAuditor`, `InfraAndTlsAuditEngine`)
+- **Portée** : Contrôle des en-têtes de sécurité HTTP (HSTS, CSP, XFO, CORS), validation de chaîne/protocoles TLS, récursion DNS UDP/53 et communautés SNMP par défaut (`public`/`private`) en lecture seule.
+- **Implémentation** : `HttpSecurityHeaderAuditor.kt`, `InfraAndTlsAuditEngine.kt`.
+
+### `DEF-03` — MikroTik Security Guardian & Validateur anti-SSRF (`ScopePolicyValidator`, `MikroTikSecurityGuardian`)
+- **Portée** : Audit de configuration RouterOS en lecture seule (API `8728`/`8729` ou export `.rsc` hors-ligne), génération d’aperçu de durcissement et garde SSRF/CIDR stricte avant toute connexion réseau.
+- **Implémentation** : `ScopePolicyValidator.kt`, `MikroTikSecurityGuardian.kt`.
+
+### `DEF-04` — Persistance Room v2 chiffrée, Workflow Constats & Import/Export SARIF 2.1.0
+- **Portée** : Stockage chiffré des périmètres (`audit_scopes`), déduplication et cycle de vie des constats (`security_findings`), snapshots Avant/Après et exports Markdown / CSV / SARIF 2.1.0 avec expurgation des secrets.
+- **Implémentation** : `SecurityAssessmentEntities.kt`, `SecurityAssessmentDao.kt`, `SarifAndReportExporter.kt`, `RemoteAuditJobClient.kt`.
+
+### `DEF-05` — Testeur de Sockets TCP/UDP diagnostique & Écouteur non privilégié (`DiagnosticSocketEngine`)
+- **Portée** : Échanges TCP/UDP diagnostiques (texte UTF-8 / `\r\n` ou hexadécimal) bornés par `ScopePolicyValidator` et écouteur TCP ponctuel sur port non privilégié (`>= 1024`) pour tests de règles NAT/pare-feu.
+- **Implémentation** : `DiagnosticSocketEngine.kt`, onglet *Sockets & PCAP* dans `SecurityAssessmentDiagnosticsTab.kt`.
+
+### `DEF-06` — Inspecteur & Dissecteur `.pcap` hors-ligne (`PcapInspectorEngine`)
+- **Portée** : Analyse binaire pur Kotlin de captures `libpcap` (Ethernet / 802.1Q / SLL / Raw IP, IPv4/IPv6, TCP/HTTP, UDP/DNS/DHCP/SNMP/MNDP) importées via SAF, plus export `.pcap` d’un échange socket diagnostique.
+- **Implémentation** : `PcapInspectorEngine.kt`, `SecurityAssessmentDiagnosticsTab.kt`.
+
+### `DEF-07` — Générateur de Rapports d'Audit PDF A4 natif (`SecurityAuditPdfExporter`)
+- **Portée** : Production multi-pages au format A4 (`android.graphics.pdf.PdfDocument`) incluant score global, confiance, contrôles manquants et constats expurgés, partageable via `FileProvider` ou enregistrable via SAF.
+- **Implémentation** : `SecurityAuditPdfExporter.kt`, boutons PDF dans `SecurityAssessmentCoreTabs.kt`.
+
+### `DEF-08` — Dissecteur PCAP Multi-Sources & Export CSV Filtré (`PcapInspectorEngine`)
+- **Portée** : Filtrage interactif multi-critères (protocole, IP source/destination, port, mot-clé applicatif) sur toute capture `.pcap` standard (Wireshark, `tcpdump`, `tshark`, Linux, pare-feux, routeurs ou sockets locaux) et export CSV protégé CWE-1236 via `CsvUtils.quote()`.
+- **Implémentation** : `PcapInspectorEngine.kt` (`filterPackets`, `exportDissectedPacketsCsv`), onglet *Sockets & PCAP* (`SecurityAssessmentDiagnosticsTab.kt`).
+
+### `DEF-09` — Corrélation Multi-Contrôles Universelle (Hôte / Infra -> Snapshot -> PDF)
+- **Portée** : Enchaînement guidé 100 % universel et agnostique (Linux, Windows, BSD, Cisco, Ubiquiti, pfSense, OpenWrt, MikroTik, serveurs Web/API) en 5 étapes (`lan`, `ports`, `infra`, `http`, `snapshot`) vers un instantané Room horodaté et un rapport PDF A4 consolidé.
+- **Implémentation** : `UniversalPostureCorrelationEngine.kt`, `SecurityAssessmentViewModel.runSitePostureCorrelation()`, carte de corrélation universelle dans `ScoreAndMapTab` (`SecurityAssessmentFrameworkTabs.kt`).
+
+---
+
 ## Journal des modifications (À remplir par le LLM Codeur)
 
 ### Tableau de suivi des tâches
@@ -616,6 +662,15 @@ Les fonctionnalités actuelles couvrent déjà Mikhmon local, l’API RouterOS, 
 | `AUDIT-19` | Audit/Traçabilité | `[x]` Terminé | 2026-12-30 | `RouterHealthViewModel:324` corrigé (`useTls`), SNMP & **30/30 tests** documentés |
 | `AUDIT-20` | Audit/Sécu | `[~]` Partiel | 2026-12-30 | `CsvUtils` + `sensitiveKeys`/suffixes étendus + `/system/backup/save` `aes-sha256` ; `.rsc` locaux chiffrés restants |
 | `AUDIT-21` | Audit/Fiabilité | `[x]` Terminé | 2026-12-30 | `try/finally { destroy() }` `traceFromDevice`, garde IP `traceFromRouter`, regex IPv6 & reco `api-ssl` (8729) |
+| `DEF-01` | Sécurité / Diagnostic | `[x]` Terminé | 2026-12-30 | Scanner TCP & bannières limité en débit (`ServiceExposureEngine`) avec garde périmètre |
+| `DEF-02` | Sécurité / Diagnostic | `[x]` Terminé | 2026-12-30 | Inspecteur passif HTTP/TLS, récursion DNS & SNMP lecture seule (`HttpSecurityHeaderAuditor`, `InfraAndTlsAuditEngine`) |
+| `DEF-03` | Sécurité / Diagnostic | `[x]` Terminé | 2026-12-30 | MikroTik Security Guardian (API / `.rsc` hors-ligne) & validateur anti-SSRF (`ScopePolicyValidator`) |
+| `DEF-04` | Sécurité / Diagnostic | `[x]` Terminé | 2026-12-30 | Room v2 (`audit_scopes`, `security_findings`, `security_snapshots`), expurgation secrets & SARIF 2.1.0 |
+| `DEF-05` | Sécurité / Diagnostic | `[x]` Terminé | 2026-12-31 | Testeur sockets TCP/UDP (texte/hex) + écouteur TCP non privilégié `>= 1024` (`DiagnosticSocketEngine`) |
+| `DEF-06` | Sécurité / Diagnostic | `[x]` Terminé | 2026-12-31 | Inspecteur & dissecteur `.pcap` pur Kotlin (`libpcap`, Ethernet/SLL/Raw, HTTP/DNS) + export `.pcap` |
+| `DEF-07` | Sécurité / Diagnostic | `[x]` Terminé | 2026-12-31 | Exporteur PDF A4 natif `PdfDocument` (`SecurityAuditPdfExporter`) via `FileProvider` et SAF |
+| `DEF-08` | Sécurité / Diagnostic | `[x]` Terminé | 2026-12-31 | Dissecteur PCAP multi-sources universel (`filterPackets` & `exportDissectedPacketsCsv` CWE-1236) |
+| `DEF-09` | Sécurité / Diagnostic | `[x]` Terminé | 2026-12-31 | Corrélation multi-contrôles universelle (`UniversalPostureCorrelationEngine` 5 étapes LAN -> Ports -> Infra -> HTTP -> Snapshot/PDF) |
 
 ---
 
@@ -855,5 +910,32 @@ Les fonctionnalités actuelles couvrent déjà Mikhmon local, l’API RouterOS, 
   - Build (`compile_applet` & `./gradlew :app:assembleDebug --console=plain`) : **OK** — `/apk/AfroWebServ-v10.10.apk` généré (33 Mo).
   - Tests unitaires (`./gradlew :app:testDebugUnitTest --console=plain`) : **OK — 49/49 tests passés** (0 échec, 0 ignoré, 0 erreur).
 
+#### [2026-12-31] — Lot / Tâches : `DEF-05`, `DEF-06`, `DEF-07` (Testeur Sockets TCP/UDP, Inspecteur `.pcap`, PDF A4 natif, suivi `DEF-01..09`) & `v10.11`
+- **Fichiers modifiés / créés** :
+  - `data/security/assessment/DiagnosticSocketEngine.kt` (`DEF-05`) : client diagnostique TCP/UDP validé par `ScopePolicyValidator` (anti-SSRF), encodage UTF-8/`\r\n` et hexadécimal, formatage ASCII/HEX et écouteur TCP ponctuel non privilégié (`>= 1024`).
+  - `data/security/assessment/PcapInspectorEngine.kt` (`DEF-06`) : dissecteur `libpcap` pur Kotlin (petit/grand boutisme, µs/ns, Ethernet/802.1Q/SLL/Raw IP, IPv4/IPv6, TCP/HTTP, UDP/DNS/DHCP/SNMP/MNDP), correction lecture relative `ByteBuffer` des en-têtes de paquets, et générateur `.pcap` à partir d’un échange socket local.
+  - `data/security/assessment/SecurityAuditPdfExporter.kt` (`DEF-07`) : exporteur PDF A4 multi-pages via `android.graphics.pdf.PdfDocument` (entête AESOLTEC, score global, confiance, contrôles manquants et constats expurgés) vers `cacheDir/reports/` (`FileProvider`) ou `OutputStream` SAF.
+  - `ui/security/SecurityAssessmentDiagnosticsTab.kt`, `SecurityAssessmentCoreTabs.kt`, `SecurityAssessmentScreen.kt`, `SecurityAssessmentViewModel.kt` : ajout de l’onglet **Sockets & PCAP** (7e onglet), lanceurs SAF `.pcap` / `.pdf` et boutons **Enregistrer PDF A4** / **Partager PDF**.
+  - `mission/mission.md` : ajout du **Lot 11 (`DEF-01..DEF-09`)** traçant les outils défensifs & diagnostiques cochés au fur et à mesure.
+  - `app/build.gradle.kts` : passage à `versionCode = 43`, `versionName = "10.11"` (export automatique `/apk/AfroWebServ-v10.11.apk`).
+  - `app/src/test/java/com/aesoltec/afrowebserv/data/security/assessment/DiagnosticSocketAndPcapTest.kt` : 4 tests unitaires JUnit 4 (encodage/hex, blocage SSRF `127.0.0.1` et ports `< 1024`, roundtrip PCAP HTTP, dissection DNS `wifi.zone` et rejet en-têtes malformés).
+- **Vérifications exécutées** :
+  - Build (`compile_applet` & `./gradlew :app:assembleDebug --console=plain`) : **OK** — `/apk/AfroWebServ-v10.11.apk` généré.
+  - Tests unitaires (`./gradlew :app:testDebugUnitTest --console=plain`) : **OK — 53/53 tests passés** (0 échec, 0 ignoré, 0 erreur).
+- **Points d’attention / Reste à faire** :
+  - Prochaines étapes défensives cochables : `DEF-08` (capture PCAP directe depuis RouterOS `/tool sniffer`) et `DEF-09` (corrélation multi-contrôles de posture par site).
 
-
+#### [2026-12-31] — Lot / Tâches : Refonte universelle `DEF-08` & `DEF-09` (Règle n°4 anti-dépendance MikroTik) & `v10.13`
+- **Fichiers modifiés / créés** :
+  - `mission/mission.md` : ajout de la **Règle impérative n°4** interdisant de centrer le développement des outils sur MikroTik ; tous les outils doivent rester universels et multi-constructeurs/multi-OS.
+  - Suppression des modules centrés MikroTik (`RouterSnifferPcapBridge.kt`, `SitePostureCorrelationEngine.kt`, `RouterSnifferAndCorrelationTest.kt`).
+  - `data/security/assessment/UniversalPostureCorrelationEngine.kt` (`DEF-09`) : orchestrateur universel en 5 étapes (`lan`, `ports`, `infra`, `http`, `snapshot`) indépendant du constructeur ou de l’OS (Linux, Windows, BSD, Cisco, Ubiquiti, pfSense, OpenWrt, MikroTik, Web/API), avec résolution générique de cible (`resolveTargetHost`), progression et synthèse consolidée.
+  - `data/security/assessment/PcapInspectorEngine.kt` (`DEF-08`) : ajout de `filterPackets()` (protocole + IP/port/mot-clé) et `exportDissectedPacketsCsv()` (protégé CWE-1236 via `CsvUtils.quote()`) pour tout fichier `.pcap` multi-sources (Wireshark, `tcpdump`, `tshark`, pare-feux, serveurs ou sockets locaux).
+  - `ui/security/SecurityAssessmentViewModel.kt`, `SecurityAssessmentDiagnosticsTab.kt`, `SecurityAssessmentFrameworkTabs.kt`, `SecurityAssessmentScreen.kt` : retrait du panneau `/tool sniffer` MikroTik, ajout des filtres PCAP par protocole/requête + export CSV dans *Sockets & PCAP*, et carte **Audit Multi-Contrôles Universel (Hôte / Infra)** dans *Score & Carte*.
+  - `app/build.gradle.kts` : passage à `versionCode = 45`, `versionName = "10.13"` (export automatique `/apk/AfroWebServ-v10.13.apk`).
+  - `app/src/test/java/com/aesoltec/afrowebserv/data/security/assessment/UniversalCorrelationAndPcapFilterTest.kt` : 3 tests unitaires JUnit 4 (filtrage PCAP multi-critères, neutralisation CWE-1236 dans l’export CSV, résolution cible/progression/synthèse de `UniversalPostureCorrelationEngine`).
+- **Vérifications exécutées** :
+  - Build (`compile_applet` & `./gradlew :app:assembleDebug --console=plain`) : **OK** — `/apk/AfroWebServ-v10.13.apk` généré.
+  - Tests unitaires (`./gradlew :app:testDebugUnitTest --console=plain`) : **OK — 56/56 tests passés** (0 échec, 0 ignoré, 0 erreur).
+- **Points d’attention / Reste à faire** :
+  - Lot 11 (`DEF-01` à `DEF-09`) complété selon une approche universelle ; les chantiers transverses restants (`PLAY-02`, `PLAY-03`, `ARCH-01..03`) restent suivis dans le tableau général.

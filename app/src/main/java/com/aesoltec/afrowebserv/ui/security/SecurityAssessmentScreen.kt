@@ -1,5 +1,6 @@
 package com.aesoltec.afrowebserv.ui.security
 
+import android.content.Intent
 import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -42,6 +43,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -74,6 +76,7 @@ fun SecurityAssessmentScreen(
     modifier: Modifier = Modifier
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
+    val context = LocalContext.current
     var activeTab by remember { mutableIntStateOf(0) }
 
     val openSarifLauncher = rememberLauncherForActivityResult(
@@ -88,12 +91,31 @@ fun SecurityAssessmentScreen(
         if (uri != null) viewModel.loadRscFromUri(uri)
     }
 
+    val openPcapLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenDocument()
+    ) { uri: Uri? ->
+        if (uri != null) viewModel.importPcapFromUri(uri)
+    }
+
+    val savePcapLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.CreateDocument("application/vnd.tcpdump.pcap")
+    ) { uri: Uri? ->
+        if (uri != null) viewModel.saveLastSocketPcapToUri(uri)
+    }
+
+    val savePdfLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.CreateDocument("application/pdf")
+    ) { uri: Uri? ->
+        if (uri != null) viewModel.saveAuditPdfToUri(uri)
+    }
+
     val tabTitles = listOf(
         "Score & Carte",
         "Périmètre & Worker",
         "MikroTik Guardian",
         "Exposition & Infra",
         "HTTP & Mots passe",
+        "Sockets & PCAP",
         "Constats & Conformité"
     )
 
@@ -227,6 +249,13 @@ fun SecurityAssessmentScreen(
                     onAuditHost = { host ->
                         viewModel.jumpToAuditHost(host)
                         activeTab = 3
+                    },
+                    onRunSiteCorrelation = { viewModel.runSitePostureCorrelation() },
+                    onExportPdf = { savePdfLauncher.launch("rapport-audit-afrowebserv.pdf") },
+                    onSharePdf = {
+                        viewModel.shareAuditPdf { intent ->
+                            context.startActivity(Intent.createChooser(intent, "Partager rapport PDF"))
+                        }
                     }
                 )
                 1 -> ScopeAndWorkerTab(
@@ -268,7 +297,19 @@ fun SecurityAssessmentScreen(
                     onGeneratorOptionsChange = { l, s -> viewModel.updateGeneratorOptions(l, s) },
                     onRegeneratePassword = { viewModel.regeneratePassword() }
                 )
-                5 -> FindingsAndComplianceTab(
+                5 -> SocketsAndPcapTab(
+                    uiState = uiState,
+                    onSocketFieldsChange = { h, p, pr, pay, hex -> viewModel.updateSocketFields(h, p, pr, pay, hex) },
+                    onRunSocketExchange = { viewModel.runSocketExchange() },
+                    onListenPortChange = { viewModel.updateTcpListenPort(it) },
+                    onStartTcpListener = { viewModel.startSingleTcpListener() },
+                    onInspectSocketAsPcap = { viewModel.inspectLastSocketAsPcap() },
+                    onExportSocketPcap = { savePcapLauncher.launch("afrowebserv-diag.pcap") },
+                    onImportPcapFile = { openPcapLauncher.launch(arrayOf("*/*")) },
+                    onPcapFilterChange = { proto, query -> viewModel.updatePcapFilters(proto, query) },
+                    onExportPcapCsv = { onExportCsv(viewModel.buildPcapCsvExport(), "paquets-pcap.csv") }
+                )
+                6 -> FindingsAndComplianceTab(
                     uiState = uiState,
                     onUpdateFindingState = { id, st -> viewModel.updateFindingWorkflow(id, st) },
                     onDeleteFinding = { viewModel.deleteFinding(it) },
@@ -276,6 +317,12 @@ fun SecurityAssessmentScreen(
                     onExportSarif = { onExportJson(viewModel.buildFindingsSarif(), "afrowebserv-audit.sarif.json") },
                     onExportMarkdown = { onExportTxt(viewModel.buildMarkdownAuditReport(), "rapport-audit-securite.md") },
                     onExportFindingsCsv = { onExportCsv(viewModel.buildFindingsCsv(), "constats-securite.csv") },
+                    onExportPdf = { savePdfLauncher.launch("rapport-audit-afrowebserv.pdf") },
+                    onSharePdf = {
+                        viewModel.shareAuditPdf { intent ->
+                            context.startActivity(Intent.createChooser(intent, "Partager rapport PDF"))
+                        }
+                    },
                     onUpdateMetadata = { s, a -> viewModel.updateMetadata(s, a) },
                     onUpdateCheckStatus = { id, st -> viewModel.updateCheckStatus(id, st) },
                     onUpdateCheckNote = { id, n -> viewModel.updateCheckNote(id, n) },

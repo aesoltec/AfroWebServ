@@ -20,14 +20,19 @@ import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.CloudUpload
 import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.Error
 import androidx.compose.material.icons.filled.FileOpen
 import androidx.compose.material.icons.filled.Hub
+import androidx.compose.material.icons.filled.PictureAsPdf
+import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Router
 import androidx.compose.material.icons.filled.Save
 import androidx.compose.material.icons.filled.Security
+import androidx.compose.material.icons.filled.Share
 import androidx.compose.material.icons.filled.Verified
 import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material3.Button
@@ -63,6 +68,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.aesoltec.afrowebserv.data.security.assessment.CorrelationStepStatus
 import com.aesoltec.afrowebserv.data.security.assessment.GuardianProfile
 import com.aesoltec.afrowebserv.data.security.assessment.SecurityPostureScorer
 import com.aesoltec.afrowebserv.ui.theme.AfroError
@@ -88,7 +94,10 @@ internal fun ScoreAndMapTab(
     uiState: SecurityAssessmentUiState,
     onSaveSnapshot: () -> Unit,
     onDeleteSnapshot: (Long) -> Unit,
-    onAuditHost: (String) -> Unit
+    onAuditHost: (String) -> Unit,
+    onRunSiteCorrelation: () -> Unit,
+    onExportPdf: () -> Unit,
+    onSharePdf: () -> Unit
 ) {
     val unified = uiState.unifiedScore
     val hosts = uiState.latestScanSession?.hosts.orEmpty()
@@ -167,6 +176,90 @@ internal fun ScoreAndMapTab(
                                 unified.missingControls.forEach { m ->
                                     Text("• $m", fontSize = 11.sp, color = AfroTextInk)
                                 }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        // 1b. Multi-Control Site Posture Correlation (DEF-09)
+        item {
+            val corr = uiState.siteCorrelation
+            Card(
+                shape = RoundedCornerShape(16.dp),
+                colors = CardDefaults.cardColors(containerColor = Color.White),
+                border = BorderStroke(1.dp, AfroOutline)
+            ) {
+                Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text("Audit Multi-Contrôles Universel (Hôte / Infra)", fontWeight = FontWeight.Bold, color = AfroTextInk)
+                    Text(
+                        "Enchaîne automatiquement sur tout équipement : Inventaire LAN -> Ports TCP -> TLS/DNS/SNMP -> En-têtes HTTP -> Snapshot Room & PDF.",
+                        fontSize = 11.sp,
+                        color = AfroTextMuted
+                    )
+                    Button(
+                        onClick = onRunSiteCorrelation,
+                        enabled = !corr.isRunning,
+                        colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFB71C1C)),
+                        modifier = Modifier.fillMaxWidth().height(48.dp).testTag("btn_run_site_correlation")
+                    ) {
+                        if (corr.isRunning) {
+                            CircularProgressIndicator(modifier = Modifier.size(18.dp), color = Color.White, strokeWidth = 2.dp)
+                            Spacer(Modifier.width(8.dp))
+                            Text("Corrélation sur ${corr.targetLabel}...")
+                        } else {
+                            Icon(Icons.Default.PlayArrow, contentDescription = null, modifier = Modifier.size(18.dp))
+                            Spacer(Modifier.width(6.dp))
+                            Text("Lancer corrélation site complète")
+                        }
+                    }
+
+                    if (corr.isRunning || corr.completedAtMs != null) {
+                        LinearProgressIndicator(
+                            progress = { corr.progressFraction },
+                            color = AfroGreenPrimary,
+                            modifier = Modifier.fillMaxWidth().height(6.dp)
+                        )
+                        corr.steps.forEach { st ->
+                            Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
+                                when (st.status) {
+                                    CorrelationStepStatus.DONE -> Icon(Icons.Default.CheckCircle, contentDescription = null, tint = AfroSuccess, modifier = Modifier.size(15.dp))
+                                    CorrelationStepStatus.FAILED -> Icon(Icons.Default.Error, contentDescription = null, tint = AfroError, modifier = Modifier.size(15.dp))
+                                    CorrelationStepStatus.RUNNING -> CircularProgressIndicator(modifier = Modifier.size(14.dp), strokeWidth = 2.dp, color = AfroInfo)
+                                    CorrelationStepStatus.SKIPPED -> Icon(Icons.Default.Warning, contentDescription = null, tint = AfroOrange, modifier = Modifier.size(15.dp))
+                                    CorrelationStepStatus.PENDING -> Icon(Icons.Default.Security, contentDescription = null, tint = AfroTextMuted, modifier = Modifier.size(15.dp))
+                                }
+                                Spacer(Modifier.width(6.dp))
+                                Text(st.label, fontSize = 11.sp, color = AfroTextInk, modifier = Modifier.weight(1f))
+                                if (st.detail.isNotBlank()) {
+                                    Text(st.detail, fontSize = 10.sp, color = AfroTextMuted)
+                                }
+                            }
+                        }
+                    }
+
+                    if (corr.consolidatedSummary.isNotBlank()) {
+                        Surface(color = AfroSuccessContainer, shape = RoundedCornerShape(10.dp), modifier = Modifier.fillMaxWidth()) {
+                            Text(corr.consolidatedSummary, fontSize = 11.sp, color = AfroTextInk, modifier = Modifier.padding(10.dp))
+                        }
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            OutlinedButton(
+                                onClick = onExportPdf,
+                                modifier = Modifier.weight(1f).height(48.dp).testTag("btn_corr_save_pdf")
+                            ) {
+                                Icon(Icons.Default.PictureAsPdf, contentDescription = null, tint = Color(0xFFB71C1C), modifier = Modifier.size(16.dp))
+                                Spacer(Modifier.width(6.dp))
+                                Text("Enregistrer PDF", fontSize = 11.sp)
+                            }
+                            Button(
+                                onClick = onSharePdf,
+                                colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFB71C1C)),
+                                modifier = Modifier.weight(1f).height(48.dp).testTag("btn_corr_share_pdf")
+                            ) {
+                                Icon(Icons.Default.Share, contentDescription = null, modifier = Modifier.size(16.dp))
+                                Spacer(Modifier.width(6.dp))
+                                Text("Partager PDF", fontSize = 11.sp)
                             }
                         }
                     }

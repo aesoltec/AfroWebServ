@@ -1,6 +1,7 @@
 package com.aesoltec.afrowebserv.ui.security
 
 import android.app.Application
+import android.content.Intent
 import android.net.Uri
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
@@ -14,6 +15,9 @@ import com.aesoltec.afrowebserv.data.security.assessment.CheckStatus
 import com.aesoltec.afrowebserv.data.security.assessment.ComplianceCheckItem
 import com.aesoltec.afrowebserv.data.security.assessment.ComplianceChecklistEngine
 import com.aesoltec.afrowebserv.data.security.assessment.ComplianceScoreSummary
+import com.aesoltec.afrowebserv.data.security.assessment.CorrelationStepItem
+import com.aesoltec.afrowebserv.data.security.assessment.CorrelationStepStatus
+import com.aesoltec.afrowebserv.data.security.assessment.DiagnosticSocketEngine
 import com.aesoltec.afrowebserv.data.security.assessment.ExposureAssessmentReport
 import com.aesoltec.afrowebserv.data.security.assessment.FindingSeverity
 import com.aesoltec.afrowebserv.data.security.assessment.GuardianAuditReport
@@ -26,14 +30,21 @@ import com.aesoltec.afrowebserv.data.security.assessment.InfraAndTlsAuditReport
 import com.aesoltec.afrowebserv.data.security.assessment.MikroTikSecurityGuardian
 import com.aesoltec.afrowebserv.data.security.assessment.PasswordAnalysisResult
 import com.aesoltec.afrowebserv.data.security.assessment.PasswordStrengthEngine
+import com.aesoltec.afrowebserv.data.security.assessment.PcapInspectorEngine
+import com.aesoltec.afrowebserv.data.security.assessment.PcapSummaryReport
 import com.aesoltec.afrowebserv.data.security.assessment.RemoteAuditJobClient
 import com.aesoltec.afrowebserv.data.security.assessment.RemoteWorkerConfig
 import com.aesoltec.afrowebserv.data.security.assessment.SarifAndReportExporter
 import com.aesoltec.afrowebserv.data.security.assessment.ScopePolicyValidator
 import com.aesoltec.afrowebserv.data.security.assessment.ScopeValidationResult
 import com.aesoltec.afrowebserv.data.security.assessment.SecurityAssessmentStore
+import com.aesoltec.afrowebserv.data.security.assessment.SecurityAuditPdfExporter
 import com.aesoltec.afrowebserv.data.security.assessment.SecurityPostureScorer
 import com.aesoltec.afrowebserv.data.security.assessment.ServiceExposureEngine
+import com.aesoltec.afrowebserv.data.security.assessment.SocketExchangeResult
+import com.aesoltec.afrowebserv.data.security.assessment.SocketProto
+import com.aesoltec.afrowebserv.data.security.assessment.UniversalCorrelationRunState
+import com.aesoltec.afrowebserv.data.security.assessment.UniversalPostureCorrelationEngine
 import com.aesoltec.afrowebserv.data.storage.AfroLocalDatabase
 import com.aesoltec.afrowebserv.data.storage.AuditScopeEntity
 import com.aesoltec.afrowebserv.data.storage.IpScanSessionWithHosts
@@ -101,6 +112,24 @@ data class SecurityAssessmentUiState(
     val auditorName: String = "",
     val checklist: List<ComplianceCheckItem> = emptyList(),
     val scoreSummary: ComplianceScoreSummary = ComplianceChecklistEngine.computeScore(emptyList()),
+    // Sockets & PCAP diagnostics (Mode 1)
+    val socketHost: String = "",
+    val socketPort: String = "80",
+    val socketProto: SocketProto = SocketProto.TCP,
+    val socketPayload: String = "HEAD / HTTP/1.0\\r\\n\\r\\n",
+    val socketHexMode: Boolean = false,
+    val isProbingSocket: Boolean = false,
+    val socketResult: SocketExchangeResult? = null,
+    val tcpListenPort: String = "9090",
+    val isListeningTcp: Boolean = false,
+    val tcpListenResult: String? = null,
+    val isParsingPcap: Boolean = false,
+    val pcapReport: PcapSummaryReport? = null,
+    val pcapProtocolFilter: String = "ALL",
+    val pcapQueryFilter: String = "",
+    val lastCapturedPcapBytes: ByteArray = ByteArray(0),
+    // Corrélation multi-contrôles universelle (DEF-09)
+    val siteCorrelation: UniversalCorrelationRunState = UniversalCorrelationRunState(),
     val statusBanner: String? = null
 ) {
     val activeScopePolicy: AuditScopePolicy?
@@ -134,6 +163,7 @@ class SecurityAssessmentViewModel(application: Application) : AndroidViewModel(a
         _uiState.value = SecurityAssessmentUiState(
             targetHost = suggestedIp,
             scopeCheckTarget = suggestedIp,
+            socketHost = suggestedIp,
             targetUrl = if (suggestedIp.isNotBlank()) "https://$suggestedIp" else "",
             hasLastPortScanSnapshot = hasSnapshot,
             mikrotikSites = sites,
@@ -781,6 +811,383 @@ class SecurityAssessmentViewModel(application: Application) : AndroidViewModel(a
         val s = _uiState.value
         val scopeName = s.activeScopePolicy?.name ?: s.scopeLabel.ifBlank { "LAN local" }
         return SarifAndReportExporter.exportMarkdownReport(scopeName, s.unifiedScore, s.findings)
+    }
+
+    // --- Diagnostic Sockets (Netcat Mode 1) & PCAP Dissector ---
+    fun updateSocketFields(host: String, port: String, proto: SocketProto, payload: String, hexMode: Boolean) {
+        _uiState.update {
+            it.copy(
+                socketHost = host,
+                socketPort = port.filter { c -> c.isDigit() }.take(5),
+                socketProto = proto,
+                socketPayload = payload,
+                socketHexMode = hexMode
+            )
+        }
+    }
+
+    fun updateTcpListenPort(port: String) {
+        _uiState.update { it.copy(tcpListenPort = port.filter { c -> c.isDigit() }.take(5)) }
+    }
+
+    fun runSocketExchange() {
+        val s = _uiState.value
+        val port = s.socketPort.toIntOrNull() ?: 0
+        viewModelScope.launch {
+            _uiState.update { it.copy(isProbingSocket = true, statusBanner = null) }
+            val result = if (s.socketProto == SocketProto.TCP) {
+                DiagnosticSocketEngine.probeTcpExchange(
+                    rawHost = s.socketHost,
+                    port = port,
+                    scope = s.activeScopePolicy,
+                    explicitAuthorizationConfirmed = s.authorizedConfirmed,
+                    payloadText = s.socketPayload,
+                    hexMode = s.socketHexMode
+                )
+            } else {
+                DiagnosticSocketEngine.probeUdpExchange(
+                    rawHost = s.socketHost,
+                    port = port,
+                    scope = s.activeScopePolicy,
+                    explicitAuthorizationConfirmed = s.authorizedConfirmed,
+                    payloadText = s.socketPayload,
+                    hexMode = s.socketHexMode
+                )
+            }
+            _uiState.update {
+                it.copy(
+                    isProbingSocket = false,
+                    socketResult = result,
+                    statusBanner = result.error
+                )
+            }
+        }
+    }
+
+    fun startSingleTcpListener() {
+        val port = _uiState.value.tcpListenPort.toIntOrNull() ?: 0
+        viewModelScope.launch {
+            _uiState.update { it.copy(isListeningTcp = true, tcpListenResult = null, statusBanner = null) }
+            val res = DiagnosticSocketEngine.listenSingleTcpConnection(port)
+            _uiState.update {
+                it.copy(
+                    isListeningTcp = false,
+                    tcpListenResult = res.getOrElse { err -> "Écoute arrêtée : ${err.message}" }
+                )
+            }
+        }
+    }
+
+    fun importPcapFromUri(uri: Uri) {
+        viewModelScope.launch(Dispatchers.IO) {
+            _uiState.update { it.copy(isParsingPcap = true, statusBanner = null) }
+            val bytes = runCatching {
+                appContext.contentResolver.openInputStream(uri)?.use { it.readBytes() }
+            }.getOrNull()
+            if (bytes == null) {
+                _uiState.update { it.copy(isParsingPcap = false, statusBanner = "Impossible de lire le fichier .pcap.") }
+                return@launch
+            }
+            val report = PcapInspectorEngine.parsePcap(bytes)
+            _uiState.update {
+                it.copy(
+                    isParsingPcap = false,
+                    pcapReport = report,
+                    lastCapturedPcapBytes = bytes,
+                    statusBanner = report.error ?: "${report.totalPackets} paquet(s) disséqué(s)."
+                )
+            }
+        }
+    }
+
+    fun inspectLastSocketAsPcap() {
+        val last = _uiState.value.socketResult ?: return
+        val bytes = PcapInspectorEngine.buildPcapFromSocketExchange(last)
+        val report = PcapInspectorEngine.parsePcap(bytes)
+        _uiState.update {
+            it.copy(
+                pcapReport = report,
+                lastCapturedPcapBytes = bytes,
+                statusBanner = "Session socket convertie en PCAP (${report.totalPackets} trame(s))."
+            )
+        }
+    }
+
+    fun saveLastSocketPcapToUri(uri: Uri) {
+        val s = _uiState.value
+        val bytes = when {
+            s.lastCapturedPcapBytes.isNotEmpty() -> s.lastCapturedPcapBytes
+            s.socketResult != null -> PcapInspectorEngine.buildPcapFromSocketExchange(s.socketResult)
+            else -> return
+        }
+        viewModelScope.launch(Dispatchers.IO) {
+            val ok = runCatching {
+                appContext.contentResolver.openOutputStream(uri)?.use { it.write(bytes) }
+                true
+            }.getOrDefault(false)
+            _uiState.update {
+                it.copy(statusBanner = if (ok) "Capture .pcap enregistrée (${bytes.size} o)." else "Échec écriture .pcap.")
+            }
+        }
+    }
+
+    // --- DEF-08 : Filtres et export CSV universels du dissecteur PCAP ---
+    fun updatePcapFilters(protocolFilter: String, queryFilter: String) {
+        _uiState.update {
+            it.copy(
+                pcapProtocolFilter = protocolFilter,
+                pcapQueryFilter = queryFilter
+            )
+        }
+    }
+
+    fun buildPcapCsvExport(): String {
+        val s = _uiState.value
+        val rep = s.pcapReport ?: return ""
+        return PcapInspectorEngine.exportDissectedPacketsCsv(
+            report = rep,
+            protocolFilter = s.pcapProtocolFilter,
+            queryFilter = s.pcapQueryFilter
+        )
+    }
+
+    // --- DEF-09 : Corrélation Multi-Contrôles Universelle (Hôte / Infrastructure) ---
+    fun runSitePostureCorrelation() {
+        val initial = _uiState.value
+        if (initial.siteCorrelation.isRunning) return
+        if (!initial.authorizedConfirmed) {
+            _uiState.update { it.copy(statusBanner = "Confirmez l'autorisation explicite avant de lancer l'audit multi-contrôles.") }
+            return
+        }
+        val selectedSite = initial.mikrotikSites.firstOrNull { it.id == initial.selectedSiteId }
+        val resolvedHost = UniversalPostureCorrelationEngine.resolveTargetHost(
+            explicitHost = initial.targetHost,
+            latestScanHosts = initial.latestScanSession?.hosts.orEmpty(),
+            fallbackHost = selectedSite?.ip.orEmpty()
+        )
+        if (resolvedHost.isBlank()) {
+            _uiState.update { it.copy(statusBanner = "Aucune cible réseau détectée (renseignez une IP ou un nom d'hôte).") }
+            return
+        }
+        val effectiveUrl = initial.targetUrl.takeIf { it.isNotBlank() } ?: "https://$resolvedHost"
+        val tlsPort = initial.tlsPortInput.toIntOrNull()?.takeIf { it in 1..65535 } ?: 443
+
+        viewModelScope.launch {
+            fun setStep(stepId: String, status: CorrelationStepStatus, detail: String = "") {
+                _uiState.update { cur ->
+                    val updatedSteps = cur.siteCorrelation.steps.map { st ->
+                        if (st.id == stepId) st.copy(status = status, detail = detail) else st
+                    }
+                    cur.copy(
+                        siteCorrelation = cur.siteCorrelation.copy(
+                            steps = updatedSteps,
+                            progressFraction = UniversalPostureCorrelationEngine.computeProgressFraction(updatedSteps)
+                        )
+                    )
+                }
+            }
+
+            _uiState.update { cur ->
+                cur.copy(
+                    targetHost = resolvedHost,
+                    targetUrl = effectiveUrl,
+                    statusBanner = null,
+                    siteCorrelation = UniversalCorrelationRunState(
+                        isRunning = true,
+                        targetLabel = resolvedHost,
+                        steps = UniversalPostureCorrelationEngine.defaultSteps(),
+                        progressFraction = 0f
+                    )
+                )
+            }
+
+            // Étape 1 : Inventaire LAN Room / Snapshot
+            setStep(UniversalPostureCorrelationEngine.STEP_LAN, CorrelationStepStatus.RUNNING)
+            val snapshot = withContext(Dispatchers.IO) {
+                runCatching { PortScanSnapshotStore.loadLastSnapshot(appContext) }.getOrNull()
+            }
+            val roomHostsCount = _uiState.value.latestScanSession?.hosts?.size ?: 0
+            if (snapshot != null && snapshot.third.isNotEmpty()) {
+                val lanExposure = ServiceExposureEngine.assessFromPortScanSnapshot(snapshot.first, snapshot.third)
+                _uiState.update { it.copy(exposureReport = lanExposure, hasLastPortScanSnapshot = true) }
+                setStep(UniversalPostureCorrelationEngine.STEP_LAN, CorrelationStepStatus.DONE, "${snapshot.third.size} port(s) snapshot")
+            } else if (roomHostsCount > 0) {
+                setStep(UniversalPostureCorrelationEngine.STEP_LAN, CorrelationStepStatus.DONE, "$roomHostsCount hôte(s) Room")
+            } else {
+                setStep(UniversalPostureCorrelationEngine.STEP_LAN, CorrelationStepStatus.SKIPPED, "Aucun scan LAN préalable")
+            }
+
+            // Étape 2 : Exposition TCP & Bannières
+            setStep(UniversalPostureCorrelationEngine.STEP_PORTS, CorrelationStepStatus.RUNNING)
+            val exposure = ServiceExposureEngine.assessSingleHost(
+                rawHost = resolvedHost,
+                scope = _uiState.value.activeScopePolicy,
+                explicitAuthorizationConfirmed = true
+            )
+            if (exposure.error == null) {
+                withContext(Dispatchers.IO) {
+                    exposure.findings.filter { it.severity != FindingSeverity.INFO }.forEach { f ->
+                        secDao.upsertDeduplicatedFinding(
+                            fingerprint = "PORT|${f.host}|${f.port}",
+                            ruleId = "PORT-${f.port}",
+                            title = "Service exposé : ${f.service} (${f.port}/TCP)",
+                            category = "Exposition réseau",
+                            target = "${f.host}:${f.port}",
+                            severity = f.severity.name,
+                            sourceEngine = "ServiceExposureEngine",
+                            evidence = f.riskSummary,
+                            remediation = f.remediation
+                        )
+                    }
+                }
+                _uiState.update { it.copy(exposureReport = exposure) }
+                setStep(UniversalPostureCorrelationEngine.STEP_PORTS, CorrelationStepStatus.DONE, "Score ${exposure.postureScore}/100")
+            } else {
+                setStep(UniversalPostureCorrelationEngine.STEP_PORTS, CorrelationStepStatus.FAILED, exposure.error)
+            }
+
+            // Étape 3 : Infrastructure TLS / DNS / SNMP MIB-II
+            setStep(UniversalPostureCorrelationEngine.STEP_INFRA, CorrelationStepStatus.RUNNING)
+            val infra = InfraAndTlsAuditEngine.runAudit(
+                rawTarget = resolvedHost,
+                scope = _uiState.value.activeScopePolicy,
+                explicitAuthorizationConfirmed = true,
+                tlsPort = tlsPort,
+                checkSnmpDefaults = _uiState.value.checkSnmpDefaults,
+                checkDnsRecursion = _uiState.value.checkDnsRecursion
+            )
+            if (infra.error == null) {
+                withContext(Dispatchers.IO) {
+                    infra.findings.filter {
+                        it.status == GuardianFindingStatus.MISCONFIGURATION || it.status == GuardianFindingStatus.RISK
+                    }.forEach { f ->
+                        secDao.upsertDeduplicatedFinding(
+                            fingerprint = "INFRA|${f.id}|${infra.targetHost}",
+                            ruleId = f.id,
+                            title = f.title,
+                            category = f.category,
+                            target = infra.targetHost,
+                            severity = f.severity.name,
+                            sourceEngine = "InfraAndTlsAuditEngine",
+                            evidence = f.evidence,
+                            remediation = f.remediation,
+                            cweId = f.cweId
+                        )
+                    }
+                }
+                _uiState.update { it.copy(infraReport = infra) }
+                setStep(UniversalPostureCorrelationEngine.STEP_INFRA, CorrelationStepStatus.DONE, "Score ${infra.score}/100")
+            } else {
+                setStep(UniversalPostureCorrelationEngine.STEP_INFRA, CorrelationStepStatus.FAILED, infra.error)
+            }
+
+            // Étape 4 : En-têtes & Sécurité HTTP/HTTPS
+            setStep(UniversalPostureCorrelationEngine.STEP_HTTP, CorrelationStepStatus.RUNNING)
+            val http = HttpSecurityHeaderAuditor.auditUrl(
+                rawInput = effectiveUrl,
+                scope = _uiState.value.activeScopePolicy,
+                explicitAuthorizationConfirmed = true
+            )
+            if (http.error == null) {
+                withContext(Dispatchers.IO) {
+                    http.checks.filter { !it.passed && it.severity != FindingSeverity.INFO }.forEach { chk ->
+                        secDao.upsertDeduplicatedFinding(
+                            fingerprint = "HTTP|${chk.headerName}|${http.targetUrl}",
+                            ruleId = "HTTP-${chk.headerName.uppercase().replace(' ', '-')}",
+                            title = "En-tête/TLS manquant ou faible : ${chk.headerName}",
+                            category = "Web / HTTP",
+                            target = http.targetUrl,
+                            severity = chk.severity.name,
+                            sourceEngine = "HttpSecurityHeaderAuditor",
+                            evidence = "Valeur observée : ${chk.value}",
+                            remediation = chk.recommendation,
+                            owaspRef = "OWASP A05:2021"
+                        )
+                    }
+                }
+                _uiState.update { it.copy(httpReport = http) }
+                setStep(UniversalPostureCorrelationEngine.STEP_HTTP, CorrelationStepStatus.DONE, "Note ${http.grade} (${http.score}/100)")
+            } else {
+                setStep(UniversalPostureCorrelationEngine.STEP_HTTP, CorrelationStepStatus.FAILED, http.error)
+            }
+
+            // Étape 5 : Calcul du Score Unifié & Snapshot Room
+            setStep(UniversalPostureCorrelationEngine.STEP_SNAPSHOT, CorrelationStepStatus.RUNNING)
+            recomputeUnifiedScore()
+            val cur = _uiState.value
+            val openCount = cur.findings.count { it.workflowState !in setOf("FIXED", "FALSE_POSITIVE", "ACCEPTED") }
+            val portsCsv = cur.exposureReport?.findings?.joinToString(",") { "${it.host}:${it.port}" }.orEmpty()
+            withContext(Dispatchers.IO) {
+                secDao.insertSnapshot(
+                    SecuritySnapshotEntity(
+                        scopeName = cur.activeScopePolicy?.name ?: cur.scopeLabel.ifBlank { "Audit universel" },
+                        targetLabel = resolvedHost,
+                        overallScore = cur.unifiedScore.overallScore,
+                        confidencePercent = cur.unifiedScore.confidencePercent,
+                        openPortsSummary = portsCsv,
+                        openHostsCount = cur.exposureReport?.analyzedHosts ?: roomHostsCount,
+                        openFindingsCount = openCount
+                    )
+                )
+            }
+            setStep(UniversalPostureCorrelationEngine.STEP_SNAPSHOT, CorrelationStepStatus.DONE, "Snapshot enregistré (${cur.unifiedScore.overallScore}/100)")
+
+            _uiState.update { doneState ->
+                val finalSteps = doneState.siteCorrelation.steps
+                val summary = UniversalPostureCorrelationEngine.buildConsolidatedSummary(
+                    target = resolvedHost,
+                    score = doneState.unifiedScore,
+                    steps = finalSteps,
+                    openFindingsCount = openCount
+                )
+                doneState.copy(
+                    siteCorrelation = doneState.siteCorrelation.copy(
+                        isRunning = false,
+                        progressFraction = 1f,
+                        completedAtMs = System.currentTimeMillis(),
+                        consolidatedSummary = summary
+                    ),
+                    statusBanner = summary
+                )
+            }
+        }
+    }
+
+    // --- Native PDF A4 Audit Report Export ---
+    fun shareAuditPdf(onShareIntent: (Intent) -> Unit) {
+        val s = _uiState.value
+        val scopeName = s.activeScopePolicy?.name ?: s.scopeLabel.ifBlank { "LAN local" }
+        viewModelScope.launch {
+            runCatching {
+                SecurityAuditPdfExporter.generateToCacheAndGetShareIntent(
+                    context = appContext,
+                    scopeName = scopeName,
+                    auditorName = s.auditorName,
+                    score = s.unifiedScore,
+                    findings = s.findings
+                )
+            }.onSuccess { intent ->
+                onShareIntent(intent)
+            }.onFailure { err ->
+                _uiState.update { it.copy(statusBanner = "Erreur génération PDF : ${err.message}") }
+            }
+        }
+    }
+
+    fun saveAuditPdfToUri(uri: Uri) {
+        val s = _uiState.value
+        val scopeName = s.activeScopePolicy?.name ?: s.scopeLabel.ifBlank { "LAN local" }
+        viewModelScope.launch(Dispatchers.IO) {
+            val ok = runCatching {
+                appContext.contentResolver.openOutputStream(uri)?.use { os ->
+                    SecurityAuditPdfExporter.writePdfToStream(os, scopeName, s.auditorName, s.unifiedScore, s.findings)
+                }
+                true
+            }.getOrDefault(false)
+            _uiState.update {
+                it.copy(statusBanner = if (ok) "Rapport PDF A4 enregistré." else "Échec sauvegarde PDF.")
+            }
+        }
     }
 
     fun clearBanner() {
