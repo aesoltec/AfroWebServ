@@ -42,7 +42,11 @@ data class HttpSecurityAuditReport(
  */
 object HttpSecurityHeaderAuditor {
 
-    suspend fun auditUrl(rawInput: String): HttpSecurityAuditReport = withContext(Dispatchers.IO) {
+    suspend fun auditUrl(
+        rawInput: String,
+        scope: AuditScopePolicy? = null,
+        explicitAuthorizationConfirmed: Boolean = true
+    ): HttpSecurityAuditReport = withContext(Dispatchers.IO) {
         val trimmed = rawInput.trim()
         if (trimmed.isBlank()) {
             return@withContext errorReport(trimmed, "Veuillez saisir une URL ou une IP.")
@@ -52,13 +56,22 @@ object HttpSecurityHeaderAuditor {
         } else {
             "https://$trimmed"
         }
+        val validation = ScopePolicyValidator.validateTarget(
+            rawTarget = normalized,
+            scope = scope,
+            explicitAuthorizationConfirmed = explicitAuthorizationConfirmed,
+            resolveDns = true
+        )
+        if (!validation.allowed) {
+            return@withContext errorReport(normalized, validation.rejectionReason ?: "Cible hors périmètre autorisé.")
+        }
         val parsed = runCatching { URL(normalized) }.getOrNull()
             ?: return@withContext errorReport(normalized, "URL invalide.")
         if (parsed.protocol != "http" && parsed.protocol != "https") {
             return@withContext errorReport(normalized, "Seuls HTTP et HTTPS sont supportés.")
         }
 
-        val isLocal = isPrivateOrLocal(parsed.host)
+        val isLocal = ScopePolicyValidator.isPrivateIpv4(parsed.host) || isPrivateOrLocal(parsed.host)
         var statusCode = -1
         val headersMap = linkedMapOf<String, String>()
         var errorMsg: String? = null

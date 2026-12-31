@@ -839,5 +839,21 @@ Les fonctionnalités actuelles couvrent déjà Mikhmon local, l’API RouterOS, 
   - Build (`compile_applet`) : **OK** — `/apk/AfroWebServ-v10.9.apk` généré (32 Mo).
   - Tests unitaires (`./gradlew :app:testDebugUnitTest --console=plain`) : **OK — 45/45 tests passés** (0 échec, 0 ignoré, 0 erreur).
 
+#### [2026-12-30] — Lot / Tâches : Framework SecOps & Audit Défensif Autorisé (`pen_testing_3e67c20a.md`) & `v10.10`
+- **Fichiers modifiés / créés** :
+  - `data/security/assessment/ScopePolicyValidator.kt` : validateur de périmètre autorisé (CIDR, domaines/jokers, ports, échéance) avec protection SSRF (blocage `user:pass@host`, loopback, link-local, multicast, métadonnées cloud et rebinding DNS).
+  - `data/security/assessment/MikroTikSecurityGuardian.kt` : moteur MikroTik Security Guardian (4 profils : *Quick Audit*, *Hardening*, *Exposure Review*, *Hotspot Review*) en lecture seule API RouterOS ou analyse statique `.rsc` hors-ligne, expurgation automatique des mots de passe (`[EXPURGÉ]`) et aperçu script de durcissement nécessitant sauvegarde préalable.
+  - `data/security/assessment/InfraAndTlsAuditEngine.kt` : contrôles d'infrastructure bornés par le périmètre (validité/chaîne/suites TLS, récursion DNS UDP/53, communautés SNMP par défaut `public`/`private` en lecture seule via `SnmpClient.probeSnmpHost`).
+  - `data/security/assessment/ServiceExposureEngine.kt` & `HttpSecurityHeaderAuditor.kt` : application systématique de `ScopePolicyValidator` et du filtrage de ports avant toute connexion réseau.
+  - `data/security/assessment/SecurityPostureScorer.kt` : score unifié explicable (*AfroWebServ Security Score* avec pourcentage de confiance, contrôles manquants et différentiel Avant/Après `computeSnapshotDiff`).
+  - `data/security/assessment/SarifAndReportExporter.kt` & `RemoteAuditJobClient.kt` : import/export SARIF 2.1.0 (`kotlinx.serialization.json`), rapport Markdown, CSV sécurisé (`CsvUtils.quote`), expurgation des secrets et connecteur optionnel HTTPS vers passerelle de workers isolés (jeton Bearer chiffré via `KeystoreSecretCipher`).
+  - `data/storage/SecurityAssessmentEntities.kt`, `SecurityAssessmentDao.kt`, `AfroLocalDatabase.kt` : passage Room en **v2** avec `MIGRATION_1_2` (`audit_scopes`, `security_findings` dédupliqué par empreinte + cycle de vie `NEW/CONFIRMED/IN_PROGRESS/FIXED/FALSE_POSITIVE/ACCEPTED`, `security_snapshots`).
+  - `ui/security/SecurityAssessmentViewModel.kt`, `SecurityAssessmentScreen.kt`, `SecurityAssessmentFrameworkTabs.kt`, `SecurityAssessmentCoreTabs.kt`, `MainActivity.kt` : console unifiée 6 onglets (*Score & Carte*, *Périmètre & Worker*, *MikroTik Guardian*, *Exposition & Infra*, *HTTP & Mots passe*, *Constats & Conformité*) avec carte topologique `Canvas` (*Découvert* vs *Déclaré* vs *Supposé*) et sélecteurs SAF `OpenDocument`/`CreateDocument` (`.sarif.json`, `.rsc`, `.md`, `.csv`).
+  - `app/build.gradle.kts` : passage à `versionCode = 42`, `versionName = "10.10"` (export automatique `/apk/AfroWebServ-v10.10.apk`).
+  - `app/src/test/java/com/aesoltec/afrowebserv/data/security/assessment/SecurityFrameworkV2Test.kt` : 4 tests unitaires (validation SSRF/périmètre, audit `.rsc` & expurgation secrets, score pondéré & diff snapshots, roundtrip SARIF 2.1.0 & rapports).
+- **Vérifications exécutées** :
+  - Build (`compile_applet` & `./gradlew :app:assembleDebug --console=plain`) : **OK** — `/apk/AfroWebServ-v10.10.apk` généré (33 Mo).
+  - Tests unitaires (`./gradlew :app:testDebugUnitTest --console=plain`) : **OK — 49/49 tests passés** (0 échec, 0 ignoré, 0 erreur).
+
 
 

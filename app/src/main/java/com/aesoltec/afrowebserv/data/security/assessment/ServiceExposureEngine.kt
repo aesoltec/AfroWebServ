@@ -181,21 +181,34 @@ object ServiceExposureEngine {
 
     suspend fun assessSingleHost(
         rawHost: String,
-        timeoutMs: Int = 900
+        timeoutMs: Int = 900,
+        scope: AuditScopePolicy? = null,
+        explicitAuthorizationConfirmed: Boolean = true
     ): ExposureAssessmentReport = withContext(Dispatchers.IO) {
-        val host = rawHost.trim()
-        if (!NetsUtil.isSafeHostOrIp(host)) {
+        val validation = ScopePolicyValidator.validateTarget(
+            rawTarget = rawHost,
+            scope = scope,
+            explicitAuthorizationConfirmed = explicitAuthorizationConfirmed,
+            resolveDns = true
+        )
+        if (!validation.allowed) {
             return@withContext ExposureAssessmentReport(
-                targetLabel = host,
+                targetLabel = rawHost.trim(),
                 analyzedHosts = 0,
                 findings = emptyList(),
                 postureScore = 0,
-                error = "Adresse IP ou nom d'hôte invalide."
+                error = validation.rejectionReason ?: "Cible hors périmètre autorisé."
             )
         }
+        val host = validation.normalizedTarget
+        val allowedPorts = scope?.allowedPorts()?.takeIf { it.isNotEmpty() }
+        val rulesToCheck = if (allowedPorts != null) {
+            RISK_MATRIX.filter { it.port in allowedPorts }
+        } else RISK_MATRIX
+
         val sem = Semaphore(4) // Débit volontairement limité pour ne pas saturer l'équipement
         val findings = coroutineScope {
-            RISK_MATRIX.map { rule ->
+            rulesToCheck.map { rule ->
                 async {
                     sem.withPermit {
                         val t0 = System.currentTimeMillis()

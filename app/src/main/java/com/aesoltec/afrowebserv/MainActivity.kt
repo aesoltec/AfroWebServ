@@ -940,6 +940,10 @@ class MainActivity : ComponentActivity() {
                                     onExportTxt = { txt, filename ->
                                         pendingExportData = txt
                                         createExportDocLauncher.launch(filename)
+                                    },
+                                    onExportJson = { json, filename ->
+                                        pendingExportData = json
+                                        createJsonDocLauncher.launch(filename)
                                     }
                                 )
                             }
