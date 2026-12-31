@@ -133,6 +133,30 @@ fun SecurityAssessmentScreen(
         if (uri != null) viewModel.loadFirewallRulesFromUri(uri)
     }
 
+    val openContainerLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenDocument()
+    ) { uri: Uri? ->
+        if (uri != null) viewModel.loadContainerManifestFromUri(uri)
+    }
+
+    val openIamLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenDocument()
+    ) { uri: Uri? ->
+        if (uri != null) viewModel.loadIamPolicyFromUri(uri)
+    }
+
+    val openSbomLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenDocument()
+    ) { uri: Uri? ->
+        if (uri != null) viewModel.loadSbomDepsFromUri(uri)
+    }
+
+    val openLogLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenDocument()
+    ) { uri: Uri? ->
+        if (uri != null) viewModel.loadLogAuditFromUri(uri)
+    }
+
     val savePcapLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.CreateDocument("application/vnd.tcpdump.pcap")
     ) { uri: Uri? ->
@@ -155,7 +179,8 @@ fun SecurityAssessmentScreen(
         "Constats & Conformité",
         "Hygiène & Actifs",
         "BD, API & Auth",
-        "DNS, TLS & Secrets"
+        "DNS, TLS & Secrets",
+        "Cloud, Logs & SBOM"
     )
 
     Scaffold(
@@ -407,6 +432,21 @@ fun SecurityAssessmentScreen(
                     onFirewallInputChange = { viewModel.updateFirewallRulesInput(it) },
                     onImportFirewallFile = { openFirewallLauncher.launch(arrayOf("text/plain", "*/*")) },
                     onAnalyzeFirewall = { viewModel.analyzeFirewallRules() }
+                )
+                10 -> DefensiveBatchFourTab(
+                    uiState = uiState,
+                    onContainerChange = { viewModel.updateContainerManifestInput(it) },
+                    onImportContainer = { openContainerLauncher.launch(arrayOf("text/plain", "*/*")) },
+                    onAnalyzeContainer = { viewModel.analyzeContainerManifest() },
+                    onIamChange = { viewModel.updateIamPolicyInput(it) },
+                    onImportIam = { openIamLauncher.launch(arrayOf("application/json", "*/*")) },
+                    onAnalyzeIam = { viewModel.analyzeIamPolicy() },
+                    onSbomChange = { viewModel.updateSbomDepsInput(it) },
+                    onImportSbom = { openSbomLauncher.launch(arrayOf("text/plain", "application/json", "*/*")) },
+                    onAnalyzeSbom = { viewModel.analyzeSbomDeps() },
+                    onLogChange = { viewModel.updateLogAuditInput(it) },
+                    onImportLog = { openLogLauncher.launch(arrayOf("text/plain", "*/*")) },
+                    onAnalyzeLog = { viewModel.analyzeLogAudit() }
                 )
             }
         }

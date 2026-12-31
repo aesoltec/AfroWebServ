@@ -15,11 +15,15 @@ import com.aesoltec.afrowebserv.data.security.assessment.ApiPolicyAuditReport
 import com.aesoltec.afrowebserv.data.security.assessment.AuditScopePolicy
 import com.aesoltec.afrowebserv.data.security.assessment.AuthPolicyAuditReport
 import com.aesoltec.afrowebserv.data.security.assessment.CheckStatus
+import com.aesoltec.afrowebserv.data.security.assessment.CloudIamAuditReport
+import com.aesoltec.afrowebserv.data.security.assessment.CloudIamPolicyAuditor
 import com.aesoltec.afrowebserv.data.security.assessment.ComplianceCheckItem
 import com.aesoltec.afrowebserv.data.security.assessment.ComplianceChecklistEngine
 import com.aesoltec.afrowebserv.data.security.assessment.ComplianceScoreSummary
 import com.aesoltec.afrowebserv.data.security.assessment.ConfigHardeningReport
 import com.aesoltec.afrowebserv.data.security.assessment.ConfigHardeningReportParser
+import com.aesoltec.afrowebserv.data.security.assessment.ContainerAndK8sPolicyAuditor
+import com.aesoltec.afrowebserv.data.security.assessment.ContainerPolicyAuditReport
 import com.aesoltec.afrowebserv.data.security.assessment.CorrelationStepItem
 import com.aesoltec.afrowebserv.data.security.assessment.CorrelationStepStatus
 import com.aesoltec.afrowebserv.data.security.assessment.DatabaseExposurePolicyAuditor
@@ -50,6 +54,8 @@ import com.aesoltec.afrowebserv.data.security.assessment.PcapSummaryReport
 import com.aesoltec.afrowebserv.data.security.assessment.RemoteAuditJobClient
 import com.aesoltec.afrowebserv.data.security.assessment.RemoteWorkerConfig
 import com.aesoltec.afrowebserv.data.security.assessment.SarifAndReportExporter
+import com.aesoltec.afrowebserv.data.security.assessment.SbomAndDependencyRiskAuditor
+import com.aesoltec.afrowebserv.data.security.assessment.SbomRiskAuditReport
 import com.aesoltec.afrowebserv.data.security.assessment.ScopePolicyValidator
 import com.aesoltec.afrowebserv.data.security.assessment.ScopeValidationResult
 import com.aesoltec.afrowebserv.data.security.assessment.SecretLeakAndEnvAuditor
@@ -61,6 +67,8 @@ import com.aesoltec.afrowebserv.data.security.assessment.ServiceExposureEngine
 import com.aesoltec.afrowebserv.data.security.assessment.SocketExchangeResult
 import com.aesoltec.afrowebserv.data.security.assessment.SocketProto
 import com.aesoltec.afrowebserv.data.security.assessment.SshAndAuthPolicyAuditor
+import com.aesoltec.afrowebserv.data.security.assessment.SyslogAndAuthLogAnomalyAuditor
+import com.aesoltec.afrowebserv.data.security.assessment.LogAuditSummaryReport
 import com.aesoltec.afrowebserv.data.security.assessment.TlsCertificateAuditReport
 import com.aesoltec.afrowebserv.data.security.assessment.TlsCertificateFileAuditor
 import com.aesoltec.afrowebserv.data.security.assessment.UniversalCorrelationRunState
@@ -185,6 +193,15 @@ data class SecurityAssessmentUiState(
     val secretScanReport: SecretLeakAuditReport? = null,
     val firewallRulesInput: String = "",
     val firewallAuditReport: FirewallPolicyAuditReport? = null,
+    // Lot défensif universel 4 (DEF-22..DEF-25)
+    val containerManifestInput: String = "",
+    val containerAuditReport: ContainerPolicyAuditReport? = null,
+    val iamPolicyInput: String = "",
+    val iamAuditReport: CloudIamAuditReport? = null,
+    val sbomDepsInput: String = "",
+    val sbomAuditReport: SbomRiskAuditReport? = null,
+    val logAuditInput: String = "",
+    val logAuditReport: LogAuditSummaryReport? = null,
     val statusBanner: String? = null
 ) {
     val activeScopePolicy: AuditScopePolicy?
@@ -1619,6 +1636,133 @@ class SecurityAssessmentViewModel(application: Application) : AndroidViewModel(a
                     firewallRulesInput = content,
                     firewallAuditReport = report,
                     statusBanner = "Règles importées : score ${report.score}/100 (${report.findings.size} alerte(s))."
+                )
+            }
+        }
+    }
+
+    // --- DEF-22 : Auditeur hors-ligne Conteneurs & Kubernetes ---
+    fun updateContainerManifestInput(text: String) {
+        _uiState.update { it.copy(containerManifestInput = text) }
+    }
+
+    fun analyzeContainerManifest() {
+        val raw = _uiState.value.containerManifestInput
+        if (raw.isBlank()) {
+            _uiState.update { it.copy(statusBanner = "Collez ou importez un Dockerfile, docker-compose ou manifeste Kubernetes.") }
+            return
+        }
+        val report = ContainerAndK8sPolicyAuditor.analyzeManifest(raw)
+        _uiState.update {
+            it.copy(
+                containerAuditReport = report,
+                statusBanner = "Audit ${report.formatDetected} : score ${report.score}/100 (${report.findings.size} alerte(s))."
+            )
+        }
+    }
+
+    fun loadContainerManifestFromUri(uri: Uri) {
+        readSafTextFile(uri, maxChars = 256 * 1024) { content ->
+            val report = ContainerAndK8sPolicyAuditor.analyzeManifest(content)
+            _uiState.update {
+                it.copy(
+                    containerManifestInput = content,
+                    containerAuditReport = report,
+                    statusBanner = "Manifeste importé : score ${report.score}/100 (${report.findings.size} alerte(s))."
+                )
+            }
+        }
+    }
+
+    // --- DEF-23 : Auditeur statique IAM Cloud JSON ---
+    fun updateIamPolicyInput(json: String) {
+        _uiState.update { it.copy(iamPolicyInput = json) }
+    }
+
+    fun analyzeIamPolicy() {
+        val report = CloudIamPolicyAuditor.analyzePolicyJson(_uiState.value.iamPolicyInput)
+        _uiState.update {
+            it.copy(
+                iamAuditReport = report,
+                statusBanner = report.error ?: "Audit IAM : score ${report.score}/100 (${report.findings.size} alerte(s))."
+            )
+        }
+    }
+
+    fun loadIamPolicyFromUri(uri: Uri) {
+        readSafTextFile(uri, maxChars = 256 * 1024) { content ->
+            val report = CloudIamPolicyAuditor.analyzePolicyJson(content)
+            _uiState.update {
+                it.copy(
+                    iamPolicyInput = content,
+                    iamAuditReport = report,
+                    statusBanner = report.error ?: "Politique IAM importée : score ${report.score}/100."
+                )
+            }
+        }
+    }
+
+    // --- DEF-24 : Auditeur hors-ligne Dépendances / SBOM ---
+    fun updateSbomDepsInput(text: String) {
+        _uiState.update { it.copy(sbomDepsInput = text) }
+    }
+
+    fun analyzeSbomDeps() {
+        val raw = _uiState.value.sbomDepsInput
+        if (raw.isBlank()) {
+            _uiState.update { it.copy(statusBanner = "Collez ou importez un fichier de dépendances (package.json, requirements.txt...).") }
+            return
+        }
+        val report = SbomAndDependencyRiskAuditor.analyzeDependencies(raw)
+        _uiState.update {
+            it.copy(
+                sbomAuditReport = report,
+                statusBanner = "Audit SBOM : ${report.dependenciesCount} dépendance(s), score ${report.score}/100."
+            )
+        }
+    }
+
+    fun loadSbomDepsFromUri(uri: Uri) {
+        readSafTextFile(uri, maxChars = 256 * 1024) { content ->
+            val report = SbomAndDependencyRiskAuditor.analyzeDependencies(content)
+            _uiState.update {
+                it.copy(
+                    sbomDepsInput = content,
+                    sbomAuditReport = report,
+                    statusBanner = "SBOM importé : score ${report.score}/100 (${report.findings.size} alerte(s))."
+                )
+            }
+        }
+    }
+
+    // --- DEF-25 : Analyseur défensif hors-ligne Journaux Auth / Syslog / Web ---
+    fun updateLogAuditInput(text: String) {
+        _uiState.update { it.copy(logAuditInput = text) }
+    }
+
+    fun analyzeLogAudit() {
+        val raw = _uiState.value.logAuditInput
+        if (raw.isBlank()) {
+            _uiState.update { it.copy(statusBanner = "Collez ou importez un journal auth.log, syslog ou access.log.") }
+            return
+        }
+        val report = SyslogAndAuthLogAnomalyAuditor.analyzeLogs(raw)
+        _uiState.update {
+            it.copy(
+                logAuditReport = report,
+                statusBanner = "Triage logs : ${report.findings.size} anomalie(s), score ${report.score}/100."
+            )
+        }
+    }
+
+    fun loadLogAuditFromUri(uri: Uri) {
+        readSafTextFile(uri, maxChars = 512 * 1024) { content ->
+            val report = SyslogAndAuthLogAnomalyAuditor.analyzeLogs(content)
+            _uiState.update {
+                it.copy(
+                    logAuditInput = content,
+                    logAuditReport = report,
+                    statusBanner = "Logs importés : ${report.findings.size} anomalie(s) détectée(s)."
                 )
             }
         }

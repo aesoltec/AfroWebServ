@@ -640,6 +640,22 @@ Les fonctionnalités actuelles couvrent déjà Mikhmon local, l’API RouterOS, 
 - **Portée** : Audit universel `iptables`/`nftables`, `UFW`, BSD `pf` (pfSense/OPNsense) et ACL Cisco : politique `ACCEPT` par défaut, `any-to-any`, exposition admin/BD/Telnet/FTP et journalisation absente.
 - **Implémentation** : `FirewallRulePolicyAuditor.kt`, onglet *DNS, TLS & Secrets* (import SAF).
 
+### `DEF-22` — Auditeur Hors-Ligne Conteneurs & Kubernetes (`ContainerAndK8sPolicyAuditor`)
+- **Portée** : Audit local de `Dockerfile`, `docker-compose.yml` et manifestes Kubernetes YAML (`privileged: true`, `/var/run/docker.sock`, `hostNetwork`/`hostPID`, exécution `root`, `allowPrivilegeEscalation`, capacités `SYS_ADMIN`/`NET_ADMIN`/`ALL`, tag `:latest`).
+- **Implémentation** : `ContainerAndK8sPolicyAuditor.kt`, onglet *Cloud, Logs & SBOM* (`SecurityAssessmentDefensiveBatchFourTab.kt`, import SAF).
+
+### `DEF-23` — Auditeur Statique Politiques IAM Cloud JSON (`CloudIamPolicyAuditor`)
+- **Portée** : Analyse JSON locale (AWS IAM / RBAC générique) : `Action: *` sur `Resource: *`, `Principal: *` sans `Condition`, actions d’escalade IAM et absence de condition MFA.
+- **Implémentation** : `CloudIamPolicyAuditor.kt`, onglet *Cloud, Logs & SBOM* (import SAF).
+
+### `DEF-24` — Auditeur Hors-Ligne Dépendances / SBOM (`SbomAndDependencyRiskAuditor`)
+- **Portée** : Hygiène supply-chain locale (`package.json`, `requirements.txt`, `composer.json`, `build.gradle.kts`) : versions flottantes/non épinglées, dépôts `http://` et branches EOL/legacy connues.
+- **Implémentation** : `SbomAndDependencyRiskAuditor.kt`, onglet *Cloud, Logs & SBOM* (import SAF).
+
+### `DEF-25` — Analyseur Défensif Hors-Ligne de Journaux (`SyslogAndAuthLogAnomalyAuditor`)
+- **Portée** : Triage Blue-Team hors-ligne (`auth.log`, `syslog`, `access.log`) : échecs d’authentification, connexions `root`, échecs `sudo`, rafales 401/403, sondes Web (`.env`/`.git`/traversal) et classement Top IP sources.
+- **Implémentation** : `SyslogAndAuthLogAnomalyAuditor.kt`, onglet *Cloud, Logs & SBOM* (import SAF).
+
 > **Périmètre défensif strict (transparence)** : Les outils purement offensifs d’exploitation, d’injection SQL/NoSQL (`SQLmap`, `NoSQLMap`, `SQLNinja`, `jSQL`), de fuzzing/brute-force (`Gobuster`, `ffuf`, `Hydra`), de cassage de mots de passe/Wi-Fi (`Hashcat`, `John the Ripper`, `Aircrack-ng`, `Wifite2`), d’empoisonnement/MitM (`Responder`) et de post-exploitation/mouvement latéral (`Metasploit`, `CrackMapExec/NetExec`, scripts `LinPEAS/WinPEAS`) ne sont **pas implémentés** dans l’APK. Seuls des équivalents défensifs, passifs et universels sont développés.
 
 ---
@@ -733,6 +749,10 @@ Les fonctionnalités actuelles couvrent déjà Mikhmon local, l’API RouterOS, 
 | `DEF-19` | Sécurité / Diagnostic | `[x]` Terminé | 2026-12-31 | Inspecteur hors-ligne certificats X.509/PEM (`TlsCertificateFileAuditor`, expiration/RSA/EC/SAN/SHA-1) |
 | `DEF-20` | Sécurité / Diagnostic | `[x]` Terminé | 2026-12-31 | Détecteur hors-ligne de fuites de secrets (`SecretLeakAndEnvAuditor`, valeurs systématiquement masquées) |
 | `DEF-21` | Sécurité / Diagnostic | `[x]` Terminé | 2026-12-31 | Auditeur hors-ligne règles pare-feu multi-constructeurs (`FirewallRulePolicyAuditor`, iptables/UFW/pf/Cisco) |
+| `DEF-22` | Sécurité / Diagnostic | `[x]` Terminé | 2026-12-31 | Auditeur hors-ligne conteneurs & Kubernetes (`ContainerAndK8sPolicyAuditor`, Dockerfile/Compose/K8s) |
+| `DEF-23` | Sécurité / Diagnostic | `[x]` Terminé | 2026-12-31 | Auditeur statique politiques IAM Cloud JSON (`CloudIamPolicyAuditor`, moindre privilège/MFA) |
+| `DEF-24` | Sécurité / Diagnostic | `[x]` Terminé | 2026-12-31 | Auditeur hors-ligne dépendances/SBOM (`SbomAndDependencyRiskAuditor`, versions flottantes/EOL/HTTP) |
+| `DEF-25` | Sécurité / Diagnostic | `[x]` Terminé | 2026-12-31 | Analyseur défensif hors-ligne journaux Auth/Syslog/Web (`SyslogAndAuthLogAnomalyAuditor`, Top IP) |
 
 ---
 
@@ -1089,3 +1109,19 @@ Les fonctionnalités actuelles couvrent déjà Mikhmon local, l’API RouterOS, 
   - Tests unitaires (`./gradlew :app:testDebugUnitTest --console=plain`) : **OK — 83/83 tests passés** (0 échec, 0 ignoré, 0 erreur).
 - **Points d’attention / Reste à faire** :
   - Suite recommandée : `INNOV-14` (synchronisation Webhook HTTPS signée HMAC-SHA256) et dernier lot de durcissement / conformité défensive (`DEF-22..DEF-25`).
+
+#### [2026-12-31] — Lot / Tâches : Lot défensif universel n°4 `DEF-22..DEF-25` & `v10.20`
+- **Fichiers modifiés / créés** :
+  - `data/security/assessment/ContainerAndK8sPolicyAuditor.kt` (`DEF-22`) : audit hors-ligne `Dockerfile`, `docker-compose.yml` et Kubernetes YAML.
+  - `data/security/assessment/CloudIamPolicyAuditor.kt` (`DEF-23`) : audit statique IAM Cloud JSON (wildcards, `Principal: *`, actions d’escalade, MFA).
+  - `data/security/assessment/SbomAndDependencyRiskAuditor.kt` (`DEF-24`) : audit local de dépendances/SBOM (versions flottantes, dépôts HTTP, branches EOL).
+  - `data/security/assessment/SyslogAndAuthLogAnomalyAuditor.kt` (`DEF-25`) : triage Blue-Team hors-ligne de journaux Auth/Syslog/Web avec Top IP sources.
+  - `ui/security/SecurityAssessmentDefensiveBatchFourTab.kt` : nouvel onglet Compose Material 3 **Cloud, Logs & SBOM** (imports SAF sur les 4 outils, `testTag`s, `>= 48.dp`).
+  - `ui/security/SecurityAssessmentViewModel.kt` & `SecurityAssessmentScreen.kt` : raccordement d’état, 4 launchers SAF et ajout du 11e onglet.
+  - `app/src/test/java/com/aesoltec/afrowebserv/data/security/assessment/DefensiveBatchFourTest.kt` : 6 tests unitaires JUnit 4 couvrant `DEF-22..DEF-25`.
+  - `app/build.gradle.kts` : passage à `versionCode = 52`, `versionName = "10.20"` (export automatique `/apk/AfroWebServ-v10.20.apk`).
+- **Vérifications exécutées** :
+  - Build (`compile_applet` & `./gradlew :app:assembleDebug --console=plain`) : **OK** — `/apk/AfroWebServ-v10.20.apk` généré.
+  - Tests unitaires (`./gradlew :app:testDebugUnitTest --console=plain`) : **OK — 89/89 tests passés** (0 échec, 0 ignoré, 0 erreur).
+- **Points d’attention / Reste à faire** :
+  - Les 25 modules défensifs universels (`DEF-01` à `DEF-25`) sont désormais intégrés et testés. Les chantiers transverses restants suivis dans le tableau sont `INNOV-14` (sync Webhook HMAC), `PLAY-02`, `PLAY-03` et `ARCH-01..03`.
