@@ -97,6 +97,24 @@ fun SecurityAssessmentScreen(
         if (uri != null) viewModel.importPcapFromUri(uri)
     }
 
+    val openHardeningLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenDocument()
+    ) { uri: Uri? ->
+        if (uri != null) viewModel.loadHardeningConfigFromUri(uri)
+    }
+
+    val openDbConfigLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenDocument()
+    ) { uri: Uri? ->
+        if (uri != null) viewModel.loadDbConfigFromUri(uri)
+    }
+
+    val openOpenApiLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenDocument()
+    ) { uri: Uri? ->
+        if (uri != null) viewModel.loadOpenApiFromUri(uri)
+    }
+
     val savePcapLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.CreateDocument("application/vnd.tcpdump.pcap")
     ) { uri: Uri? ->
@@ -116,7 +134,9 @@ fun SecurityAssessmentScreen(
         "Exposition & Infra",
         "HTTP & Mots passe",
         "Sockets & PCAP",
-        "Constats & Conformité"
+        "Constats & Conformité",
+        "Hygiène & Actifs",
+        "BD, API & Auth"
     )
 
     Scaffold(
@@ -329,6 +349,31 @@ fun SecurityAssessmentScreen(
                     onResetChecklist = { viewModel.resetChecklist() },
                     onExportComplianceCsv = { onExportCsv(viewModel.buildComplianceCsv(), "conformite-securite.csv") },
                     onExportComplianceTxt = { onExportTxt(viewModel.buildComplianceTextReport(), "conformite-securite.txt") }
+                )
+                7 -> DefensiveBatchOneTab(
+                    uiState = uiState,
+                    onPassiveDomainChange = { viewModel.updatePassiveDomainInput(it) },
+                    onRunPassiveDnsRecon = { viewModel.runPassiveDnsRecon() },
+                    onHygieneUrlChange = { viewModel.updateHygieneUrlInput(it) },
+                    onRunHygieneAudit = { viewModel.runWebSurfaceHygieneAudit() },
+                    onHardeningInputChange = { viewModel.updateHardeningConfigInput(it) },
+                    onImportHardeningFile = { openHardeningLauncher.launch(arrayOf("text/plain", "*/*")) },
+                    onAnalyzeHardening = { viewModel.analyzeHardeningConfig() },
+                    onHashInputChange = { viewModel.updateHashAuditInput(it) },
+                    onInspectHash = { viewModel.inspectHashFormat() }
+                )
+                8 -> DefensiveBatchTwoTab(
+                    uiState = uiState,
+                    onDbConfigChange = { viewModel.updateDbConfigInput(it) },
+                    onImportDbConfig = { openDbConfigLauncher.launch(arrayOf("text/plain", "*/*")) },
+                    onAnalyzeDbConfig = { viewModel.analyzeDbConfig() },
+                    onOpenApiChange = { viewModel.updateOpenApiInput(it) },
+                    onImportOpenApi = { openOpenApiLauncher.launch(arrayOf("application/json", "*/*")) },
+                    onAnalyzeOpenApi = { viewModel.analyzeOpenApiSpec() },
+                    onWifiLanChange = { viewModel.updateWifiLanPolicyInput(it) },
+                    onAnalyzeWifiLan = { viewModel.analyzeWifiLanPolicy() },
+                    onAuthPolicyChange = { viewModel.updateAuthPolicyInput(it) },
+                    onAnalyzeAuthPolicy = { viewModel.analyzeAuthPolicy() }
                 )
             }
         }

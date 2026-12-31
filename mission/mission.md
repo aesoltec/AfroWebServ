@@ -592,6 +592,40 @@ Les fonctionnalités actuelles couvrent déjà Mikhmon local, l’API RouterOS, 
 - **Portée** : Enchaînement guidé 100 % universel et agnostique (Linux, Windows, BSD, Cisco, Ubiquiti, pfSense, OpenWrt, MikroTik, serveurs Web/API) en 5 étapes (`lan`, `ports`, `infra`, `http`, `snapshot`) vers un instantané Room horodaté et un rapport PDF A4 consolidé.
 - **Implémentation** : `UniversalPostureCorrelationEngine.kt`, `SecurityAssessmentViewModel.runSitePostureCorrelation()`, carte de corrélation universelle dans `ScoreAndMapTab` (`SecurityAssessmentFrameworkTabs.kt`).
 
+### `DEF-10` — Inventaire Passif DNS & Certificate Transparency (`PassiveDnsReconEngine`)
+- **Portée** : Équivalent défensif/passif d’Amass via l’API publique JSON `crt.sh` et la résolution DNS standard, strictement borné par `ScopePolicyValidator` (zéro brute-force de sous-domaines, zéro transfert de zone actif).
+- **Implémentation** : `PassiveDnsReconEngine.kt`, onglet *Hygiène & Actifs* (`SecurityAssessmentDefensiveBatchTab.kt`).
+
+### `DEF-11` — Auditeur Passif d’Hygiène Web & CMS (`WebSurfaceHygieneAuditor`)
+- **Portée** : Équivalent défensif/passif Nikto/WPScan vérifiant uniquement `/robots.txt`, `/sitemap.xml`, `/.well-known/security.txt`, les en-têtes `Server`/`X-Powered-By` et `<meta name="generator">` (zéro fuzzing, dictionnaire ou injection).
+- **Implémentation** : `WebSurfaceHygieneAuditor.kt`, persistance dédoublonnée Room des constats dans `SecurityAssessmentViewModel.kt`, onglet *Hygiène & Actifs*.
+
+### `DEF-12` — Analyseur Hors-Ligne de Configurations & Durcissement (`ConfigHardeningReportParser`)
+- **Portée** : Analyse 100 % locale de fichiers/exports (`sshd_config`, Linux, Windows/AD SMBv1, TLS legacy, pare-feu, ACL 777/Everyone Full) avec import SAF, score et remédiations (zéro script d’escalade de privilèges ni exploitation).
+- **Implémentation** : `ConfigHardeningReportParser.kt`, onglet *Hygiène & Actifs*.
+
+### `DEF-13` — Inspecteur Hors-Ligne de Format & Robustesse de Hash (`HashAuditInspector`)
+- **Portée** : Audit cryptographique structurel hors-ligne (MD5, NTLM, SHA-1, SHA-256/512 bruts, PBKDF2, crypt `$1$`/`$5$`/`$6$`/`$y$`, bcrypt, scrypt, Argon2id) avec recommandations OWASP (zéro cassage, dictionnaire ou force brute).
+- **Implémentation** : `HashAuditInspector.kt`, onglet *Hygiène & Actifs*.
+
+### `DEF-14` — Auditeur Hors-Ligne Exposition & Durcissement BD (`DatabaseExposurePolicyAuditor`)
+- **Portée** : Équivalent défensif/audit de posture multi-SGBD (PostgreSQL, MySQL/MariaDB, MongoDB, Redis, MSSQL, URI) vérifiant `bind-address`, `trust`/`md5`, `skip-grant-tables`, `authorization: disabled`, `protected-mode no`, TLS et identifiants en clair (masqués dans la preuve). Zéro injection ni test offensif.
+- **Implémentation** : `DatabaseExposurePolicyAuditor.kt`, onglet *BD, API & Auth* (`SecurityAssessmentDefensiveBatchTwoTab.kt`).
+
+### `DEF-15` — Auditeur Statique OpenAPI / Swagger JSON (`ApiAndOpenApiPolicyAuditor`)
+- **Portée** : Audit statique hors-ligne aligné OWASP API Security Top 10 (2023) : serveurs HTTP en clair, absence de `securitySchemes`, endpoints sensibles non authentifiés, secrets transmis dans l’URL (`query`/`path`) et absence de réponse `429`. Zéro fuzzing.
+- **Implémentation** : `ApiAndOpenApiPolicyAuditor.kt`, onglet *BD, API & Auth* (import SAF JSON).
+
+### `DEF-16` — Auditeur Hors-Ligne Politiques Wi-Fi & Hygiène LAN (`WifiSecurityPolicyAuditor`)
+- **Portée** : Équivalent défensif couvrant chiffrement Wi-Fi (WEP, Open, TKIP/WPA1, WPS, PMF 802.11w) et hygiène LAN anti-usurpation (LLMNR, NBT-NS, WPAD, DHCP Snooping/DAI, 802.1X). Zéro capture de handshake, injection ou empoisonnement.
+- **Implémentation** : `WifiSecurityPolicyAuditor.kt`, onglet *BD, API & Auth*.
+
+### `DEF-17` — Auditeur Hors-Ligne Politiques d’Authentification, MFA & AD (`SshAndAuthPolicyAuditor`)
+- **Portée** : Équivalent défensif multi-OS (PAM, `fail2ban`, GPO Windows/AD, Kerberos/NTLM, SSO/OAuth) vérifiant longueur minimale, verrouillage de compte, MFA obligatoire, LM/NTLMv1, RC4/DES et expiration de session. Aligné NIST 800-63B / ANSSI ; zéro force brute.
+- **Implémentation** : `SshAndAuthPolicyAuditor.kt`, onglet *BD, API & Auth*.
+
+> **Périmètre défensif strict (transparence)** : Les outils purement offensifs d’exploitation, d’injection SQL/NoSQL (`SQLmap`, `NoSQLMap`, `SQLNinja`, `jSQL`), de fuzzing/brute-force (`Gobuster`, `ffuf`, `Hydra`), de cassage de mots de passe/Wi-Fi (`Hashcat`, `John the Ripper`, `Aircrack-ng`, `Wifite2`), d’empoisonnement/MitM (`Responder`) et de post-exploitation/mouvement latéral (`Metasploit`, `CrackMapExec/NetExec`, scripts `LinPEAS/WinPEAS`) ne sont **pas implémentés** dans l’APK. Seuls des équivalents défensifs, passifs et universels sont développés.
+
 ---
 
 ## Journal des modifications (À remplir par le LLM Codeur)
@@ -671,6 +705,14 @@ Les fonctionnalités actuelles couvrent déjà Mikhmon local, l’API RouterOS, 
 | `DEF-07` | Sécurité / Diagnostic | `[x]` Terminé | 2026-12-31 | Exporteur PDF A4 natif `PdfDocument` (`SecurityAuditPdfExporter`) via `FileProvider` et SAF |
 | `DEF-08` | Sécurité / Diagnostic | `[x]` Terminé | 2026-12-31 | Dissecteur PCAP multi-sources universel (`filterPackets` & `exportDissectedPacketsCsv` CWE-1236) |
 | `DEF-09` | Sécurité / Diagnostic | `[x]` Terminé | 2026-12-31 | Corrélation multi-contrôles universelle (`UniversalPostureCorrelationEngine` 5 étapes LAN -> Ports -> Infra -> HTTP -> Snapshot/PDF) |
+| `DEF-10` | Sécurité / Diagnostic | `[x]` Terminé | 2026-12-31 | Inventaire passif DNS & Certificate Transparency `crt.sh` (`PassiveDnsReconEngine`, équivalent passif Amass) |
+| `DEF-11` | Sécurité / Diagnostic | `[x]` Terminé | 2026-12-31 | Auditeur passif d’hygiène Web & CMS (`WebSurfaceHygieneAuditor`, équivalent passif Nikto/WPScan) |
+| `DEF-12` | Sécurité / Diagnostic | `[x]` Terminé | 2026-12-31 | Analyseur hors-ligne de configurations & durcissement Linux/Windows/AD (`ConfigHardeningReportParser` + import SAF) |
+| `DEF-13` | Sécurité / Diagnostic | `[x]` Terminé | 2026-12-31 | Inspecteur hors-ligne de format et robustesse de hash (`HashAuditInspector`, zéro cassage/dictionnaire) |
+| `DEF-14` | Sécurité / Diagnostic | `[x]` Terminé | 2026-12-31 | Auditeur hors-ligne d’exposition & durcissement BD (`DatabaseExposurePolicyAuditor`, SQL/NoSQL/URI + masquage secrets) |
+| `DEF-15` | Sécurité / Diagnostic | `[x]` Terminé | 2026-12-31 | Auditeur statique OpenAPI/Swagger JSON (`ApiAndOpenApiPolicyAuditor`, OWASP API Top 10 2023) |
+| `DEF-16` | Sécurité / Diagnostic | `[x]` Terminé | 2026-12-31 | Auditeur hors-ligne politiques Wi-Fi & hygiène LAN (`WifiSecurityPolicyAuditor`, WEP/TKIP/WPS/LLMNR/DAI) |
+| `DEF-17` | Sécurité / Diagnostic | `[x]` Terminé | 2026-12-31 | Auditeur hors-ligne politiques Auth/MFA/AD (`SshAndAuthPolicyAuditor`, PAM/GPO/LM/NTLMv1/Kerberos) |
 
 ---
 
@@ -979,3 +1021,35 @@ Les fonctionnalités actuelles couvrent déjà Mikhmon local, l’API RouterOS, 
   - Tests unitaires (`./gradlew :app:testDebugUnitTest --console=plain`) : **OK — 65/65 tests passés** (0 échec, 0 ignoré, 0 erreur).
 - **Points d’attention / Reste à faire** :
   - Prochaine tâche universelle recommandée : `INNOV-14` (synchronisation réelle Webhook HTTPS signée HMAC-SHA256 pour `FieldLogDatabase`).
+
+#### [2026-12-31] — Lot / Tâches : Lot défensif universel n°1 `DEF-10..DEF-13` & `v10.17`
+- **Fichiers modifiés / créés** :
+  - `data/security/assessment/PassiveDnsReconEngine.kt` (`DEF-10`) : découverte passive de sous-domaines via Certificate Transparency (`crt.sh`) et résolution DNS standard, encadrée par `ScopePolicyValidator`.
+  - `data/security/assessment/WebSurfaceHygieneAuditor.kt` (`DEF-11`) : audit passif de `/robots.txt`, `/sitemap.xml`, `/.well-known/security.txt`, bannières `Server`/`X-Powered-By` et balise `<meta name="generator">`.
+  - `data/security/assessment/ConfigHardeningReportParser.kt` (`DEF-12`) : analyseur hors-ligne multi-OS (`sshd_config`, SMBv1/signature, comptes invités, pare-feu, TLS legacy, ACL 777/Everyone Full).
+  - `data/security/assessment/HashAuditInspector.kt` (`DEF-13`) : inspecteur hors-ligne de format de hash et conformité OWASP (Argon2id/bcrypt/scrypt/yescrypt vs MD5/NTLM/SHA-1).
+  - `ui/security/SecurityAssessmentDefensiveBatchTab.kt` : nouvel onglet Compose Material 3 **Hygiène & Actifs** regroupant les 4 outils avec badges de sévérité, `testTag`s et cibles `>= 48.dp`.
+  - `ui/security/SecurityAssessmentViewModel.kt` & `SecurityAssessmentScreen.kt` : raccordement d’état, import SAF de fichier de configuration (`DEF-12`), persistance dédoublonnée Room (`DEF-11`) et ajout du 8e onglet.
+  - `app/src/test/java/com/aesoltec/afrowebserv/data/security/assessment/DefensiveBatchOneTest.kt` : 6 tests unitaires JUnit 4 couvrant `DEF-10..DEF-13`.
+  - `app/build.gradle.kts` : passage à `versionCode = 49`, `versionName = "10.17"` (export automatique `/apk/AfroWebServ-v10.17.apk`).
+- **Vérifications exécutées** :
+  - Build (`compile_applet` & `./gradlew :app:assembleDebug --console=plain`) : **OK** — `/apk/AfroWebServ-v10.17.apk` généré.
+  - Tests unitaires (`./gradlew :app:testDebugUnitTest --console=plain`) : **OK — 71/71 tests passés** (0 échec, 0 ignoré, 0 erreur).
+- **Points d’attention / Reste à faire** :
+  - Les outils offensifs d’exploitation, fuzzing, brute-force, cassage et post-exploitation restent exclus du périmètre ; le prochain lot universel pourra cibler `INNOV-14` (sync Webhook HMAC) et la remédiation/conformité défensive (`DEF-14..`).
+
+#### [2026-12-31] — Lot / Tâches : Lot défensif universel n°2 `DEF-14..DEF-17` & `v10.18`
+- **Fichiers modifiés / créés** :
+  - `data/security/assessment/DatabaseExposurePolicyAuditor.kt` (`DEF-14`) : audit hors-ligne multi-SGBD (PostgreSQL, MySQL, MongoDB, Redis, MSSQL, URI) avec expurgation des secrets dans les preuves.
+  - `data/security/assessment/ApiAndOpenApiPolicyAuditor.kt` (`DEF-15`) : audit statique OpenAPI 3 / Swagger 2 JSON (HTTP, auth, endpoints sensibles, secrets URL, rate-limit `429`) via `kotlinx.serialization.json`.
+  - `data/security/assessment/WifiSecurityPolicyAuditor.kt` (`DEF-16`) : audit hors-ligne de chiffrement Wi-Fi (WEP, Open, TKIP, WPS, PMF) et hygiène LAN (LLMNR, NBT-NS, WPAD, DAI/DHCP Snooping, 802.1X).
+  - `data/security/assessment/SshAndAuthPolicyAuditor.kt` (`DEF-17`) : audit hors-ligne Auth/MFA/AD (longueur minimale, verrouillage, MFA, LM/NTLMv1, Kerberos RC4/DES, fail2ban, timeout).
+  - `ui/security/SecurityAssessmentDefensiveBatchTwoTab.kt` : nouvel onglet Compose Material 3 **BD, API & Auth** regroupant les 4 outils avec import SAF (`DEF-14`, `DEF-15`), `testTag`s et cibles `>= 48.dp`.
+  - `ui/security/SecurityAssessmentViewModel.kt` & `SecurityAssessmentScreen.kt` : raccordement d’état, helper `readSafTextFile`, et ajout du 9e onglet.
+  - `app/src/test/java/com/aesoltec/afrowebserv/data/security/assessment/DefensiveBatchTwoTest.kt` : 6 tests unitaires JUnit 4 couvrant `DEF-14..DEF-17`.
+  - `app/build.gradle.kts` : passage à `versionCode = 50`, `versionName = "10.18"` (export automatique `/apk/AfroWebServ-v10.18.apk`).
+- **Vérifications exécutées** :
+  - Build (`./gradlew :app:assembleDebug --console=plain`) : **OK** — `/apk/AfroWebServ-v10.18.apk` généré.
+  - Tests unitaires (`./gradlew :app:testDebugUnitTest --console=plain`) : **OK — 77/77 tests passés** (0 échec, 0 ignoré, 0 erreur).
+- **Points d’attention / Reste à faire** :
+  - Prochaine étape défensive/terrain recommandée : Lot n°3 (`INNOV-14` sync Webhook HTTPS signée HMAC + audits défensifs complémentaires `DEF-18..`).

@@ -10,24 +10,35 @@ import com.aesoltec.afrowebserv.data.mikhmon.MikhmonSite
 import com.aesoltec.afrowebserv.data.network.NetsUtil
 import com.aesoltec.afrowebserv.data.network.PortScanSnapshotStore
 import com.aesoltec.afrowebserv.data.security.assessment.AfroWebServSecurityScore
+import com.aesoltec.afrowebserv.data.security.assessment.ApiAndOpenApiPolicyAuditor
+import com.aesoltec.afrowebserv.data.security.assessment.ApiPolicyAuditReport
 import com.aesoltec.afrowebserv.data.security.assessment.AuditScopePolicy
+import com.aesoltec.afrowebserv.data.security.assessment.AuthPolicyAuditReport
 import com.aesoltec.afrowebserv.data.security.assessment.CheckStatus
 import com.aesoltec.afrowebserv.data.security.assessment.ComplianceCheckItem
 import com.aesoltec.afrowebserv.data.security.assessment.ComplianceChecklistEngine
 import com.aesoltec.afrowebserv.data.security.assessment.ComplianceScoreSummary
+import com.aesoltec.afrowebserv.data.security.assessment.ConfigHardeningReport
+import com.aesoltec.afrowebserv.data.security.assessment.ConfigHardeningReportParser
 import com.aesoltec.afrowebserv.data.security.assessment.CorrelationStepItem
 import com.aesoltec.afrowebserv.data.security.assessment.CorrelationStepStatus
+import com.aesoltec.afrowebserv.data.security.assessment.DatabaseExposurePolicyAuditor
+import com.aesoltec.afrowebserv.data.security.assessment.DatabasePolicyAuditReport
 import com.aesoltec.afrowebserv.data.security.assessment.DiagnosticSocketEngine
 import com.aesoltec.afrowebserv.data.security.assessment.ExposureAssessmentReport
 import com.aesoltec.afrowebserv.data.security.assessment.FindingSeverity
 import com.aesoltec.afrowebserv.data.security.assessment.GuardianAuditReport
 import com.aesoltec.afrowebserv.data.security.assessment.GuardianFindingStatus
 import com.aesoltec.afrowebserv.data.security.assessment.GuardianProfile
+import com.aesoltec.afrowebserv.data.security.assessment.HashAuditInspector
+import com.aesoltec.afrowebserv.data.security.assessment.HashAuditResult
 import com.aesoltec.afrowebserv.data.security.assessment.HttpSecurityAuditReport
 import com.aesoltec.afrowebserv.data.security.assessment.HttpSecurityHeaderAuditor
 import com.aesoltec.afrowebserv.data.security.assessment.InfraAndTlsAuditEngine
 import com.aesoltec.afrowebserv.data.security.assessment.InfraAndTlsAuditReport
 import com.aesoltec.afrowebserv.data.security.assessment.MikroTikSecurityGuardian
+import com.aesoltec.afrowebserv.data.security.assessment.PassiveDnsReconEngine
+import com.aesoltec.afrowebserv.data.security.assessment.PassiveDnsReconReport
 import com.aesoltec.afrowebserv.data.security.assessment.PasswordAnalysisResult
 import com.aesoltec.afrowebserv.data.security.assessment.PasswordStrengthEngine
 import com.aesoltec.afrowebserv.data.security.assessment.PcapInspectorEngine
@@ -43,8 +54,13 @@ import com.aesoltec.afrowebserv.data.security.assessment.SecurityPostureScorer
 import com.aesoltec.afrowebserv.data.security.assessment.ServiceExposureEngine
 import com.aesoltec.afrowebserv.data.security.assessment.SocketExchangeResult
 import com.aesoltec.afrowebserv.data.security.assessment.SocketProto
+import com.aesoltec.afrowebserv.data.security.assessment.SshAndAuthPolicyAuditor
 import com.aesoltec.afrowebserv.data.security.assessment.UniversalCorrelationRunState
 import com.aesoltec.afrowebserv.data.security.assessment.UniversalPostureCorrelationEngine
+import com.aesoltec.afrowebserv.data.security.assessment.WebSurfaceHygieneAuditor
+import com.aesoltec.afrowebserv.data.security.assessment.WebSurfaceHygieneReport
+import com.aesoltec.afrowebserv.data.security.assessment.WifiLanPolicyReport
+import com.aesoltec.afrowebserv.data.security.assessment.WifiSecurityPolicyAuditor
 import com.aesoltec.afrowebserv.data.storage.AfroLocalDatabase
 import com.aesoltec.afrowebserv.data.storage.AuditScopeEntity
 import com.aesoltec.afrowebserv.data.storage.IpScanSessionWithHosts
@@ -130,6 +146,26 @@ data class SecurityAssessmentUiState(
     val lastCapturedPcapBytes: ByteArray = ByteArray(0),
     // Corrélation multi-contrôles universelle (DEF-09)
     val siteCorrelation: UniversalCorrelationRunState = UniversalCorrelationRunState(),
+    // Lot défensif universel 1 (DEF-10..DEF-13)
+    val passiveDomainInput: String = "",
+    val isPassiveReconRunning: Boolean = false,
+    val passiveReconReport: PassiveDnsReconReport? = null,
+    val hygieneUrlInput: String = "",
+    val isHygieneAuditRunning: Boolean = false,
+    val webHygieneReport: WebSurfaceHygieneReport? = null,
+    val hardeningConfigInput: String = "",
+    val hardeningReport: ConfigHardeningReport? = null,
+    val hashAuditInput: String = "",
+    val hashAuditResult: HashAuditResult = HashAuditInspector.inspect(""),
+    // Lot défensif universel 2 (DEF-14..DEF-17)
+    val dbConfigInput: String = "",
+    val dbPolicyReport: DatabasePolicyAuditReport? = null,
+    val openApiInput: String = "",
+    val apiPolicyReport: ApiPolicyAuditReport? = null,
+    val wifiLanPolicyInput: String = "",
+    val wifiLanPolicyReport: WifiLanPolicyReport? = null,
+    val authPolicyInput: String = "",
+    val authPolicyReport: AuthPolicyAuditReport? = null,
     val statusBanner: String? = null
 ) {
     val activeScopePolicy: AuditScopePolicy?
@@ -1186,6 +1222,261 @@ class SecurityAssessmentViewModel(application: Application) : AndroidViewModel(a
             }.getOrDefault(false)
             _uiState.update {
                 it.copy(statusBanner = if (ok) "Rapport PDF A4 enregistré." else "Échec sauvegarde PDF.")
+            }
+        }
+    }
+
+    // --- DEF-10 : Inventaire passif DNS & Certificate Transparency (crt.sh) ---
+    fun updatePassiveDomainInput(domain: String) {
+        _uiState.update { it.copy(passiveDomainInput = domain) }
+    }
+
+    fun runPassiveDnsRecon() {
+        val s = _uiState.value
+        if (s.isPassiveReconRunning) return
+        if (!s.authorizedConfirmed) {
+            _uiState.update { it.copy(statusBanner = "Confirmez l'autorisation explicite avant l'inventaire passif DNS/CT.") }
+            return
+        }
+        viewModelScope.launch {
+            _uiState.update { it.copy(isPassiveReconRunning = true, statusBanner = null) }
+            val report = PassiveDnsReconEngine.discoverPassiveAssets(
+                rawDomain = s.passiveDomainInput,
+                scope = s.activeScopePolicy,
+                explicitAuthorizationConfirmed = true,
+                resolveHosts = true
+            )
+            _uiState.update {
+                it.copy(
+                    isPassiveReconRunning = false,
+                    passiveReconReport = report,
+                    statusBanner = report.error ?: "${report.assets.size} actif(s) DNS identifié(s) passivement pour ${report.domain}."
+                )
+            }
+        }
+    }
+
+    // --- DEF-11 : Auditeur passif d'hygiène Web & CMS ---
+    fun updateHygieneUrlInput(url: String) {
+        _uiState.update { it.copy(hygieneUrlInput = url) }
+    }
+
+    fun runWebSurfaceHygieneAudit() {
+        val s = _uiState.value
+        if (s.isHygieneAuditRunning) return
+        if (!s.authorizedConfirmed) {
+            _uiState.update { it.copy(statusBanner = "Confirmez l'autorisation explicite avant l'audit d'hygiène Web.") }
+            return
+        }
+        viewModelScope.launch {
+            _uiState.update { it.copy(isHygieneAuditRunning = true, statusBanner = null) }
+            val report = WebSurfaceHygieneAuditor.auditSiteHygiene(
+                rawUrl = s.hygieneUrlInput.ifBlank { s.targetUrl },
+                scope = s.activeScopePolicy,
+                explicitAuthorizationConfirmed = true
+            )
+            if (report.error == null) {
+                withContext(Dispatchers.IO) {
+                    report.findings.filter { !it.passed && it.severity != FindingSeverity.INFO }.forEach { f ->
+                        secDao.upsertDeduplicatedFinding(
+                            fingerprint = "HYGIENE|${f.title}|${report.targetUrl}",
+                            ruleId = "WEB-HYGIENE-${f.title.hashCode().toUInt()}",
+                            title = f.title,
+                            category = "Hygiène Web Passive",
+                            target = report.targetUrl,
+                            severity = f.severity.name,
+                            sourceEngine = "WebSurfaceHygieneAuditor",
+                            evidence = f.evidence,
+                            remediation = f.remediation,
+                            owaspRef = "OWASP A05:2021"
+                        )
+                    }
+                }
+            }
+            _uiState.update {
+                it.copy(
+                    isHygieneAuditRunning = false,
+                    webHygieneReport = report,
+                    statusBanner = report.error ?: "Audit d'hygiène Web terminé (score ${report.score}/100)."
+                )
+            }
+        }
+    }
+
+    // --- DEF-12 : Analyseur hors-ligne de configurations / durcissement ---
+    fun updateHardeningConfigInput(text: String) {
+        _uiState.update { it.copy(hardeningConfigInput = text) }
+    }
+
+    fun analyzeHardeningConfig() {
+        val raw = _uiState.value.hardeningConfigInput
+        if (raw.isBlank()) {
+            _uiState.update { it.copy(statusBanner = "Collez ou importez un fichier de configuration à analyser.") }
+            return
+        }
+        val report = ConfigHardeningReportParser.analyzeConfigText(raw)
+        _uiState.update {
+            it.copy(
+                hardeningReport = report,
+                statusBanner = "Analyse durcissement : score ${report.score}/100 (${report.findings.size} point(s) faible(s))."
+            )
+        }
+    }
+
+    fun loadHardeningConfigFromUri(uri: Uri) {
+        viewModelScope.launch(Dispatchers.IO) {
+            val content = runCatching {
+                appContext.contentResolver.openInputStream(uri)?.bufferedReader(Charsets.UTF_8)?.use { reader ->
+                    val buf = CharArray(256 * 1024)
+                    val read = reader.read(buf)
+                    if (read > 0) String(buf, 0, read) else ""
+                }
+            }.getOrNull()
+            if (content.isNullOrBlank()) {
+                _uiState.update { it.copy(statusBanner = "Fichier de configuration vide ou illisible.") }
+                return@launch
+            }
+            val report = ConfigHardeningReportParser.analyzeConfigText(content)
+            _uiState.update {
+                it.copy(
+                    hardeningConfigInput = content,
+                    hardeningReport = report,
+                    statusBanner = "Fichier importé & analysé : score ${report.score}/100 (${report.findings.size} alerte(s))."
+                )
+            }
+        }
+    }
+
+    // --- DEF-13 : Inspecteur hors-ligne de format et robustesse de hash ---
+    fun updateHashAuditInput(rawHash: String) {
+        _uiState.update {
+            it.copy(
+                hashAuditInput = rawHash,
+                hashAuditResult = HashAuditInspector.inspect(rawHash)
+            )
+        }
+    }
+
+    fun inspectHashFormat() {
+        val raw = _uiState.value.hashAuditInput
+        val result = HashAuditInspector.inspect(raw)
+        _uiState.update { it.copy(hashAuditResult = result) }
+    }
+
+    // --- DEF-14 : Auditeur hors-ligne d'exposition & durcissement Bases de Données ---
+    fun updateDbConfigInput(text: String) {
+        _uiState.update { it.copy(dbConfigInput = text) }
+    }
+
+    fun analyzeDbConfig() {
+        val raw = _uiState.value.dbConfigInput
+        if (raw.isBlank()) {
+            _uiState.update { it.copy(statusBanner = "Collez ou importez une configuration BD / chaîne URI à analyser.") }
+            return
+        }
+        val report = DatabaseExposurePolicyAuditor.analyzeConfig(raw)
+        _uiState.update {
+            it.copy(
+                dbPolicyReport = report,
+                statusBanner = "Audit BD : score ${report.score}/100 (${report.findings.size} alerte(s))."
+            )
+        }
+    }
+
+    fun loadDbConfigFromUri(uri: Uri) {
+        readSafTextFile(uri, maxChars = 256 * 1024) { content ->
+            val report = DatabaseExposurePolicyAuditor.analyzeConfig(content)
+            _uiState.update {
+                it.copy(
+                    dbConfigInput = content,
+                    dbPolicyReport = report,
+                    statusBanner = "Config BD importée : score ${report.score}/100 (${report.findings.size} alerte(s))."
+                )
+            }
+        }
+    }
+
+    // --- DEF-15 : Auditeur statique OpenAPI / Swagger JSON ---
+    fun updateOpenApiInput(json: String) {
+        _uiState.update { it.copy(openApiInput = json) }
+    }
+
+    fun analyzeOpenApiSpec() {
+        val report = ApiAndOpenApiPolicyAuditor.analyzeOpenApiJson(_uiState.value.openApiInput)
+        _uiState.update {
+            it.copy(
+                apiPolicyReport = report,
+                statusBanner = report.error ?: "Audit OpenAPI : score ${report.score}/100 (${report.findings.size} alerte(s))."
+            )
+        }
+    }
+
+    fun loadOpenApiFromUri(uri: Uri) {
+        readSafTextFile(uri, maxChars = 512 * 1024) { content ->
+            val report = ApiAndOpenApiPolicyAuditor.analyzeOpenApiJson(content)
+            _uiState.update {
+                it.copy(
+                    openApiInput = content,
+                    apiPolicyReport = report,
+                    statusBanner = report.error ?: "OpenAPI importé : score ${report.score}/100 (${report.findings.size} alerte(s))."
+                )
+            }
+        }
+    }
+
+    // --- DEF-16 : Auditeur hors-ligne Wi-Fi & Hygiène LAN (LLMNR / NBT-NS / WPAD / DAI) ---
+    fun updateWifiLanPolicyInput(text: String) {
+        _uiState.update { it.copy(wifiLanPolicyInput = text) }
+    }
+
+    fun analyzeWifiLanPolicy() {
+        val raw = _uiState.value.wifiLanPolicyInput
+        if (raw.isBlank()) {
+            _uiState.update { it.copy(statusBanner = "Collez un extrait de politique Wi-Fi / LAN (WEP, TKIP, WPS, LLMNR, DAI...).") }
+            return
+        }
+        val report = WifiSecurityPolicyAuditor.auditPolicyText(raw)
+        _uiState.update {
+            it.copy(
+                wifiLanPolicyReport = report,
+                statusBanner = "Audit Wi-Fi / LAN : score ${report.score}/100 (${report.findings.size} alerte(s))."
+            )
+        }
+    }
+
+    // --- DEF-17 : Auditeur hors-ligne Politiques d'Authentification, MFA & Comptes ---
+    fun updateAuthPolicyInput(text: String) {
+        _uiState.update { it.copy(authPolicyInput = text) }
+    }
+
+    fun analyzeAuthPolicy() {
+        val raw = _uiState.value.authPolicyInput
+        if (raw.isBlank()) {
+            _uiState.update { it.copy(statusBanner = "Collez un export de politique Auth / PAM / GPO / MFA.") }
+            return
+        }
+        val report = SshAndAuthPolicyAuditor.auditPolicyText(raw)
+        _uiState.update {
+            it.copy(
+                authPolicyReport = report,
+                statusBanner = "Audit Auth/MFA : score ${report.score}/100 (${report.findings.size} alerte(s))."
+            )
+        }
+    }
+
+    private fun readSafTextFile(uri: Uri, maxChars: Int, onLoaded: (String) -> Unit) {
+        viewModelScope.launch(Dispatchers.IO) {
+            val content = runCatching {
+                appContext.contentResolver.openInputStream(uri)?.bufferedReader(Charsets.UTF_8)?.use { reader ->
+                    val buf = CharArray(maxChars)
+                    val read = reader.read(buf)
+                    if (read > 0) String(buf, 0, read) else ""
+                }
+            }.getOrNull()
+            if (content.isNullOrBlank()) {
+                _uiState.update { it.copy(statusBanner = "Fichier vide ou illisible.") }
+            } else {
+                onLoaded(content)
             }
         }
     }
