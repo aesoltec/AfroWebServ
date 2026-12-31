@@ -115,6 +115,24 @@ fun SecurityAssessmentScreen(
         if (uri != null) viewModel.loadOpenApiFromUri(uri)
     }
 
+    val openPemLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenDocument()
+    ) { uri: Uri? ->
+        if (uri != null) viewModel.loadPemCertFromUri(uri)
+    }
+
+    val openSecretsLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenDocument()
+    ) { uri: Uri? ->
+        if (uri != null) viewModel.loadSecretsFileFromUri(uri)
+    }
+
+    val openFirewallLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenDocument()
+    ) { uri: Uri? ->
+        if (uri != null) viewModel.loadFirewallRulesFromUri(uri)
+    }
+
     val savePcapLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.CreateDocument("application/vnd.tcpdump.pcap")
     ) { uri: Uri? ->
@@ -136,7 +154,8 @@ fun SecurityAssessmentScreen(
         "Sockets & PCAP",
         "Constats & Conformité",
         "Hygiène & Actifs",
-        "BD, API & Auth"
+        "BD, API & Auth",
+        "DNS, TLS & Secrets"
     )
 
     Scaffold(
@@ -374,6 +393,20 @@ fun SecurityAssessmentScreen(
                     onAnalyzeWifiLan = { viewModel.analyzeWifiLanPolicy() },
                     onAuthPolicyChange = { viewModel.updateAuthPolicyInput(it) },
                     onAnalyzeAuthPolicy = { viewModel.analyzeAuthPolicy() }
+                )
+                9 -> DefensiveBatchThreeTab(
+                    uiState = uiState,
+                    onDnsEmailChange = { d, k -> viewModel.updateDnsEmailInputs(d, k) },
+                    onRunDnsEmailAudit = { viewModel.runDnsEmailAudit() },
+                    onPemCertChange = { viewModel.updatePemCertInput(it) },
+                    onImportPemCert = { openPemLauncher.launch(arrayOf("text/plain", "application/x-pem-file", "*/*")) },
+                    onAnalyzePemCert = { viewModel.analyzePemCertificate() },
+                    onSecretInputChange = { viewModel.updateSecretScanInput(it) },
+                    onImportSecretFile = { openSecretsLauncher.launch(arrayOf("text/plain", "*/*")) },
+                    onRunSecretScan = { viewModel.runSecretLeakScan() },
+                    onFirewallInputChange = { viewModel.updateFirewallRulesInput(it) },
+                    onImportFirewallFile = { openFirewallLauncher.launch(arrayOf("text/plain", "*/*")) },
+                    onAnalyzeFirewall = { viewModel.analyzeFirewallRules() }
                 )
             }
         }

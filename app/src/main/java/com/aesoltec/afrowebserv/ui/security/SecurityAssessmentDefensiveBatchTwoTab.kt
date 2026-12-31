@@ -316,7 +316,7 @@ internal fun DefensiveBatchTwoTab(
 }
 
 @Composable
-private fun BatchScoreHeader(summary: String, score: Int) {
+internal fun BatchScoreHeader(summary: String, score: Int) {
     Row(
         modifier = Modifier.fillMaxWidth(),
         horizontalArrangement = Arrangement.SpaceBetween,
@@ -328,14 +328,14 @@ private fun BatchScoreHeader(summary: String, score: Int) {
 }
 
 @Composable
-private fun CleanPolicyBanner(message: String) {
+internal fun CleanPolicyBanner(message: String) {
     Surface(color = AfroSuccessContainer, shape = RoundedCornerShape(8.dp), modifier = Modifier.fillMaxWidth()) {
         Text(message, fontSize = 12.sp, color = AfroSuccess, modifier = Modifier.padding(10.dp))
     }
 }
 
 @Composable
-private fun FindingRowCard(
+internal fun FindingRowCard(
     severity: FindingSeverity,
     title: String,
     evidence: String,

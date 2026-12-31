@@ -624,6 +624,22 @@ Les fonctionnalités actuelles couvrent déjà Mikhmon local, l’API RouterOS, 
 - **Portée** : Équivalent défensif multi-OS (PAM, `fail2ban`, GPO Windows/AD, Kerberos/NTLM, SSO/OAuth) vérifiant longueur minimale, verrouillage de compte, MFA obligatoire, LM/NTLMv1, RC4/DES et expiration de session. Aligné NIST 800-63B / ANSSI ; zéro force brute.
 - **Implémentation** : `SshAndAuthPolicyAuditor.kt`, onglet *BD, API & Auth*.
 
+### `DEF-18` — Auditeur DNS Sécurité Email & CAA (`DnsEmailSecurityAuditor`)
+- **Portée** : Audit passif via DNS-over-HTTPS (`dns.google`) ou évaluation hors-ligne de SPF (`-all`/`~all`/`+all` + limite 10 lookups RFC 7208), DMARC (`p=reject`/`quarantine`/`none` + `rua`), CAA et sélecteur DKIM optionnel. Encadré par `ScopePolicyValidator`.
+- **Implémentation** : `DnsEmailSecurityAuditor.kt`, onglet *DNS, TLS & Secrets* (`SecurityAssessmentDefensiveBatchThreeTab.kt`).
+
+### `DEF-19` — Inspecteur Hors-Ligne Certificats X.509 / PEM (`TlsCertificateFileAuditor`)
+- **Portée** : Analyse 100 % locale de certificats publics PEM (`CertificateFactory` X.509) : expiration, fenêtre > 398 j, taille clé RSA/EC/DSA, signature SHA-1/MD5, SAN, auto-signé (refuse toute clé privée collée).
+- **Implémentation** : `TlsCertificateFileAuditor.kt`, onglet *DNS, TLS & Secrets* (import SAF).
+
+### `DEF-20` — Détecteur Hors-Ligne de Fuites de Secrets (`SecretLeakAndEnvAuditor`)
+- **Portée** : Détection locale de clés privées, AWS `AKIA`, GitHub PAT, Google API, Stripe live, Slack tokens, secrets `.env` et JWT courts avec masquage systématique des valeurs détectées.
+- **Implémentation** : `SecretLeakAndEnvAuditor.kt`, onglet *DNS, TLS & Secrets* (import SAF).
+
+### `DEF-21` — Auditeur Hors-Ligne Règles Pare-Feu Multi-Constructeurs (`FirewallRulePolicyAuditor`)
+- **Portée** : Audit universel `iptables`/`nftables`, `UFW`, BSD `pf` (pfSense/OPNsense) et ACL Cisco : politique `ACCEPT` par défaut, `any-to-any`, exposition admin/BD/Telnet/FTP et journalisation absente.
+- **Implémentation** : `FirewallRulePolicyAuditor.kt`, onglet *DNS, TLS & Secrets* (import SAF).
+
 > **Périmètre défensif strict (transparence)** : Les outils purement offensifs d’exploitation, d’injection SQL/NoSQL (`SQLmap`, `NoSQLMap`, `SQLNinja`, `jSQL`), de fuzzing/brute-force (`Gobuster`, `ffuf`, `Hydra`), de cassage de mots de passe/Wi-Fi (`Hashcat`, `John the Ripper`, `Aircrack-ng`, `Wifite2`), d’empoisonnement/MitM (`Responder`) et de post-exploitation/mouvement latéral (`Metasploit`, `CrackMapExec/NetExec`, scripts `LinPEAS/WinPEAS`) ne sont **pas implémentés** dans l’APK. Seuls des équivalents défensifs, passifs et universels sont développés.
 
 ---
@@ -713,6 +729,10 @@ Les fonctionnalités actuelles couvrent déjà Mikhmon local, l’API RouterOS, 
 | `DEF-15` | Sécurité / Diagnostic | `[x]` Terminé | 2026-12-31 | Auditeur statique OpenAPI/Swagger JSON (`ApiAndOpenApiPolicyAuditor`, OWASP API Top 10 2023) |
 | `DEF-16` | Sécurité / Diagnostic | `[x]` Terminé | 2026-12-31 | Auditeur hors-ligne politiques Wi-Fi & hygiène LAN (`WifiSecurityPolicyAuditor`, WEP/TKIP/WPS/LLMNR/DAI) |
 | `DEF-17` | Sécurité / Diagnostic | `[x]` Terminé | 2026-12-31 | Auditeur hors-ligne politiques Auth/MFA/AD (`SshAndAuthPolicyAuditor`, PAM/GPO/LM/NTLMv1/Kerberos) |
+| `DEF-18` | Sécurité / Diagnostic | `[x]` Terminé | 2026-12-31 | Auditeur DNS sécurité email & CAA (`DnsEmailSecurityAuditor`, SPF/DMARC/DKIM/CAA via DoH passif) |
+| `DEF-19` | Sécurité / Diagnostic | `[x]` Terminé | 2026-12-31 | Inspecteur hors-ligne certificats X.509/PEM (`TlsCertificateFileAuditor`, expiration/RSA/EC/SAN/SHA-1) |
+| `DEF-20` | Sécurité / Diagnostic | `[x]` Terminé | 2026-12-31 | Détecteur hors-ligne de fuites de secrets (`SecretLeakAndEnvAuditor`, valeurs systématiquement masquées) |
+| `DEF-21` | Sécurité / Diagnostic | `[x]` Terminé | 2026-12-31 | Auditeur hors-ligne règles pare-feu multi-constructeurs (`FirewallRulePolicyAuditor`, iptables/UFW/pf/Cisco) |
 
 ---
 
@@ -1053,3 +1073,19 @@ Les fonctionnalités actuelles couvrent déjà Mikhmon local, l’API RouterOS, 
   - Tests unitaires (`./gradlew :app:testDebugUnitTest --console=plain`) : **OK — 77/77 tests passés** (0 échec, 0 ignoré, 0 erreur).
 - **Points d’attention / Reste à faire** :
   - Prochaine étape défensive/terrain recommandée : Lot n°3 (`INNOV-14` sync Webhook HTTPS signée HMAC + audits défensifs complémentaires `DEF-18..`).
+
+#### [2026-12-31] — Lot / Tâches : Lot défensif universel n°3 `DEF-18..DEF-21` & `v10.19`
+- **Fichiers modifiés / créés** :
+  - `data/security/assessment/DnsEmailSecurityAuditor.kt` (`DEF-18`) : audit DNS/Email passif (SPF, DMARC, CAA, sélecteur DKIM) via DoH `dns.google` et évaluation hors-ligne.
+  - `data/security/assessment/TlsCertificateFileAuditor.kt` (`DEF-19`) : inspecteur hors-ligne de certificats publics X.509/PEM (expiration, clé RSA/EC/DSA, signature, SAN, auto-signé, rejet clés privées).
+  - `data/security/assessment/SecretLeakAndEnvAuditor.kt` (`DEF-20`) : détecteur hors-ligne de fuites de secrets (`.env`, clés privées, AWS, GitHub, Google, Stripe, Slack, JWT) avec masquage obligatoire.
+  - `data/security/assessment/FirewallRulePolicyAuditor.kt` (`DEF-21`) : auditeur hors-ligne universel de règles pare-feu (`iptables`, `UFW`, BSD `pf`, ACL Cisco).
+  - `ui/security/SecurityAssessmentDefensiveBatchThreeTab.kt` : nouvel onglet Compose Material 3 **DNS, TLS & Secrets** réutilisant les cartes partagées de `SecurityAssessmentDefensiveBatchTwoTab.kt`.
+  - `ui/security/SecurityAssessmentViewModel.kt` & `SecurityAssessmentScreen.kt` : raccordement d’état, 3 launchers SAF (`PEM`, secrets, pare-feu) et ajout du 10e onglet.
+  - `app/src/test/java/com/aesoltec/afrowebserv/data/security/assessment/DefensiveBatchThreeTest.kt` : 6 tests unitaires JUnit 4 couvrant `DEF-18..DEF-21`.
+  - `app/build.gradle.kts` : passage à `versionCode = 51`, `versionName = "10.19"` (export automatique `/apk/AfroWebServ-v10.19.apk`).
+- **Vérifications exécutées** :
+  - Build (`./gradlew :app:assembleDebug --console=plain`) : **OK** — `/apk/AfroWebServ-v10.19.apk` généré.
+  - Tests unitaires (`./gradlew :app:testDebugUnitTest --console=plain`) : **OK — 83/83 tests passés** (0 échec, 0 ignoré, 0 erreur).
+- **Points d’attention / Reste à faire** :
+  - Suite recommandée : `INNOV-14` (synchronisation Webhook HTTPS signée HMAC-SHA256) et dernier lot de durcissement / conformité défensive (`DEF-22..DEF-25`).

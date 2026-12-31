@@ -25,8 +25,12 @@ import com.aesoltec.afrowebserv.data.security.assessment.CorrelationStepStatus
 import com.aesoltec.afrowebserv.data.security.assessment.DatabaseExposurePolicyAuditor
 import com.aesoltec.afrowebserv.data.security.assessment.DatabasePolicyAuditReport
 import com.aesoltec.afrowebserv.data.security.assessment.DiagnosticSocketEngine
+import com.aesoltec.afrowebserv.data.security.assessment.DnsEmailAuditReport
+import com.aesoltec.afrowebserv.data.security.assessment.DnsEmailSecurityAuditor
 import com.aesoltec.afrowebserv.data.security.assessment.ExposureAssessmentReport
 import com.aesoltec.afrowebserv.data.security.assessment.FindingSeverity
+import com.aesoltec.afrowebserv.data.security.assessment.FirewallPolicyAuditReport
+import com.aesoltec.afrowebserv.data.security.assessment.FirewallRulePolicyAuditor
 import com.aesoltec.afrowebserv.data.security.assessment.GuardianAuditReport
 import com.aesoltec.afrowebserv.data.security.assessment.GuardianFindingStatus
 import com.aesoltec.afrowebserv.data.security.assessment.GuardianProfile
@@ -48,6 +52,8 @@ import com.aesoltec.afrowebserv.data.security.assessment.RemoteWorkerConfig
 import com.aesoltec.afrowebserv.data.security.assessment.SarifAndReportExporter
 import com.aesoltec.afrowebserv.data.security.assessment.ScopePolicyValidator
 import com.aesoltec.afrowebserv.data.security.assessment.ScopeValidationResult
+import com.aesoltec.afrowebserv.data.security.assessment.SecretLeakAndEnvAuditor
+import com.aesoltec.afrowebserv.data.security.assessment.SecretLeakAuditReport
 import com.aesoltec.afrowebserv.data.security.assessment.SecurityAssessmentStore
 import com.aesoltec.afrowebserv.data.security.assessment.SecurityAuditPdfExporter
 import com.aesoltec.afrowebserv.data.security.assessment.SecurityPostureScorer
@@ -55,6 +61,8 @@ import com.aesoltec.afrowebserv.data.security.assessment.ServiceExposureEngine
 import com.aesoltec.afrowebserv.data.security.assessment.SocketExchangeResult
 import com.aesoltec.afrowebserv.data.security.assessment.SocketProto
 import com.aesoltec.afrowebserv.data.security.assessment.SshAndAuthPolicyAuditor
+import com.aesoltec.afrowebserv.data.security.assessment.TlsCertificateAuditReport
+import com.aesoltec.afrowebserv.data.security.assessment.TlsCertificateFileAuditor
 import com.aesoltec.afrowebserv.data.security.assessment.UniversalCorrelationRunState
 import com.aesoltec.afrowebserv.data.security.assessment.UniversalPostureCorrelationEngine
 import com.aesoltec.afrowebserv.data.security.assessment.WebSurfaceHygieneAuditor
@@ -166,6 +174,17 @@ data class SecurityAssessmentUiState(
     val wifiLanPolicyReport: WifiLanPolicyReport? = null,
     val authPolicyInput: String = "",
     val authPolicyReport: AuthPolicyAuditReport? = null,
+    // Lot défensif universel 3 (DEF-18..DEF-21)
+    val dnsEmailDomainInput: String = "",
+    val dnsEmailDkimSelectorInput: String = "default",
+    val isDnsEmailAuditRunning: Boolean = false,
+    val dnsEmailReport: DnsEmailAuditReport? = null,
+    val pemCertInput: String = "",
+    val pemCertReport: TlsCertificateAuditReport? = null,
+    val secretScanInput: String = "",
+    val secretScanReport: SecretLeakAuditReport? = null,
+    val firewallRulesInput: String = "",
+    val firewallAuditReport: FirewallPolicyAuditReport? = null,
     val statusBanner: String? = null
 ) {
     val activeScopePolicy: AuditScopePolicy?
@@ -1477,6 +1496,130 @@ class SecurityAssessmentViewModel(application: Application) : AndroidViewModel(a
                 _uiState.update { it.copy(statusBanner = "Fichier vide ou illisible.") }
             } else {
                 onLoaded(content)
+            }
+        }
+    }
+
+    // --- DEF-18 : Audit DNS Sécurité Email (SPF / DMARC / CAA / DKIM via DoH) ---
+    fun updateDnsEmailInputs(domain: String, dkimSelector: String) {
+        _uiState.update { it.copy(dnsEmailDomainInput = domain, dnsEmailDkimSelectorInput = dkimSelector) }
+    }
+
+    fun runDnsEmailAudit() {
+        val s = _uiState.value
+        if (s.isDnsEmailAuditRunning) return
+        if (!s.authorizedConfirmed) {
+            _uiState.update { it.copy(statusBanner = "Confirmez l'autorisation explicite avant l'audit DNS/Email.") }
+            return
+        }
+        viewModelScope.launch {
+            _uiState.update { it.copy(isDnsEmailAuditRunning = true, statusBanner = null) }
+            val report = DnsEmailSecurityAuditor.auditDomainViaDoH(
+                rawDomain = s.dnsEmailDomainInput,
+                dkimSelector = s.dnsEmailDkimSelectorInput,
+                scope = s.activeScopePolicy,
+                explicitAuthorizationConfirmed = true
+            )
+            _uiState.update {
+                it.copy(
+                    isDnsEmailAuditRunning = false,
+                    dnsEmailReport = report,
+                    statusBanner = report.error ?: "Audit DNS/Email : score ${report.score}/100."
+                )
+            }
+        }
+    }
+
+    // --- DEF-19 : Inspecteur hors-ligne de certificat X.509 / PEM ---
+    fun updatePemCertInput(text: String) {
+        _uiState.update { it.copy(pemCertInput = text) }
+    }
+
+    fun analyzePemCertificate() {
+        val report = TlsCertificateFileAuditor.auditPemCertificate(_uiState.value.pemCertInput)
+        _uiState.update {
+            it.copy(
+                pemCertReport = report,
+                statusBanner = report.error ?: "Certificat X.509 : score ${report.score}/100 (${report.daysRemaining} j restants)."
+            )
+        }
+    }
+
+    fun loadPemCertFromUri(uri: Uri) {
+        readSafTextFile(uri, maxChars = 64 * 1024) { content ->
+            val report = TlsCertificateFileAuditor.auditPemCertificate(content)
+            _uiState.update {
+                it.copy(
+                    pemCertInput = content,
+                    pemCertReport = report,
+                    statusBanner = report.error ?: "Certificat importé : score ${report.score}/100."
+                )
+            }
+        }
+    }
+
+    // --- DEF-20 : Détecteur hors-ligne de fuites de secrets (.env / configs / logs) ---
+    fun updateSecretScanInput(text: String) {
+        _uiState.update { it.copy(secretScanInput = text) }
+    }
+
+    fun runSecretLeakScan() {
+        val raw = _uiState.value.secretScanInput
+        if (raw.isBlank()) {
+            _uiState.update { it.copy(statusBanner = "Collez ou importez un fichier (.env, YAML, logs) à analyser localement.") }
+            return
+        }
+        val report = SecretLeakAndEnvAuditor.scanText(raw)
+        _uiState.update {
+            it.copy(
+                secretScanReport = report,
+                statusBanner = "Scan secrets : ${report.findings.size} fuite(s) potentielle(s) masquée(s)."
+            )
+        }
+    }
+
+    fun loadSecretsFileFromUri(uri: Uri) {
+        readSafTextFile(uri, maxChars = 256 * 1024) { content ->
+            val report = SecretLeakAndEnvAuditor.scanText(content)
+            _uiState.update {
+                it.copy(
+                    secretScanInput = content,
+                    secretScanReport = report,
+                    statusBanner = "Fichier analysé : ${report.findings.size} fuite(s) potentielle(s)."
+                )
+            }
+        }
+    }
+
+    // --- DEF-21 : Auditeur hors-ligne de règles pare-feu multi-constructeurs ---
+    fun updateFirewallRulesInput(text: String) {
+        _uiState.update { it.copy(firewallRulesInput = text) }
+    }
+
+    fun analyzeFirewallRules() {
+        val raw = _uiState.value.firewallRulesInput
+        if (raw.isBlank()) {
+            _uiState.update { it.copy(statusBanner = "Collez ou importez des règles pare-feu (iptables, UFW, pf, ACL Cisco).") }
+            return
+        }
+        val report = FirewallRulePolicyAuditor.analyzeRules(raw)
+        _uiState.update {
+            it.copy(
+                firewallAuditReport = report,
+                statusBanner = "Audit pare-feu : score ${report.score}/100 (${report.findings.size} alerte(s))."
+            )
+        }
+    }
+
+    fun loadFirewallRulesFromUri(uri: Uri) {
+        readSafTextFile(uri, maxChars = 256 * 1024) { content ->
+            val report = FirewallRulePolicyAuditor.analyzeRules(content)
+            _uiState.update {
+                it.copy(
+                    firewallRulesInput = content,
+                    firewallAuditReport = report,
+                    statusBanner = "Règles importées : score ${report.score}/100 (${report.findings.size} alerte(s))."
+                )
             }
         }
     }
