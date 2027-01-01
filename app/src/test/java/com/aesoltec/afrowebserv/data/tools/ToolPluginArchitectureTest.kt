@@ -34,15 +34,17 @@ class ToolPluginArchitectureTest {
             ?: error("Dossier assets/tools introuvable depuis ${File(".").absolutePath}")
 
         val files = dir.listFiles { f -> f.isFile && f.name.endsWith(".json") }?.sortedBy { it.name }.orEmpty()
-        assertEquals(4, files.size)
+        assertEquals(6, files.size)
 
         val defs = files.map { file ->
             json.decodeFromString(ToolDefinition.serializer(), file.readText(Charsets.UTF_8))
         }
         assertTrue(defs.any { it.id == "http_tls_headers_audit" && it.executionMode == ExecutionMode.NATIVE_KOTLIN })
         assertTrue(defs.any { it.id == "network_tcp_dns_inventory" && it.executionMode == ExecutionMode.NATIVE_KOTLIN })
+        assertTrue(defs.any { it.id == "arm64_php_cli_runtime_check" && it.executionMode == ExecutionMode.LOCAL_BINARY_ARM64 })
         assertTrue(defs.any { it.id == "ssh_database_posture_audit" && it.executionMode == ExecutionMode.REMOTE_SSH })
         assertTrue(defs.any { it.id == "ssh_infra_ad_hardening_audit" && it.executionMode == ExecutionMode.REMOTE_SSH })
+        assertTrue(defs.any { it.id == "ssh_linux_ping_curl_headers" && it.executionMode == ExecutionMode.REMOTE_SSH })
     }
 
     @Test

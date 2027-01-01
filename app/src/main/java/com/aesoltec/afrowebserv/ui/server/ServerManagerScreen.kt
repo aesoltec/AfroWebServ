@@ -75,6 +75,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.aesoltec.afrowebserv.data.server.LocalMikhmonServer
 import com.aesoltec.afrowebserv.data.server.LocalServerService
 import com.aesoltec.afrowebserv.data.server.ServerEngineMode
+import com.aesoltec.afrowebserv.ui.tools.DeploymentProvisioningSection
 import com.aesoltec.afrowebserv.ui.theme.AfroBackground
 import com.aesoltec.afrowebserv.ui.theme.AfroError
 import com.aesoltec.afrowebserv.ui.theme.AfroErrorContainer
@@ -349,7 +350,12 @@ fun ServerManagerScreen(
                 }
             }
 
-            // 2. Document Root (htdocs) Explorer
+            // 2. Déploiement & Provisionnement (Pack .json/.zip & Serveur Linux distant)
+            item {
+                DeploymentProvisioningSection()
+            }
+
+            // 3. Document Root (htdocs) Explorer
             item {
                 Card(
                     shape = RoundedCornerShape(18.dp),

@@ -36,7 +36,7 @@ import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 
-enum class ToolCatalogTab { TOOLS, HISTORY }
+enum class ToolCatalogTab { TOOLS, DEPLOYMENT, HISTORY }
 enum class ToolRunViewTab { CONSOLE, STRUCTURED_REPORT }
 
 data class ToolPluginsUiState(

@@ -1,0 +1,44 @@
+{
+  "id": "arm64_php_cli_runtime_check",
+  "name": "Diagnostic Runtime PHP ARM64 Embarqué",
+  "category": "Système",
+  "description": "Exécute le binaire ARM64 natif libphp.so embarqué dans jniLibs (sans root) pour vérifier la version CLI, les modules compilés et la configuration active.",
+  "executionMode": "LOCAL_BINARY_ARM64",
+  "binaryName": "libphp.so",
+  "commandTemplate": "libphp.so {{mode_flag}}",
+  "outputFormat": "REGEX_LINES",
+  "resultFilePath": "",
+  "timeoutSeconds": 15,
+  "requiresScopeAuthorization": false,
+  "parameters": [
+    {
+      "key": "mode_flag",
+      "label": "Mode d'inspection PHP CLI",
+      "type": "SELECT",
+      "required": true,
+      "defaultValue": "-v",
+      "options": ["-v", "-m", "--ini"],
+      "helperText": "-v : version · -m : extensions · --ini : fichiers de configuration"
+    }
+  ],
+  "regexRules": [
+    {
+      "pattern": "PHP\\s+[0-9]+\\.[0-9]+",
+      "title": "Moteur CLI ARM64 opérationnel",
+      "severity": "Info",
+      "recommendation": "Binaire embarqué exécutable sans privilèges root."
+    },
+    {
+      "pattern": "\\[PHP Modules\\]",
+      "title": "Liste des extensions PHP chargées disponible",
+      "severity": "Info",
+      "recommendation": ""
+    },
+    {
+      "pattern": "Loaded Configuration File",
+      "title": "Configuration INI PHP inspectée",
+      "severity": "Info",
+      "recommendation": ""
+    }
+  ]
+}

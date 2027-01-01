@@ -16,7 +16,7 @@ import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Build
 import androidx.compose.material.icons.filled.Home
-import androidx.compose.material.icons.filled.MoreHoriz
+import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material3.Icon
 import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
@@ -157,7 +157,7 @@ fun AfroNavShell(
     val navItems = listOf(
         Triple(TopLevelTabKey.HOME, "Accueil", Icons.Default.Home),
         Triple(TopLevelTabKey.OUTILS, "Outils", Icons.Default.Build),
-        Triple(TopLevelTabKey.PLUS, "Plus", Icons.Default.MoreHoriz)
+        Triple(TopLevelTabKey.PLUS, "Paramètres", Icons.Default.Settings)
     )
 
     fun isTabSelected(tab: TopLevelTabKey): Boolean = when (tab) {

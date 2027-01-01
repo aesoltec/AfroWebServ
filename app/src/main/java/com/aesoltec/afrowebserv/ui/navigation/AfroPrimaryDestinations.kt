@@ -75,6 +75,15 @@ internal fun NavGraphBuilder.afroPrimaryDestinations(
             onOpenPortScanner = { navController.navigate(PortScannerRoute()) },
             onOpenSwissKnife = { navController.navigate(SwissKnifeRoute) },
             onOpenFieldLog = { navController.navigate(FieldLogRoute) },
+            onOpenToolPlugins = { navController.navigate(ToolPluginsRoute) },
+            onOpenSecurityAssessment = { navController.navigate(SecurityAssessmentRoute) },
+            onOpenDeploymentProvisioning = { navController.navigate(DeploymentProvisioningRoute) },
+            onOpenSecureStorage = { navController.navigate(SecureStorageRoute) },
+            onOpenSettings = {
+                navController.navigate(PlusRoute) {
+                    launchSingleTop = true
+                }
+            },
             onExportHeatmapCsv = {
                 actions.onExportCsv(dashboardViewModel.exportHeatmapCsv(), "heatmap-ping-resume.csv")
             },
@@ -174,12 +183,19 @@ internal fun NavGraphBuilder.afroPrimaryDestinations(
             onOpenThermalPrinter = { navController.navigate(ThermalPrinterRoute(0)) },
             onOpenExpertAdvisor = { navController.navigate(ExpertAdvisorRoute(fallbackSite().id)) },
             onOpenToolPlugins = { navController.navigate(ToolPluginsRoute) },
+            onOpenDeploymentProvisioning = { navController.navigate(DeploymentProvisioningRoute) },
+            onOpenToolPluginsHelp = { navController.navigate(HelpRoute) },
             onOpenMission = { navController.navigate(MissionRoute) }
         )
     }
 
     composable<PlusRoute> {
         PlusHubScreen(
+            onOpenServerManager = { navController.navigate(ServerManagerRoute) },
+            onOpenToolPlugins = { navController.navigate(ToolPluginsRoute) },
+            onOpenSecurityAssessment = { navController.navigate(SecurityAssessmentRoute) },
+            onOpenSecureStorage = { navController.navigate(SecureStorageRoute) },
+            onOpenAppLockSettings = onShowAppLockSettings,
             onOpenApropos = { navController.navigate(MoreDetailRoute("apropos")) },
             onOpenServices = { navController.navigate(MoreDetailRoute("services")) },
             onOpenContact = { navController.navigate(MoreDetailRoute("contact")) },

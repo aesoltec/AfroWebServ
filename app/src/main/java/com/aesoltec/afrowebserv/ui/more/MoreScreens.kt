@@ -32,6 +32,9 @@ import androidx.compose.material.icons.automirrored.filled.Help
 import androidx.compose.material.icons.filled.Call
 import androidx.compose.material.icons.filled.ChevronRight
 import androidx.compose.material.icons.filled.Code
+import androidx.compose.material.icons.filled.Dns
+import androidx.compose.material.icons.filled.EnhancedEncryption
+import androidx.compose.material.icons.filled.Fingerprint
 import androidx.compose.material.icons.filled.Gavel
 import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.Security
@@ -95,6 +98,11 @@ private fun safeStartActivity(context: Context, intent: Intent) {
 
 @Composable
 fun PlusHubScreen(
+    onOpenServerManager: () -> Unit = {},
+    onOpenToolPlugins: () -> Unit = {},
+    onOpenSecurityAssessment: () -> Unit = {},
+    onOpenSecureStorage: () -> Unit = {},
+    onOpenAppLockSettings: () -> Unit = {},
     onOpenApropos: () -> Unit,
     onOpenServices: () -> Unit,
     onOpenContact: () -> Unit,
@@ -122,7 +130,7 @@ fun PlusHubScreen(
         item {
             Column {
                 Text(
-                    text = "Plus d'Informations",
+                    text = "Paramètres & Administration",
                     style = MaterialTheme.typography.headlineMedium,
                     color = palette.textInk
                 )
@@ -132,6 +140,63 @@ fun PlusHubScreen(
                     color = palette.textMuted
                 )
             }
+        }
+
+        item {
+            com.aesoltec.afrowebserv.ui.tools.DeploymentProvisioningSection()
+        }
+
+        item {
+            SectionHeader("Administration & Modules Clés")
+        }
+
+        item {
+            InfoRowCard(
+                icon = Icons.Default.Dns,
+                title = "Serveur Web Local (AWebServer)",
+                subtitle = "127.0.0.1 / Wi-Fi LAN · PHP 7.4 · htdocs & journaux HTTP",
+                onClick = onOpenServerManager
+            )
+        }
+
+        item {
+            InfoRowCard(
+                icon = Icons.Default.Terminal,
+                title = "Profils d'Outils Dynamiques (.json)",
+                subtitle = "Catalogue modulaire : Natif OkHttp · Binaire ARM64 · SSH & PDF",
+                onClick = onOpenToolPlugins
+            )
+        }
+
+        item {
+            InfoRowCard(
+                icon = Icons.Default.Security,
+                title = "Évaluation Sécurité Défensive (SecOps)",
+                subtitle = "14 modules : ports, HTTP/TLS, entropie, conformité & audit",
+                onClick = onOpenSecurityAssessment
+            )
+        }
+
+        item {
+            InfoRowCard(
+                icon = Icons.Default.EnhancedEncryption,
+                title = "Coffre-Fort & Stockage Sécurisé (Room)",
+                subtitle = "Routeurs chiffrés AES-GCM · Clés Keystore · Coffres .aws",
+                onClick = onOpenSecureStorage
+            )
+        }
+
+        item {
+            InfoRowCard(
+                icon = Icons.Default.Fingerprint,
+                title = "Verrouillage Biométrique / PIN",
+                subtitle = "Protège vos routeurs, Mikhmon et sauvegardes chiffrées",
+                onClick = onOpenAppLockSettings
+            )
+        }
+
+        item {
+            SectionHeader("Affichage & Thème")
         }
 
         item {
@@ -202,14 +267,6 @@ fun PlusHubScreen(
                     }
                 }
             }
-        }
-
-        item {
-            SectionHeader("Déploiement et Provisionnement")
-        }
-
-        item {
-            com.aesoltec.afrowebserv.ui.tools.DeploymentProvisioningSection()
         }
 
         item {

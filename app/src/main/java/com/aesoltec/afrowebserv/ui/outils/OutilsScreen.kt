@@ -24,11 +24,13 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.AltRoute
+import androidx.compose.material.icons.automirrored.filled.HelpOutline
 import androidx.compose.material.icons.filled.AccountTree
 import androidx.compose.material.icons.filled.Build
 import androidx.compose.material.icons.filled.ChevronRight
 import androidx.compose.material.icons.filled.Clear
 import androidx.compose.material.icons.filled.CloudSync
+import androidx.compose.material.icons.filled.CloudUpload
 import androidx.compose.material.icons.filled.Code
 import androidx.compose.material.icons.filled.Dns
 import androidx.compose.material.icons.filled.Download
@@ -194,6 +196,8 @@ fun OutilsScreen(
     onOpenThermalPrinter: () -> Unit = {},
     onOpenExpertAdvisor: () -> Unit = {},
     onOpenToolPlugins: () -> Unit = {},
+    onOpenDeploymentProvisioning: () -> Unit = {},
+    onOpenToolPluginsHelp: () -> Unit = {},
     onOpenMission: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
@@ -236,6 +240,8 @@ fun OutilsScreen(
         onOpenThermalPrinter,
         onOpenExpertAdvisor,
         onOpenToolPlugins,
+        onOpenDeploymentProvisioning,
+        onOpenToolPluginsHelp,
         onOpenMission
     ) {
         listOf(
@@ -467,6 +473,26 @@ fun OutilsScreen(
                 testTag = "tool_fleet_deploy",
                 keywords = "flotte batch deploy dns ntp",
                 onClick = onOpenFleetDeploy
+            ),
+            CategorizedToolItem(
+                category = ToolCategoryId.MIKROTIK,
+                title = "Déploiement & Provisionnement (Pack .json/.zip · SSH)",
+                subtitle = "Importer des packs .json/.zip dans custom_tools & provisionner le serveur Linux distant via SSH",
+                color = AfroGreenPrimary,
+                icon = Icons.Default.CloudUpload,
+                testTag = "tool_deployment_provisioning",
+                keywords = "deploiement provisionnement pack json zip ssh serveur linux apt setup_tools custom_tools",
+                onClick = onOpenDeploymentProvisioning
+            ),
+            CategorizedToolItem(
+                category = ToolCategoryId.MIKROTIK,
+                title = "Guide des Profils d'Outils (.json) & Exemples",
+                subtitle = "Documentation complète : emplacement custom_tools, champs JSON, variables {{cle}} & modèles",
+                color = AfroInfo,
+                icon = Icons.AutoMirrored.Filled.HelpOutline,
+                testTag = "tool_plugins_help",
+                keywords = "aide guide documentation json custom_tools exemple ping curl",
+                onClick = onOpenToolPluginsHelp
             ),
             CategorizedToolItem(
                 category = ToolCategoryId.MIKROTIK,

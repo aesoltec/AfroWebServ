@@ -36,6 +36,7 @@ import androidx.compose.material.icons.automirrored.filled.HelpOutline
 import androidx.compose.material.icons.filled.Build
 import androidx.compose.material.icons.filled.ChevronRight
 import androidx.compose.material.icons.filled.Clear
+import androidx.compose.material.icons.filled.CloudUpload
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Dns
 import androidx.compose.material.icons.filled.History
@@ -264,20 +265,29 @@ fun ToolPluginsScreen(
                         SegmentedButton(
                             selected = uiState.catalogTab == ToolCatalogTab.TOOLS,
                             onClick = { viewModel.selectCatalogTab(ToolCatalogTab.TOOLS) },
-                            shape = SegmentedButtonDefaults.itemShape(0, 2),
+                            shape = SegmentedButtonDefaults.itemShape(0, 3),
                             icon = { Icon(Icons.Default.Build, contentDescription = null, modifier = Modifier.size(16.dp)) },
                             modifier = Modifier.testTag("tab_tools_catalog")
                         ) {
-                            Text("Catalogue (${uiState.tools.size})")
+                            Text("Outils (${uiState.tools.size})", maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        }
+                        SegmentedButton(
+                            selected = uiState.catalogTab == ToolCatalogTab.DEPLOYMENT,
+                            onClick = { viewModel.selectCatalogTab(ToolCatalogTab.DEPLOYMENT) },
+                            shape = SegmentedButtonDefaults.itemShape(1, 3),
+                            icon = { Icon(Icons.Default.CloudUpload, contentDescription = null, modifier = Modifier.size(16.dp)) },
+                            modifier = Modifier.testTag("tab_tools_deployment")
+                        ) {
+                            Text("Déploiement", maxLines = 1, overflow = TextOverflow.Ellipsis)
                         }
                         SegmentedButton(
                             selected = uiState.catalogTab == ToolCatalogTab.HISTORY,
                             onClick = { viewModel.selectCatalogTab(ToolCatalogTab.HISTORY) },
-                            shape = SegmentedButtonDefaults.itemShape(1, 2),
+                            shape = SegmentedButtonDefaults.itemShape(2, 3),
                             icon = { Icon(Icons.Default.History, contentDescription = null, modifier = Modifier.size(16.dp)) },
                             modifier = Modifier.testTag("tab_tools_history")
                         ) {
-                            Text("Historique (${history.size})")
+                            Text("Historique (${history.size})", maxLines = 1, overflow = TextOverflow.Ellipsis)
                         }
                     }
                 }
@@ -388,6 +398,22 @@ fun ToolPluginsScreen(
                     item(key = "deployment_provisioning_section") {
                         Spacer(Modifier.height(4.dp))
                         DeploymentProvisioningSection()
+                    }
+                } else if (uiState.catalogTab == ToolCatalogTab.DEPLOYMENT) {
+                    item(key = "deployment_tab_section") {
+                        DeploymentProvisioningSection()
+                    }
+                    item(key = "deployment_tab_help_card") {
+                        OutlinedButton(
+                            onClick = onOpenHelp,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .testTag("btn_deployment_tab_open_help")
+                        ) {
+                            Icon(Icons.AutoMirrored.Filled.HelpOutline, contentDescription = null, modifier = Modifier.size(18.dp))
+                            Spacer(Modifier.width(8.dp))
+                            Text("Documentation & Exemples JSON (.json / custom_tools)")
+                        }
                     }
                 } else {
                     if (history.isEmpty()) {

@@ -28,6 +28,7 @@ import androidx.compose.material.icons.filled.Dns
 import androidx.compose.material.icons.filled.OpenInBrowser
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Router
+import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.Wifi
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -82,7 +83,8 @@ internal fun DashboardHeroHeader(
     onDiscoverMndp: () -> Unit,
     onToggleServer: (Boolean) -> Unit,
     onOpenLocalWeb: () -> Unit,
-    onOpenServerManager: () -> Unit
+    onOpenServerManager: () -> Unit,
+    onOpenSettings: () -> Unit = {}
 ) {
     val context = LocalContext.current
     val clipboard = LocalClipboardManager.current
@@ -173,6 +175,12 @@ internal fun DashboardHeroHeader(
                     } else {
                         Icon(Icons.Default.Refresh, contentDescription = "Actualiser", tint = Color.White)
                     }
+                }
+                IconButton(
+                    onClick = onOpenSettings,
+                    modifier = Modifier.testTag("btn_hero_settings")
+                ) {
+                    Icon(Icons.Default.Settings, contentDescription = "Paramètres & Provisionnement", tint = Color.White)
                 }
             }
 

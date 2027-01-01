@@ -25,15 +25,19 @@ import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Bolt
 import androidx.compose.material.icons.filled.Build
 import androidx.compose.material.icons.filled.CheckCircle
+import androidx.compose.material.icons.filled.CloudUpload
 import androidx.compose.material.icons.filled.Download
+import androidx.compose.material.icons.filled.EnhancedEncryption
 import androidx.compose.material.icons.filled.Lan
 import androidx.compose.material.icons.filled.Language
 import androidx.compose.material.icons.filled.NetworkCheck
 import androidx.compose.material.icons.filled.Print
 import androidx.compose.material.icons.filled.Radar
+import androidx.compose.material.icons.filled.Security
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.Speed
 import androidx.compose.material.icons.filled.TableChart
+import androidx.compose.material.icons.filled.Terminal
 import androidx.compose.material.icons.filled.Upload
 import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material3.Card
@@ -124,6 +128,11 @@ fun HomeScreen(
     onOpenSwissKnife: () -> Unit = {},
     onExportHeatmapCsv: () -> Unit = {},
     onOpenFieldLog: () -> Unit = {},
+    onOpenToolPlugins: () -> Unit = {},
+    onOpenSecurityAssessment: () -> Unit = {},
+    onOpenDeploymentProvisioning: () -> Unit = {},
+    onOpenSecureStorage: () -> Unit = {},
+    onOpenSettings: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
@@ -183,7 +192,8 @@ fun HomeScreen(
                 onDiscoverMndp = onDiscoverMndp,
                 onToggleServer = onToggleLocalServer,
                 onOpenLocalWeb = { onOpenLocalWeb(localServerStatus.baseUrl) },
-                onOpenServerManager = onOpenServerManager
+                onOpenServerManager = onOpenServerManager,
+                onOpenSettings = onOpenSettings
             )
         }
 
@@ -342,7 +352,9 @@ fun HomeScreen(
                 onOpenSpeedTest = onOpenSpeedTest,
                 onOpenMultiWan = onOpenMultiWan,
                 onOpenPortScanner = onOpenPortScanner,
-                onOpenSwissKnife = onOpenSwissKnife
+                onOpenSwissKnife = onOpenSwissKnife,
+                onOpenToolPlugins = onOpenToolPlugins,
+                onOpenSecurityAssessment = onOpenSecurityAssessment
             )
         }
 
@@ -482,6 +494,25 @@ fun HomeScreen(
                         onClick = onKeepAlive
                     )
                 }
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    QuickToolButton(
+                        title = "Déploiement & SSH",
+                        icon = Icons.Default.CloudUpload,
+                        color = Color(0xFF0E7490),
+                        modifier = Modifier.weight(1f).testTag("btn_quick_deployment_provisioning"),
+                        onClick = onOpenDeploymentProvisioning
+                    )
+                    QuickToolButton(
+                        title = "Coffre-Fort Room",
+                        icon = Icons.Default.EnhancedEncryption,
+                        color = AfroGreenPrimary,
+                        modifier = Modifier.weight(1f).testTag("btn_quick_secure_storage"),
+                        onClick = onOpenSecureStorage
+                    )
+                }
             }
         }
     }
@@ -571,7 +602,9 @@ private fun HomeQuickActionsSection(
     onOpenSpeedTest: () -> Unit,
     onOpenMultiWan: () -> Unit,
     onOpenPortScanner: () -> Unit,
-    onOpenSwissKnife: () -> Unit
+    onOpenSwissKnife: () -> Unit,
+    onOpenToolPlugins: () -> Unit,
+    onOpenSecurityAssessment: () -> Unit
 ) {
     Column(modifier = Modifier.padding(horizontal = 16.dp)) {
         Text(
@@ -686,6 +719,23 @@ private fun HomeQuickActionsSection(
                 color = AfroPurple,
                 modifier = Modifier.weight(1f).testTag("btn_quick_port_scanner"),
                 onClick = onOpenPortScanner
+            )
+        }
+        Spacer(modifier = Modifier.height(10.dp))
+        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            CompactToolChip(
+                title = "Profils d'Outils",
+                icon = Icons.Default.Terminal,
+                color = Color(0xFF0E7490),
+                modifier = Modifier.weight(1f).testTag("btn_quick_tool_plugins"),
+                onClick = onOpenToolPlugins
+            )
+            CompactToolChip(
+                title = "SecOps & Audit",
+                icon = Icons.Default.Security,
+                color = Color(0xFFAD1457),
+                modifier = Modifier.weight(1f).testTag("btn_quick_security_assessment"),
+                onClick = onOpenSecurityAssessment
             )
         }
         Spacer(modifier = Modifier.height(10.dp))
