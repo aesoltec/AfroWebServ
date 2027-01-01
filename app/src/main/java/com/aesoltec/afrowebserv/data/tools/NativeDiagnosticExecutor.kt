@@ -1,6 +1,7 @@
 package com.aesoltec.afrowebserv.data.tools
 
 import android.content.Context
+import android.net.Uri
 import com.aesoltec.afrowebserv.data.network.NetsUtil
 import com.aesoltec.afrowebserv.data.security.assessment.AuditScopePolicy
 import com.aesoltec.afrowebserv.data.security.assessment.ScopePolicyValidator
@@ -97,10 +98,10 @@ class NativeDiagnosticExecutor(
                 ToolProfileRepository.ACTION_HTTP_TLS ->
                     runHttpTlsAudit(tool, validatedParams, scopePolicy, authorizationConfirmed)
 
-                ToolProfileRepository.ACTION_WEB_DIR_FUZZ ->
+                ToolProfileRepository.ACTION_WEB_DIR_FUZZ, "web_dir_enum" ->
                     runWebDirFuzzer(tool, validatedParams, scopePolicy, authorizationConfirmed)
 
-                ToolProfileRepository.ACTION_WEB_DB_PARAM ->
+                ToolProfileRepository.ACTION_WEB_DB_PARAM, "web_db_diagnostic" ->
                     runWebDbParamDiagnostic(tool, validatedParams, scopePolicy, authorizationConfirmed)
 
                 ToolProfileRepository.ACTION_TCP_DNS ->
@@ -195,37 +196,65 @@ class NativeDiagnosticExecutor(
         val client = OkHttpClient.Builder()
             .connectTimeout(timeoutMs, TimeUnit.MILLISECONDS)
             .readTimeout(timeoutMs, TimeUnit.MILLISECONDS)
-            .followRedirects(followRedirects)
-            .followSslRedirects(followRedirects)
+            .followRedirects(false)
+            .followSslRedirects(false)
             .build()
 
-        val reqBuilder = Request.Builder()
-            .url(url)
-            .header("User-Agent", "AfroWebServ-Diagnostic/1.0")
+        var sanitizedHeader: Pair<String, String>? = null
         if (customHeader.contains(':')) {
-            val name = customHeader.substringBefore(':').trim()
-            val value = customHeader.substringAfter(':').trim()
-            if (name.isNotBlank() && !name.equals("Authorization", true) && !name.equals("Cookie", true)) {
-                reqBuilder.header(name, value)
+            val name = customHeader.substringBefore(':').replace("\r", "").replace("\n", "").trim()
+            val value = customHeader.substringAfter(':').replace("\r", "").replace("\n", "").trim()
+            val blocked = name.equals("Authorization", true) ||
+                name.equals("Cookie", true) ||
+                name.equals("Host", true) ||
+                name.equals("Proxy-Authorization", true)
+            if (name.isNotBlank() && !blocked) {
+                sanitizedHeader = name to value
             }
         }
 
         appendConsole("[HTTP] Envoi requête GET vers $url (redirections=$followRedirects)…")
         val findings = mutableListOf<ToolParsedFinding>()
+        var currentUrl = url
         var finalUrl = url
         var code = 0
+        var hop = 0
+        val maxRedirects = 5
         val discoveredJwts = linkedSetOf<String>()
         if (explicitJwt.isNotBlank()) {
             discoveredJwts += explicitJwt
         }
 
-        client.newCall(reqBuilder.build()).execute().use { response ->
-            code = response.code
-            finalUrl = response.request.url.toString()
-            appendConsole("[HTTP] Réponse $code ${response.message} · URL finale : $finalUrl")
-            _executionState.update { it.copy(progress = 0.55f) }
+        while (true) {
+            val reqBuilder = Request.Builder()
+                .url(currentUrl)
+                .header("User-Agent", "AfroWebServ-Diagnostic/1.0")
+            sanitizedHeader?.let { (name, value) -> reqBuilder.header(name, value) }
 
-            findings += ToolParsedFinding(
+            val rawResponse = client.newCall(reqBuilder.build()).execute()
+            val redirectLocation = rawResponse.header("Location")
+            val isRedirect = rawResponse.code in setOf(301, 302, 303, 307, 308)
+
+            if (followRedirects && isRedirect && !redirectLocation.isNullOrBlank() && hop < maxRedirects) {
+                val resolvedNext = rawResponse.request.url.resolve(redirectLocation)?.toString()
+                rawResponse.close()
+                if (resolvedNext.isNullOrBlank()) {
+                    throw SecurityException("Redirection HTTP invalide ou malformée.")
+                }
+                validateTargetScopeIfNeeded(tool, resolvedNext, scopePolicy, authorizationConfirmed)
+                hop++
+                appendConsole("[HTTP] Redirection #$hop -> $resolvedNext")
+                currentUrl = resolvedNext
+                continue
+            }
+
+            rawResponse.use { response ->
+                code = response.code
+                finalUrl = response.request.url.toString()
+                appendConsole("[HTTP] Réponse $code ${response.message} · URL finale : $finalUrl")
+                _executionState.update { it.copy(progress = 0.55f) }
+
+                findings += ToolParsedFinding(
                 title = "Statut HTTP $code (${response.protocol})",
                 severity = if (code in 200..399) FindingSeverity.INFO else FindingSeverity.LOW,
                 details = "URL finale : $finalUrl · Durée estimée : ${response.receivedResponseAtMillis - response.sentRequestAtMillis} ms"
@@ -391,6 +420,8 @@ class NativeDiagnosticExecutor(
             }
             val bodySample = runCatching { response.body?.string()?.take(32_768).orEmpty() }.getOrDefault("")
             extractJwtsFromText(bodySample).forEach { discoveredJwts += it }
+            }
+            break
         }
 
         if (discoveredJwts.isNotEmpty()) {
@@ -427,6 +458,7 @@ class NativeDiagnosticExecutor(
         val concurrency = (params["concurrency"]?.toIntOrNull() ?: 15).coerceIn(1, 15)
         val maxEntries = (params["max_entries"]?.toIntOrNull() ?: 250).coerceIn(10, 1000)
         val customWordlist = params["wordlist"].orEmpty().trim()
+            .ifBlank { params["wordlist_path"].orEmpty().trim() }
 
         validateTargetScopeIfNeeded(tool, normalizedBase, scopePolicy, authorizationConfirmed)
 
@@ -523,16 +555,38 @@ class NativeDiagnosticExecutor(
 
     private fun loadWordlistEntries(customPath: String, maxEntries: Int): List<String> {
         val ctx = context
-        val rawLines = when {
-            customPath.isNotBlank() && File(customPath).isFile && File(customPath).canRead() ->
-                runCatching { File(customPath).readLines(Charsets.UTF_8) }.getOrNull().orEmpty()
+        val customLines = if (customPath.isNotBlank()) {
+            runCatching {
+                when {
+                    customPath.startsWith("content://") && ctx != null ->
+                        ctx.contentResolver.openInputStream(Uri.parse(customPath))
+                            ?.bufferedReader(Charsets.UTF_8)
+                            ?.useLines { it.toList() }
+                            .orEmpty()
 
+                    File(customPath).isFile && File(customPath).canRead() ->
+                        File(customPath).readLines(Charsets.UTF_8)
+
+                    else -> emptyList()
+                }
+            }.getOrNull().orEmpty()
+        } else {
+            emptyList()
+        }
+
+        val rawLines = when {
+            customLines.isNotEmpty() -> customLines
             ctx != null ->
                 runCatching {
                     ctx.assets.open("wordlists/common.txt").bufferedReader(Charsets.UTF_8).use { it.readLines() }
                 }.getOrNull().orEmpty()
-
-            else -> emptyList()
+            else ->
+                listOf(
+                    File("src/main/assets/wordlists/common.txt"),
+                    File("app/src/main/assets/wordlists/common.txt")
+                ).firstOrNull { it.isFile && it.canRead() }
+                    ?.let { assetFile -> runCatching { assetFile.readLines(Charsets.UTF_8) }.getOrNull().orEmpty() }
+                    .orEmpty()
         }.ifEmpty {
             DEFAULT_FALLBACK_WORDLIST
         }
@@ -763,6 +817,8 @@ class NativeDiagnosticExecutor(
             .ifEmpty { ToolParameterValidator.parsePortList(defaultPorts) }
         val timeoutMs = (params["timeout_ms"]?.toIntOrNull() ?: 900).coerceIn(200, 5000)
         val reverseDns = params["reverse_dns"]?.lowercase(Locale.ROOT) != "false"
+        val grabBanners = params["grab_banners"]?.lowercase(Locale.ROOT) != "false"
+        val scanLanFlag = params["scan_lan"]?.lowercase(Locale.ROOT) == "true"
 
         val isAutoLan = rawTarget.lowercase(Locale.ROOT) in setOf("auto", "lan", "wifi")
         val isCidr = rawTarget.contains('/') && NetsUtil.ipv4ToInt(rawTarget.substringBefore('/')) != null
@@ -790,7 +846,7 @@ class NativeDiagnosticExecutor(
             if (cidr.endsWith("/32")) {
                 val singleIp = cidr.substringBefore('/')
                 validateTargetScopeIfNeeded(tool, singleIp, scopePolicy, authorizationConfirmed)
-                val open = scanPortsOnHost(singleIp, ports, timeoutMs, grabBanners = true)
+                val open = scanPortsOnHost(singleIp, ports, timeoutMs, grabBanners = grabBanners)
                 totalScanned = ports.size
                 targetDisplay = singleIp
                 appendOpenPortFindings(open, findings)
@@ -824,7 +880,7 @@ class NativeDiagnosticExecutor(
                 liveHosts.take(12).forEachIndexed { idx, hostIp ->
                     if (!isActive) return@forEachIndexed
                     appendConsole("[TCP] Scan et bannières sur $hostIp…")
-                    val hostOpen = scanPortsOnHost(hostIp, ports, timeoutMs.coerceAtMost(700), grabBanners = true)
+                    val hostOpen = scanPortsOnHost(hostIp, ports, timeoutMs.coerceAtMost(700), grabBanners = grabBanners)
                     openTotal += hostOpen.size
                     appendOpenPortFindings(hostOpen, findings)
                     _executionState.update {
@@ -836,6 +892,32 @@ class NativeDiagnosticExecutor(
             }
         } else {
             validateTargetScopeIfNeeded(tool, rawTarget, scopePolicy, authorizationConfirmed)
+
+            if (scanLanFlag) {
+                val wifi = NetsUtil.getPrimaryWifiNetwork()
+                val gw = NetsUtil.getSuggestedRouterIp()
+                val lanCidr = wifi?.subnet ?: gw?.let { "${NetsUtil.slash24Prefix(it)}0/24" }
+                if (lanCidr != null) {
+                    val candidateHosts = NetsUtil.enumerateCidrHosts(lanCidr, maxHosts = 64)
+                    val discoveryPorts = listOf(22, 80, 443, 445, 8291)
+                    appendConsole("[LAN] Découverte Wi-Fi/LAN complémentaire sur $lanCidr (${candidateHosts.size} hôtes)…")
+                    val hostSemaphore = Semaphore(24)
+                    val liveHosts = candidateHosts.map { hostIp ->
+                        async(Dispatchers.IO) {
+                            hostSemaphore.withPermit {
+                                if (!isActive) return@withPermit null
+                                val alive = discoveryPorts.any { p -> probeTcpPort(hostIp, p, timeoutMs.coerceAtMost(300)) }
+                                if (alive) hostIp else null
+                            }
+                        }
+                    }.awaitAll().filterNotNull()
+                    findings += ToolParsedFinding(
+                        title = "Découverte sous-réseau ($lanCidr) : ${liveHosts.size} hôte(s) actif(s)",
+                        severity = FindingSeverity.INFO,
+                        details = if (liveHosts.isEmpty()) "Aucun hôte actif détecté sur le LAN." else "Hôtes actifs : ${liveHosts.joinToString(", ")}"
+                    )
+                }
+            }
 
             appendConsole("[DNS] Résolution de $rawTarget…")
             val resolvedAddresses = InetAddress.getAllByName(rawTarget).toList()
@@ -856,8 +938,8 @@ class NativeDiagnosticExecutor(
                     (ptrName?.let { " | PTR : $it" } ?: "")
             )
 
-            appendConsole("[TCP] Vérification concurrente de ${ports.size} port(s) sur $primaryIp (timeout=${timeoutMs} ms)…")
-            val openPorts = scanPortsOnHost(primaryIp, ports, timeoutMs, grabBanners = true)
+            appendConsole("[TCP] Vérification concurrente de ${ports.size} port(s) sur $primaryIp (bannières=$grabBanners, timeout=${timeoutMs} ms)…")
+            val openPorts = scanPortsOnHost(primaryIp, ports, timeoutMs, grabBanners = grabBanners)
             appendOpenPortFindings(openPorts, findings)
             totalScanned = ports.size
             targetDisplay = "$rawTarget ($primaryIp)"
@@ -923,6 +1005,7 @@ class NativeDiagnosticExecutor(
             val svc = serviceLabel(port)
             val (sev, rec) = when (port) {
                 21, 23 -> FindingSeverity.CRITICAL to "Désactiver le protocole en clair ($svc) au profit de SFTP/SSH."
+                389 -> FindingSeverity.MEDIUM to "Privilégier LDAPS (636) ou StartTLS et imposer la signature LDAP."
                 445, 3389 -> FindingSeverity.MEDIUM to "Restreindre $svc au VPN/VLAN d'administration et vérifier la signature SMB/NLA."
                 3306, 5432, 6379, 1433, 1521, 27017 -> FindingSeverity.MEDIUM to "Vérifier que la base ($svc) n'est pas exposée hors VLAN applicatif."
                 80, 8080, 8728 -> FindingSeverity.LOW to "Vérifier si HTTPS/API-SSL (443/8729) peut remplacer l'accès en clair."

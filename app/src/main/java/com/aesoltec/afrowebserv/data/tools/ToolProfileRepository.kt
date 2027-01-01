@@ -156,6 +156,11 @@ class ToolProfileRepository(private val context: Context) {
             ACTION_TCP_DNS
         )
 
+        private val NATIVE_ACTION_ALIASES = mapOf(
+            "web_dir_enum" to ACTION_WEB_DIR_FUZZ,
+            "web_db_diagnostic" to ACTION_WEB_DB_PARAM
+        )
+
         private const val MAX_SOURCE_FILE_BYTES = 20 * 1024 * 1024
         private const val MAX_JSON_ENTRY_BYTES = 512 * 1024
         private const val MAX_ZIP_JSON_ENTRIES = 100
@@ -211,6 +216,7 @@ class ToolProfileRepository(private val context: Context) {
         }
 
         fun inferNativeAction(tool: ToolDefinition): String {
+            NATIVE_ACTION_ALIASES[tool.nativeAction]?.let { return it }
             if (tool.nativeAction in SUPPORTED_NATIVE_ACTIONS) {
                 return tool.nativeAction
             }
@@ -233,7 +239,8 @@ class ToolProfileRepository(private val context: Context) {
                     textBlob.contains("repertoire") ||
                     textBlob.contains("répertoire") ||
                     textBlob.contains("endpoint") ||
-                    "wordlist" in paramKeys -> ACTION_WEB_DIR_FUZZ
+                    "wordlist" in paramKeys ||
+                    "wordlist_path" in paramKeys -> ACTION_WEB_DIR_FUZZ
 
                 textBlob.contains("sql") ||
                     textBlob.contains("nosql") ||

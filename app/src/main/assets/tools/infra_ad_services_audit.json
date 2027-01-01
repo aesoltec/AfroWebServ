@@ -37,6 +37,22 @@
       "minInt": 200,
       "maxInt": 5000,
       "helperText": "Entre 200 et 5000 ms"
+    },
+    {
+      "key": "grab_banners",
+      "label": "Capture des bannières TCP",
+      "type": "BOOLEAN",
+      "required": true,
+      "defaultValue": "true",
+      "helperText": "Lit la bannière des services AD/SSH/SMB exposés"
+    },
+    {
+      "key": "scan_lan",
+      "label": "Découverte d'hôtes Wi-Fi LAN",
+      "type": "BOOLEAN",
+      "required": true,
+      "defaultValue": "false",
+      "helperText": "Balaye le sous-réseau Wi-Fi local en complément"
     }
   ]
 }
