@@ -1,0 +1,25 @@
+{
+  "id": "ffuf_dir",
+  "name": "ffuf - Découverte Web & API",
+  "category": "Web / API",
+  "description": "Recherche rapide de répertoires, fichiers cachés et endpoints API par dictionnaire.",
+  "executionMode": "LOCAL_BINARY_ARM64",
+  "commandTemplate": "ffuf -u {{target_url}}/FUZZ -w {{wordlist}} -mc 200,204,301,302,403 -o /tmp/ffuf_out.json -of json",
+  "outputFormat": "JSON",
+  "parameters": [
+    {
+      "key": "target_url",
+      "label": "URL de base",
+      "type": "URL",
+      "required": true,
+      "placeholder": "https://interne.local"
+    },
+    {
+      "key": "wordlist",
+      "label": "Chemin du dictionnaire",
+      "type": "FILE_PATH",
+      "defaultValue": "wordlists/common.txt",
+      "required": true
+    }
+  ]
+}

@@ -1,0 +1,12 @@
+{
+  "id": "amass_enum",
+  "name": "Amass - Cartographie & Sous-domaines",
+  "category": "Réseau",
+  "description": "Énumération passive et active des sous-domaines et cartographie de la surface d'exposition.",
+  "executionMode": "REMOTE_SSH",
+  "commandTemplate": "amass enum -passive -d {{domain}}",
+  "outputFormat": "RAW_TEXT",
+  "parameters": [
+    { "key": "domain", "label": "Nom de domaine cible", "type": "TEXT", "required": true, "placeholder": "entreprise.local" }
+  ]
+}

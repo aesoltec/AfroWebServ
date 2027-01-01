@@ -1,0 +1,25 @@
+{
+  "id": "nuclei_vuln_scan",
+  "name": "Nuclei - Audit CVE & Configurations",
+  "category": "Web / API",
+  "description": "Détection rapide de mauvaises configurations, panneaux exposés et vulnérabilités connues via modèles YAML.",
+  "executionMode": "LOCAL_BINARY_ARM64",
+  "commandTemplate": "nuclei -u {{target_url}} -severity {{severity}} -jsonl -silent",
+  "outputFormat": "JSON",
+  "parameters": [
+    {
+      "key": "target_url",
+      "label": "URL cible",
+      "type": "URL",
+      "required": true,
+      "placeholder": "https://interne.local"
+    },
+    {
+      "key": "severity",
+      "label": "Sévérité minimale",
+      "type": "TEXT",
+      "defaultValue": "medium,high,critical",
+      "required": true
+    }
+  ]
+}

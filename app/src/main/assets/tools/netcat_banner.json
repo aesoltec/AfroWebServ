@@ -1,0 +1,13 @@
+{
+  "id": "nc_banner_grab",
+  "name": "Netcat - Vérification de Bannières",
+  "category": "Réseau",
+  "description": "Test de connectivité brute sur un port TCP/UDP et récupération de la bannière du service.",
+  "executionMode": "REMOTE_SSH",
+  "commandTemplate": "nc -vz -w 3 {{target_ip}} {{port}}",
+  "outputFormat": "RAW_TEXT",
+  "parameters": [
+    { "key": "target_ip", "label": "Adresse IP cible", "type": "TEXT", "required": true, "placeholder": "192.168.1.15" },
+    { "key": "port", "label": "Port cible", "type": "NUMBER", "required": true, "placeholder": "22" }
+  ]
+}

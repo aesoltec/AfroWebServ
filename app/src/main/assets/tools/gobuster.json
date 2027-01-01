@@ -1,0 +1,13 @@
+{
+  "id": "gobuster_dir",
+  "name": "Gobuster - Énumération de Répertoires",
+  "category": "Web / API",
+  "description": "Découverte rapide des dossiers et fichiers cachés sur un serveur web.",
+  "executionMode": "LOCAL_BINARY_ARM64",
+  "commandTemplate": "gobuster dir -u {{target_url}} -w {{wordlist}} -q -n",
+  "outputFormat": "RAW_TEXT",
+  "parameters": [
+    { "key": "target_url", "label": "URL cible", "type": "URL", "required": true, "placeholder": "https://interne.local" },
+    { "key": "wordlist", "label": "Chemin du dictionnaire", "type": "FILE_PATH", "defaultValue": "wordlists/common.txt", "required": true }
+  ]
+}

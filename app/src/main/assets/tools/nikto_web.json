@@ -1,0 +1,18 @@
+{
+  "id": "nikto_server_audit",
+  "name": "Nikto - Audit Serveur Web",
+  "category": "Web / API",
+  "description": "Contrôle des fichiers dangereux, versions obsolètes et mauvaises configurations HTTP.",
+  "executionMode": "REMOTE_SSH",
+  "commandTemplate": "nikto -h {{target_url}} -Format json -o -",
+  "outputFormat": "JSON",
+  "parameters": [
+    {
+      "key": "target_url",
+      "label": "URL ou IP du serveur web",
+      "type": "URL",
+      "required": true,
+      "placeholder": "http://192.168.1.20"
+    }
+  ]
+}

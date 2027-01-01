@@ -1,0 +1,25 @@
+{
+  "id": "jwt_token_check",
+  "name": "JWT Tool - Audit de Sessions & Tokens",
+  "category": "Web / API",
+  "description": "Analyse la structure, l'expiration et la robustesse cryptographique d'un jeton JWT.",
+  "executionMode": "REMOTE_SSH",
+  "commandTemplate": "python3 /opt/jwt_tool/jwt_tool.py \"{{jwt_token}}\" -M at -t \"{{target_url}}\"",
+  "outputFormat": "RAW_TEXT",
+  "parameters": [
+    {
+      "key": "jwt_token",
+      "label": "Jeton JWT complet",
+      "type": "TEXT",
+      "required": true,
+      "placeholder": "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9..."
+    },
+    {
+      "key": "target_url",
+      "label": "Endpoint API de validation",
+      "type": "URL",
+      "required": true,
+      "placeholder": "https://interne.local"
+    }
+  ]
+}

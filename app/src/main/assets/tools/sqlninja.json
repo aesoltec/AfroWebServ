@@ -1,0 +1,12 @@
+{
+  "id": "sqlninja_mssql",
+  "name": "SQLNinja - Audit MS SQL Server",
+  "category": "Base de données",
+  "description": "Audit spécialisé pour les applications web adossées à Microsoft SQL Server.",
+  "executionMode": "REMOTE_SSH",
+  "commandTemplate": "sqlninja -m test -f {{config_file}}",
+  "outputFormat": "RAW_TEXT",
+  "parameters": [
+    { "key": "config_file", "label": "Fichier de configuration cible sur serveur", "type": "TEXT", "defaultValue": "/etc/sqlninja.conf", "required": true }
+  ]
+}

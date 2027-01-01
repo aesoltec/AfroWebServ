@@ -1,0 +1,12 @@
+{
+  "id": "nosqlmap_audit",
+  "name": "NoSQLMap - Audit MongoDB & CouchDB",
+  "category": "Base de données",
+  "description": "Vérification des configurations exposées et injections sur les bases NoSQL.",
+  "executionMode": "REMOTE_SSH",
+  "commandTemplate": "python3 /opt/NoSQLMap/nosqlmap.py -u \"{{target_url}}\" --attack 2",
+  "outputFormat": "RAW_TEXT",
+  "parameters": [
+    { "key": "target_url", "label": "URL ou IP cible", "type": "URL", "required": true, "placeholder": "http://192.168.1.30:27017" }
+  ]
+}

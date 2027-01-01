@@ -1,0 +1,14 @@
+{
+  "id": "masscan_fast",
+  "name": "Masscan - Scan Haute Vitesse",
+  "category": "Réseau",
+  "description": "Scan asynchrone rapide de larges plages d'adresses IP et de ports TCP.",
+  "executionMode": "REMOTE_SSH",
+  "commandTemplate": "sudo masscan {{target_cidr}} -p{{ports}} --rate={{rate}}",
+  "outputFormat": "RAW_TEXT",
+  "parameters": [
+    { "key": "target_cidr", "label": "Plage réseau (CIDR)", "type": "TEXT", "required": true, "placeholder": "192.168.1.0/24" },
+    { "key": "ports", "label": "Ports à analyser", "type": "TEXT", "defaultValue": "80,443,22,445,3389", "required": true },
+    { "key": "rate", "label": "Paquets par seconde", "type": "NUMBER", "defaultValue": "1000", "required": true }
+  ]
+}

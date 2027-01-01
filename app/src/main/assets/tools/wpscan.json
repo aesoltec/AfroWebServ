@@ -1,0 +1,12 @@
+{
+  "id": "wpscan_audit",
+  "name": "WPScan - Audit Sécurité WordPress",
+  "category": "Web / API",
+  "description": "Analyse des thèmes, extensions obsolètes et configurations exposées sur un site WordPress.",
+  "executionMode": "REMOTE_SSH",
+  "commandTemplate": "wpscan --url {{target_url}} --enumerate vp,vt,u --no-banner",
+  "outputFormat": "RAW_TEXT",
+  "parameters": [
+    { "key": "target_url", "label": "URL du site WordPress", "type": "URL", "required": true, "placeholder": "https://interne.local" }
+  ]
+}

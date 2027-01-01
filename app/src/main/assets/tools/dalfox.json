@@ -1,0 +1,12 @@
+{
+  "id": "dalfox_xss",
+  "name": "Dalfox - Audit XSS & Paramètres Web",
+  "category": "Web / API",
+  "description": "Analyse automatisée des paramètres d'URL pour détecter les défauts d'échappement (XSS).",
+  "executionMode": "LOCAL_BINARY_ARM64",
+  "commandTemplate": "dalfox url \"{{target_url}}\" --silence",
+  "outputFormat": "RAW_TEXT",
+  "parameters": [
+    { "key": "target_url", "label": "URL cible (avec paramètre)", "type": "URL", "required": true, "placeholder": "https://interne.local" }
+  ]
+}

@@ -1,0 +1,32 @@
+{
+  "id": "sqlmap_audit",
+  "name": "SQLmap - Audit Base de Données",
+  "category": "Base de données",
+  "description": "Analyse automatisée des paramètres d'URL et formulaires pour vérifier la résistance aux injections SQL.",
+  "executionMode": "REMOTE_SSH",
+  "commandTemplate": "sqlmap -u \"{{target_url}}\" --batch --level={{level}} --risk={{risk}} --dbs",
+  "outputFormat": "RAW_TEXT",
+  "parameters": [
+    {
+      "key": "target_url",
+      "label": "URL cible (avec paramètre)",
+      "type": "URL",
+      "required": true,
+      "placeholder": "https://exemple.local"
+    },
+    {
+      "key": "level",
+      "label": "Niveau d'analyse (1-5)",
+      "type": "NUMBER",
+      "defaultValue": "1",
+      "required": true
+    },
+    {
+      "key": "risk",
+      "label": "Niveau de test (1-3)",
+      "type": "NUMBER",
+      "defaultValue": "1",
+      "required": true
+    }
+  ]
+}

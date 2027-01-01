@@ -1,0 +1,13 @@
+{
+  "id": "responder_lan",
+  "name": "Responder - Audit Protocoles LAN (LLMNR/NBT-NS)",
+  "category": "Infrastructure / AD",
+  "description": "Analyse passive des requêtes de résolution de noms non sécurisées sur le réseau local.",
+  "executionMode": "REMOTE_SSH",
+  "commandTemplate": "sudo timeout {{duration}} responder -I {{interface}} -A",
+  "outputFormat": "RAW_TEXT",
+  "parameters": [
+    { "key": "interface", "label": "Interface réseau locale", "type": "TEXT", "defaultValue": "eth0", "required": true },
+    { "key": "duration", "label": "Durée d'écoute (secondes)", "type": "NUMBER", "defaultValue": "60", "required": true }
+  ]
+}

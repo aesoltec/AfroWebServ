@@ -1,0 +1,39 @@
+{
+  "id": "hydra_audit",
+  "name": "Hydra - Audit Authentification",
+  "category": "Système",
+  "description": "Test de robustesse des politiques de mots de passe sur les services réseau (SSH, FTP, HTTP).",
+  "executionMode": "REMOTE_SSH",
+  "commandTemplate": "hydra -l {{username}} -P {{wordlist}} {{target_ip}} {{protocol}} -t 4",
+  "outputFormat": "RAW_TEXT",
+  "parameters": [
+    {
+      "key": "target_ip",
+      "label": "Adresse IP cible",
+      "type": "TEXT",
+      "required": true,
+      "placeholder": "192.168.1.50"
+    },
+    {
+      "key": "protocol",
+      "label": "Protocole (ssh, ftp, rdp)",
+      "type": "TEXT",
+      "defaultValue": "ssh",
+      "required": true
+    },
+    {
+      "key": "username",
+      "label": "Compte à tester",
+      "type": "TEXT",
+      "required": true,
+      "placeholder": "admin"
+    },
+    {
+      "key": "wordlist",
+      "label": "Dictionnaire sur le serveur",
+      "type": "TEXT",
+      "defaultValue": "/usr/share/wordlists/rockyou.txt",
+      "required": true
+    }
+  ]
+}

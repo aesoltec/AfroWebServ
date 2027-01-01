@@ -1,0 +1,13 @@
+{
+  "id": "aircrack_wifi",
+  "name": "Aircrack-ng - Audit Capture Wi-Fi",
+  "category": "Infrastructure / AD",
+  "description": "Vérification de la robustesse d'une clé WPA/WPA2 à partir d'un fichier de capture .cap.",
+  "executionMode": "REMOTE_SSH",
+  "commandTemplate": "aircrack-ng -w {{wordlist}} {{cap_file}}",
+  "outputFormat": "RAW_TEXT",
+  "parameters": [
+    { "key": "cap_file", "label": "Chemin du fichier .cap sur le serveur", "type": "TEXT", "required": true, "placeholder": "/tmp/capture-01.cap" },
+    { "key": "wordlist", "label": "Dictionnaire de test", "type": "TEXT", "defaultValue": "/usr/share/wordlists/rockyou.txt", "required": true }
+  ]
+}

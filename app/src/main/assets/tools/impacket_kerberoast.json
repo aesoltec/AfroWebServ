@@ -1,0 +1,37 @@
+{
+  "id": "impacket_getuserspns",
+  "name": "Impacket - Audit SPN Active Directory",
+  "category": "Infrastructure / AD",
+  "description": "Vérifie les comptes de service Active Directory exposés via Kerberos (GetUserSPNs).",
+  "executionMode": "REMOTE_SSH",
+  "commandTemplate": "impacket-GetUserSPNs {{domain}}/{{username}}:{{password}} -dc-ip {{dc_ip}} -request",
+  "outputFormat": "RAW_TEXT",
+  "parameters": [
+    {
+      "key": "domain",
+      "label": "Nom de domaine AD",
+      "type": "TEXT",
+      "required": true,
+      "placeholder": "entreprise.local"
+    },
+    {
+      "key": "dc_ip",
+      "label": "IP du Contrôleur de Domaine",
+      "type": "TEXT",
+      "required": true,
+      "placeholder": "192.168.1.2"
+    },
+    {
+      "key": "username",
+      "label": "Compte utilisateur AD",
+      "type": "TEXT",
+      "required": true
+    },
+    {
+      "key": "password",
+      "label": "Mot de passe",
+      "type": "PASSWORD",
+      "required": true
+    }
+  ]
+}

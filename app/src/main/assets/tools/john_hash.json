@@ -1,0 +1,13 @@
+{
+  "id": "john_ripper",
+  "name": "John the Ripper - Audit de Complexité",
+  "category": "Système",
+  "description": "Évaluation de la résistance des empreintes de mots de passe extraites lors d'un audit.",
+  "executionMode": "REMOTE_SSH",
+  "commandTemplate": "john --wordlist={{wordlist}} {{hash_file}} && john --show {{hash_file}}",
+  "outputFormat": "RAW_TEXT",
+  "parameters": [
+    { "key": "hash_file", "label": "Fichier d'empreintes sur le serveur", "type": "TEXT", "required": true, "placeholder": "/tmp/hashes.txt" },
+    { "key": "wordlist", "label": "Dictionnaire de référence", "type": "TEXT", "defaultValue": "/usr/share/wordlists/rockyou.txt", "required": true }
+  ]
+}

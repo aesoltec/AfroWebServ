@@ -1,0 +1,32 @@
+{
+  "id": "netexec_smb",
+  "name": "NetExec - Audit Active Directory (SMB)",
+  "category": "Infrastructure / AD",
+  "description": "Énumération des hôtes Windows/AD, vérification de la signature SMB et audit des partages réseau.",
+  "executionMode": "REMOTE_SSH",
+  "commandTemplate": "nxc smb {{target_ip}} -u \"{{username}}\" -p \"{{password}}\" --shares",
+  "outputFormat": "RAW_TEXT",
+  "parameters": [
+    {
+      "key": "target_ip",
+      "label": "IP ou plage réseau (CIDR)",
+      "type": "TEXT",
+      "required": true,
+      "placeholder": "192.168.1.0/24"
+    },
+    {
+      "key": "username",
+      "label": "Utilisateur du domaine",
+      "type": "TEXT",
+      "defaultValue": "",
+      "required": false
+    },
+    {
+      "key": "password",
+      "label": "Mot de passe",
+      "type": "PASSWORD",
+      "defaultValue": "",
+      "required": false
+    }
+  ]
+}

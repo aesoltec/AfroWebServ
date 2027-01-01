@@ -1,0 +1,25 @@
+{
+  "id": "nmap_service_scan",
+  "name": "Nmap - Cartographie & Services",
+  "category": "Réseau",
+  "description": "Détection des ports ouverts, identification des versions de services et exécution des scripts d'audit standards.",
+  "executionMode": "REMOTE_SSH",
+  "commandTemplate": "nmap -sV -sC -p {{ports}} -T4 -oX - {{target_ip}}",
+  "outputFormat": "XML",
+  "parameters": [
+    {
+      "key": "target_ip",
+      "label": "IP, nom d'hôte ou sous-réseau",
+      "type": "TEXT",
+      "required": true,
+      "placeholder": "192.168.1.10"
+    },
+    {
+      "key": "ports",
+      "label": "Plage de ports",
+      "type": "TEXT",
+      "defaultValue": "1-1000",
+      "required": true
+    }
+  ]
+}

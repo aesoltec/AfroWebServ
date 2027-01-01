@@ -1,0 +1,12 @@
+{
+  "id": "commix_cmd",
+  "name": "Commix - Audit Injection de Commandes",
+  "category": "Base de données",
+  "description": "Vérification de la validation des entrées système sur les paramètres HTTP.",
+  "executionMode": "REMOTE_SSH",
+  "commandTemplate": "commix --url=\"{{target_url}}\" --batch",
+  "outputFormat": "RAW_TEXT",
+  "parameters": [
+    { "key": "target_url", "label": "URL cible (avec paramètre)", "type": "URL", "required": true, "placeholder": "https://interne.local" }
+  ]
+}

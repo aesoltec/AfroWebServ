@@ -1,0 +1,10 @@
+{
+  "id": "linpeas_local_audit",
+  "name": "LinPEAS - Audit Configuration Système Linux",
+  "category": "Système",
+  "description": "Audit complet des permissions, services et configurations système sur un hôte Linux.",
+  "executionMode": "REMOTE_SSH",
+  "commandTemplate": "curl -sL https://github.com | sh -s -- -q",
+  "outputFormat": "RAW_TEXT",
+  "parameters": []
+}
