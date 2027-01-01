@@ -8,7 +8,6 @@ import androidx.lifecycle.viewModelScope
 import com.aesoltec.afrowebserv.data.security.assessment.AuditScopePolicy
 import com.aesoltec.afrowebserv.data.storage.AfroLocalDatabase
 import com.aesoltec.afrowebserv.data.storage.ToolExecutionEntity
-import com.aesoltec.afrowebserv.data.tools.AutonomousToolResolver
 import com.aesoltec.afrowebserv.data.tools.ExecutionMode
 import com.aesoltec.afrowebserv.data.tools.LocalBinaryExecutor
 import com.aesoltec.afrowebserv.data.tools.NativeDiagnosticExecutor
@@ -86,14 +85,7 @@ class ToolPluginsViewModel(application: Application) : AndroidViewModel(applicat
             ToolProfileRepository.profileVersionFlow.collectLatest { version ->
                 if (version > 0L) {
                     val loaded = profileRepository.loadToolProfiles()
-                    _uiState.update { it.copy(tools = loaded, sshConfig = sshVault.load()) }
-                }
-            }
-        }
-        viewModelScope.launch {
-            SshCredentialVault.configVersionFlow.collectLatest { version ->
-                if (version > 0L) {
-                    _uiState.update { it.copy(sshConfig = sshVault.load()) }
+                    _uiState.update { it.copy(tools = loaded) }
                 }
             }
         }
@@ -102,7 +94,7 @@ class ToolPluginsViewModel(application: Application) : AndroidViewModel(applicat
     fun refreshProfiles() {
         viewModelScope.launch {
             val loaded = profileRepository.loadToolProfiles()
-            _uiState.update { it.copy(tools = loaded, sshConfig = sshVault.load()) }
+            _uiState.update { it.copy(tools = loaded) }
         }
     }
 
@@ -119,7 +111,7 @@ class ToolPluginsViewModel(application: Application) : AndroidViewModel(applicat
     }
 
     fun openTool(tool: ToolDefinition) {
-        stopExecution(forceCancelJob = true)
+        stopExecution()
         val defaults = tool.parameters.associate { it.key to it.defaultValue }
         _uiState.update {
             it.copy(
@@ -136,7 +128,7 @@ class ToolPluginsViewModel(application: Application) : AndroidViewModel(applicat
     }
 
     fun closeTool() {
-        stopExecution(forceCancelJob = true)
+        stopExecution()
         _uiState.update {
             it.copy(
                 activeTool = null,
@@ -187,23 +179,15 @@ class ToolPluginsViewModel(application: Application) : AndroidViewModel(applicat
             return
         }
 
-        val currentSsh = sshVault.load()
-        val arm64Ready = if (tool.executionMode == ExecutionMode.LOCAL_BINARY_ARM64) {
-            LocalBinaryExecutor.isBinaryAvailable(getApplication(), tool.binaryName)
-        } else {
-            false
-        }
-        val adaptation = AutonomousToolResolver.adapt(
+        val plan = ToolProfileRepository.resolveExecutionPlan(
             tool = tool,
-            params = validation.normalizedValues,
-            sshConfigured = currentSsh.isConfigured,
-            arm64BinaryAvailable = arm64Ready
+            context = getApplication(),
+            sshConfig = sshVault.load()
         )
-        val effectiveTool = adaptation.effectiveTool
-        val effectiveParams = adaptation.effectiveParams
+        val effectiveTool = plan.effectiveTool
 
-        val executor: ToolExecutor = when (effectiveTool.executionMode) {
-            ExecutionMode.NATIVE_KOTLIN -> NativeDiagnosticExecutor(getApplication<Application>())
+        val executor: ToolExecutor = when (plan.effectiveMode) {
+            ExecutionMode.NATIVE_KOTLIN -> NativeDiagnosticExecutor(getApplication())
             ExecutionMode.LOCAL_BINARY_ARM64 -> LocalBinaryExecutor(getApplication())
             ExecutionMode.REMOTE_SSH -> RemoteSshExecutor(getApplication(), sshVault)
         }
@@ -212,7 +196,18 @@ class ToolPluginsViewModel(application: Application) : AndroidViewModel(applicat
         stateForwardJob?.cancel()
         stateForwardJob = viewModelScope.launch {
             executor.executionState.collectLatest { execState ->
-                _uiState.update { it.copy(executionState = execState) }
+                val adjustedState = if (plan.redirectReason != null) {
+                    val notice = "[AUTONOME] ${plan.redirectReason}"
+                    val lines = if (execState.consoleLines.firstOrNull() == notice) {
+                        execState.consoleLines
+                    } else {
+                        listOf(notice) + execState.consoleLines
+                    }
+                    execState.copy(consoleLines = lines)
+                } else {
+                    execState
+                }
+                _uiState.update { it.copy(executionState = adjustedState) }
             }
         }
 
@@ -221,7 +216,7 @@ class ToolPluginsViewModel(application: Application) : AndroidViewModel(applicat
                 validationErrors = emptyMap(),
                 structuredReport = null,
                 activeRunTab = ToolRunViewTab.CONSOLE,
-                bannerMessage = adaptation.adaptationReason
+                bannerMessage = plan.redirectReason
             )
         }
 
@@ -229,7 +224,7 @@ class ToolPluginsViewModel(application: Application) : AndroidViewModel(applicat
         executionJob = viewModelScope.launch {
             val result = executor.execute(
                 tool = effectiveTool,
-                validatedParams = effectiveParams,
+                validatedParams = validation.normalizedValues,
                 scopePolicy = state.selectedScope,
                 authorizationConfirmed = state.authorizationConfirmed
             )
@@ -241,8 +236,8 @@ class ToolPluginsViewModel(application: Application) : AndroidViewModel(applicat
             )
 
             historyRepository.saveExecution(
-                tool = tool,
-                parameters = effectiveParams,
+                tool = effectiveTool,
+                parameters = validation.normalizedValues,
                 result = result,
                 report = report
             )
@@ -256,18 +251,16 @@ class ToolPluginsViewModel(application: Application) : AndroidViewModel(applicat
                     } else {
                         current.activeRunTab
                     },
-                    bannerMessage = result.errorMessage ?: adaptation.adaptationReason
+                    bannerMessage = result.errorMessage ?: plan.redirectReason
                 )
             }
         }
     }
 
-    fun stopExecution(forceCancelJob: Boolean = false) {
+    fun stopExecution() {
         activeExecutor?.stop()
-        if (forceCancelJob) {
-            executionJob?.cancel()
-            activeExecutor = null
-        }
+        executionJob?.cancel()
+        activeExecutor = null
     }
 
     fun saveSshConfig(config: SshConnectionConfig) {
@@ -306,25 +299,6 @@ class ToolPluginsViewModel(application: Application) : AndroidViewModel(applicat
         }
     }
 
-    fun importCustomProfileUri(uri: Uri) {
-        viewModelScope.launch {
-            val packResult = profileRepository.importPackFromUris(listOf(uri))
-            if (packResult.importedTools.isNotEmpty()) {
-                refreshProfiles()
-                val names = packResult.importedTools.joinToString(", ") { it.name }
-                _uiState.update {
-                    it.copy(bannerMessage = "Profil(s) importé(s) : $names.")
-                }
-            } else {
-                val reason = packResult.skippedEntries.firstOrNull()
-                    ?: "Impossible d'importer le fichier sélectionné."
-                _uiState.update {
-                    it.copy(bannerMessage = reason)
-                }
-            }
-        }
-    }
-
     fun openHistoryEntry(entry: ToolExecutionEntity) {
         val matchingTool = _uiState.value.tools.firstOrNull { it.id == entry.toolId }
             ?: ToolDefinition(
@@ -338,11 +312,7 @@ class ToolPluginsViewModel(application: Application) : AndroidViewModel(applicat
             )
 
         val decodedReport = historyRepository.decodeReport(entry)
-        val lines = if (entry.rawOutput.isBlank()) {
-            listOf("(Aucune sortie — statut ${entry.status})")
-        } else {
-            entry.rawOutput.lines()
-        }
+        val lines = entry.rawOutput.lines().ifEmpty { listOf("(Sortie vide)") }
         val status = runCatching { ToolRunStatus.valueOf(entry.status) }.getOrDefault(ToolRunStatus.COMPLETED)
 
         _uiState.update {
@@ -410,6 +380,6 @@ class ToolPluginsViewModel(application: Application) : AndroidViewModel(applicat
 
     override fun onCleared() {
         super.onCleared()
-        stopExecution(forceCancelJob = true)
+        stopExecution()
     }
 }

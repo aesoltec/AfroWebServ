@@ -1,8 +1,8 @@
 {
   "id": "http_tls_headers_audit",
-  "name": "Diagnostic HTTP/TLS, En-têtes & Cookies",
-  "category": "Web/API",
-  "description": "Analyse défensive via OkHttp d'une URL HTTP/HTTPS : négociation TLS, certificat X.509, en-têtes de sécurité (HSTS, CSP, X-Frame-Options, X-Content-Type-Options, Referrer-Policy) et attributs des cookies (Secure, HttpOnly, SameSite).",
+  "name": "Diagnostic HTTP/TLS, En-têtes, Cookies & JWT",
+  "category": "Web / API",
+  "description": "Analyse défensive autonome via OkHttp : négociation TLS, certificat X.509, en-têtes de sécurité (HSTS, CSP, X-Frame-Options, X-Content-Type-Options, Referrer-Policy), attributs des cookies et inspection des jetons JWT.",
   "executionMode": "NATIVE_KOTLIN",
   "nativeAction": "http_tls_headers",
   "commandTemplate": "native-http-tls --url {{url}} --timeout-ms {{timeout_ms}} --follow-redirects {{follow_redirects}}",
@@ -48,12 +48,12 @@
     },
     {
       "key": "jwt_token",
-      "label": "Jeton JWT à inspecter (optionnel)",
+      "label": "Jeton JWT à décoder (optionnel)",
       "type": "TEXT",
       "required": false,
       "defaultValue": "",
       "placeholder": "eyJhbGciOi...",
-      "helperText": "Décode en-tête/claims (alg, exp, iss) hors ligne"
+      "helperText": "Inspecte alg, exp, iss, sub et détecte les claims sensibles non chiffrés"
     }
   ]
 }

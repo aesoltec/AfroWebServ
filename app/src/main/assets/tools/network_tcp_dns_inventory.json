@@ -1,23 +1,23 @@
 {
   "id": "network_tcp_dns_inventory",
-  "name": "Inventaire Réseau DNS & Ports TCP",
+  "name": "Inventaire Réseau DNS, LAN Wi-Fi & Bannières TCP",
   "category": "Réseau",
-  "description": "Résolution DNS (A/AAAA/PTR) et vérification concurrente par coroutines de la disponibilité des ports TCP d'administration et services d'infrastructure sur un hôte autorisé.",
+  "description": "Résolution DNS (A/AAAA/PTR), découverte automatique du sous-réseau Wi-Fi/LAN (« auto » ou CIDR /24), scan concurrent des ports TCP par coroutines et lecture des bannières de services.",
   "executionMode": "NATIVE_KOTLIN",
   "nativeAction": "tcp_dns_inventory",
   "commandTemplate": "native-tcp-dns --target {{target}} --ports {{ports}} --timeout-ms {{timeout_ms}} --rdns {{reverse_dns}}",
   "outputFormat": "JSON",
-  "timeoutSeconds": 30,
+  "timeoutSeconds": 40,
   "requiresScopeAuthorization": true,
   "parameters": [
     {
       "key": "target",
-      "label": "Adresse IP ou nom d'hôte",
+      "label": "IP, CIDR /24, FQDN ou « auto » (LAN Wi-Fi)",
       "type": "IP_OR_HOST",
       "required": true,
-      "defaultValue": "192.168.88.1",
-      "placeholder": "192.168.1.10 ou srv-dc01.local",
-      "helperText": "IPv4 privée ou FQDN inclus dans le périmètre d'audit"
+      "defaultValue": "auto",
+      "placeholder": "auto, 192.168.88.1 ou 192.168.1.0/24",
+      "helperText": "Utilisez « auto » pour découvrir le réseau Wi-Fi local, ou saisissez une IP/CIDR"
     },
     {
       "key": "ports",
@@ -36,7 +36,7 @@
       "defaultValue": "900",
       "minInt": 200,
       "maxInt": 5000,
-      "helperText": "Recommandé : 700 à 1500 ms sur LAN"
+      "helperText": "Recommandé : 600 à 1200 ms sur LAN"
     },
     {
       "key": "reverse_dns",

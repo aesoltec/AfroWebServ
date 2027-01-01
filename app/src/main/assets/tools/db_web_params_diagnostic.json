@@ -1,0 +1,51 @@
+{
+  "id": "db_web_params_diagnostic",
+  "name": "Diagnostic Paramètres Web & Exposition SGBD",
+  "category": "Base de données",
+  "description": "Audit autonome en Kotlin pur : envoie des sondes sûres sur les paramètres HTTP pour détecter les messages d'erreur SQL/NoSQL exposés (MySQL, PostgreSQL, MSSQL, Oracle, SQLite, MongoDB/Redis), les écarts de latence et l'exposition des ports SGBD.",
+  "executionMode": "NATIVE_KOTLIN",
+  "nativeAction": "web_db_param_diag",
+  "commandTemplate": "native-web-db-diag --url {{url}} --param {{param_name}} --ports {{ports}}",
+  "outputFormat": "JSON",
+  "timeoutSeconds": 35,
+  "requiresScopeAuthorization": true,
+  "parameters": [
+    {
+      "key": "url",
+      "label": "URL de l'endpoint Web/API",
+      "type": "URL",
+      "required": true,
+      "defaultValue": "http://192.168.88.1/api/items?id=1",
+      "placeholder": "https://intranet.local/api/users?id=1",
+      "helperText": "URL cible HTTP/HTTPS incluant le chemin à diagnostiquer"
+    },
+    {
+      "key": "param_name",
+      "label": "Nom du paramètre GET à tester",
+      "type": "TEXT",
+      "required": true,
+      "defaultValue": "id",
+      "placeholder": "id",
+      "helperText": "Nom du paramètre de requête soumis aux sondes de gestion d'erreur"
+    },
+    {
+      "key": "ports",
+      "label": "Ports TCP SGBD à contrôler",
+      "type": "PORT_LIST",
+      "required": true,
+      "defaultValue": "3306,5432,6379,1433,1521,27017",
+      "placeholder": "3306,5432,6379,27017",
+      "helperText": "Vérifie l'exposition directe des ports SGBD et récupère les bannières"
+    },
+    {
+      "key": "timeout_ms",
+      "label": "Délai maximal (ms)",
+      "type": "INTEGER",
+      "required": true,
+      "defaultValue": "6000",
+      "minInt": 1000,
+      "maxInt": 25000,
+      "helperText": "Entre 1000 et 25000 ms"
+    }
+  ]
+}

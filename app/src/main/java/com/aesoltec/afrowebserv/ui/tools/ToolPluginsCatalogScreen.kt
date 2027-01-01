@@ -1,6 +1,5 @@
 package com.aesoltec.afrowebserv.ui.tools
 
-import android.content.ActivityNotFoundException
 import android.content.Intent
 import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -11,8 +10,6 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.ExperimentalLayoutApi
-import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -20,7 +17,6 @@ import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -139,7 +135,14 @@ fun ToolPluginsScreen(
         contract = ActivityResultContracts.OpenDocument()
     ) { uri ->
         if (uri != null) {
-            viewModel.importCustomProfileUri(uri)
+            val raw = runCatching {
+                context.contentResolver.openInputStream(uri)?.bufferedReader(Charsets.UTF_8)?.use { it.readText() }
+            }.getOrNull()
+            if (raw != null) {
+                viewModel.importCustomProfileJson(raw)
+            } else {
+                onShowToast("Impossible de lire le fichier JSON sélectionné.")
+            }
         }
     }
 
@@ -175,11 +178,7 @@ fun ToolPluginsScreen(
                 coroutineScope.launch {
                     val intent = viewModel.buildPdfShareIntent()
                     if (intent != null) {
-                        try {
-                            context.startActivity(Intent.createChooser(intent, "Partager le rapport PDF"))
-                        } catch (_: ActivityNotFoundException) {
-                            onShowToast("Aucune application disponible pour partager le PDF.")
-                        }
+                        context.startActivity(Intent.createChooser(intent, "Partager le rapport PDF"))
                     } else {
                         onShowToast("Aucun rapport structuré à exporter.")
                     }
@@ -200,7 +199,7 @@ fun ToolPluginsScreen(
                         Column {
                             Text("Profils d'Outils", fontWeight = FontWeight.Bold, fontSize = 18.sp)
                             Text(
-                                "${uiState.tools.size} plugins JSON · Natif, ARM64 & SSH",
+                                "${uiState.tools.size} plugins JSON · Mode 100 % autonome",
                                 fontSize = 11.sp,
                                 color = AfroTextMuted
                             )
@@ -223,20 +222,10 @@ fun ToolPluginsScreen(
                             )
                         }
                         IconButton(
-                            onClick = {
-                                importJsonLauncher.launch(
-                                    arrayOf(
-                                        "application/json",
-                                        "application/zip",
-                                        "application/x-zip-compressed",
-                                        "text/*",
-                                        "application/octet-stream"
-                                    )
-                                )
-                            },
+                            onClick = { importJsonLauncher.launch(arrayOf("application/json", "text/*")) },
                             modifier = Modifier.testTag("tools_import_json_button")
                         ) {
-                            Icon(Icons.Default.UploadFile, contentDescription = "Importer un profil JSON ou ZIP")
+                            Icon(Icons.Default.UploadFile, contentDescription = "Importer un profil JSON")
                         }
                         IconButton(
                             onClick = onOpenHelp,
@@ -419,7 +408,6 @@ fun ToolPluginsScreen(
                             onClick = onOpenHelp,
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .heightIn(min = 48.dp)
                                 .testTag("btn_deployment_tab_open_help")
                         ) {
                             Icon(Icons.AutoMirrored.Filled.HelpOutline, contentDescription = null, modifier = Modifier.size(18.dp))
@@ -497,7 +485,6 @@ fun ToolPluginsScreen(
     }
 }
 
-@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun ToolPluginCard(
     tool: ToolDefinition,
@@ -538,17 +525,12 @@ private fun ToolPluginCard(
                 Spacer(Modifier.height(4.dp))
                 Text(tool.description, fontSize = 12.sp, lineHeight = 16.sp, color = AfroTextMuted, maxLines = 3, overflow = TextOverflow.Ellipsis)
                 Spacer(Modifier.height(8.dp))
-                FlowRow(
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                    verticalArrangement = Arrangement.spacedBy(6.dp)
-                ) {
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
                     BadgeChip(tool.category.displayName, accent)
                     BadgeChip(tool.executionMode.badgeLabel, modeColor(tool.executionMode))
                     BadgeChip(tool.outputFormat.displayName, AfroTextMuted)
                     if (tool.executionMode == ExecutionMode.REMOTE_SSH && !sshConfigured) {
-                        BadgeChip("Autonome (Repli Natif)", AfroSuccess)
-                    } else if (tool.executionMode == ExecutionMode.LOCAL_BINARY_ARM64) {
-                        BadgeChip("Repli Natif si absent", AfroInfo)
+                        BadgeChip("Bascule autonome", AfroSuccess)
                     }
                 }
             }
@@ -557,7 +539,6 @@ private fun ToolPluginCard(
     }
 }
 
-@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun HistoryExecutionCard(
     entry: ToolExecutionEntity,
@@ -593,10 +574,7 @@ private fun HistoryExecutionCard(
                     color = AfroTextMuted
                 )
                 Spacer(Modifier.height(6.dp))
-                FlowRow(
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                    verticalArrangement = Arrangement.spacedBy(6.dp)
-                ) {
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     BadgeChip("Score ${entry.scorePercent}/100", scoreColor)
                     BadgeChip("${entry.findingsCount} constat(s)", AfroInfo)
                     BadgeChip(entry.status, AfroTextMuted)
@@ -641,57 +619,51 @@ internal fun SshProfileConfigDialog(
                 OutlinedTextField(
                     value = host,
                     onValueChange = { host = it },
-                    label = { Text("Hôte / IP Linux", maxLines = 1, overflow = TextOverflow.Ellipsis) },
-                    placeholder = { Text("192.168.10.20", maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                    label = { Text("Hôte / IP Linux") },
+                    placeholder = { Text("192.168.10.20") },
                     singleLine = true,
-                    shape = RoundedCornerShape(12.dp),
                     modifier = Modifier.fillMaxWidth()
                 )
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     OutlinedTextField(
                         value = portStr,
                         onValueChange = { portStr = it.filter { ch -> ch.isDigit() } },
-                        label = { Text("Port", maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                        label = { Text("Port") },
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                         singleLine = true,
-                        shape = RoundedCornerShape(12.dp),
                         modifier = Modifier.weight(0.35f)
                     )
                     OutlinedTextField(
                         value = username,
                         onValueChange = { username = it },
-                        label = { Text("Utilisateur", maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                        label = { Text("Utilisateur") },
                         singleLine = true,
-                        shape = RoundedCornerShape(12.dp),
                         modifier = Modifier.weight(0.65f)
                     )
                 }
                 OutlinedTextField(
                     value = privateKeyPem,
                     onValueChange = { privateKeyPem = it },
-                    label = { Text("Clé privée SSH (OpenSSH / PEM)", maxLines = 1, overflow = TextOverflow.Ellipsis) },
-                    placeholder = { Text("-----BEGIN OPENSSH PRIVATE KEY-----", maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                    label = { Text("Clé privée SSH (OpenSSH / PEM)") },
+                    placeholder = { Text("-----BEGIN OPENSSH PRIVATE KEY-----") },
                     minLines = 3,
                     maxLines = 5,
-                    shape = RoundedCornerShape(12.dp),
                     modifier = Modifier.fillMaxWidth()
                 )
                 OutlinedTextField(
                     value = passphrase,
                     onValueChange = { passphrase = it },
-                    label = { Text("Phrase secrète (optionnelle)", maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                    label = { Text("Phrase secrète (optionnelle)") },
                     visualTransformation = PasswordVisualTransformation(),
                     singleLine = true,
-                    shape = RoundedCornerShape(12.dp),
                     modifier = Modifier.fillMaxWidth()
                 )
                 OutlinedTextField(
                     value = fingerprint,
                     onValueChange = { fingerprint = it },
-                    label = { Text("Empreinte hôte SHA256 (TOFU auto si vide)", maxLines = 1, overflow = TextOverflow.Ellipsis) },
-                    placeholder = { Text("SHA256:...", maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                    label = { Text("Empreinte hôte SHA256 (TOFU auto si vide)") },
+                    placeholder = { Text("SHA256:...") },
                     singleLine = true,
-                    shape = RoundedCornerShape(12.dp),
                     modifier = Modifier.fillMaxWidth()
                 )
             }

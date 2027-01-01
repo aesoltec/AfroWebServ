@@ -10,8 +10,6 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.ExperimentalLayoutApi
-import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -166,7 +164,7 @@ fun DeploymentProvisioningSection(
                         color = palette.textInk
                     )
                     Text(
-                        text = "${uiState.totalProfilesCount} profil(s) chargés · custom_tools prêt",
+                        text = "${uiState.totalProfilesCount} profil(s) · Mode 100 % autonome actif",
                         fontSize = 12.sp,
                         color = palette.textMuted
                     )
@@ -220,33 +218,6 @@ fun DeploymentProvisioningSection(
                 }
             }
 
-            // Indicateur mode autonome actif par défaut
-            Surface(
-                shape = RoundedCornerShape(10.dp),
-                color = AfroGreenPrimary.copy(alpha = 0.08f),
-                border = BorderStroke(1.dp, AfroGreenPrimary.copy(alpha = 0.25f)),
-                modifier = Modifier.fillMaxWidth()
-            ) {
-                Row(
-                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Icon(
-                        imageVector = Icons.Default.CheckCircle,
-                        contentDescription = null,
-                        tint = AfroGreenPrimary,
-                        modifier = Modifier.size(16.dp)
-                    )
-                    Spacer(modifier = Modifier.width(8.dp))
-                    Text(
-                        text = "Mode 100 % autonome actif (Kotlin Natif hors-ligne par défaut)",
-                        fontSize = 11.5.sp,
-                        fontWeight = FontWeight.SemiBold,
-                        color = palette.textInk
-                    )
-                }
-            }
-
             // Bouton 1 : Importer un pack d'outils (.json / .zip)
             Button(
                 onClick = { packPickerLauncher.launch(PACK_MIME_TYPES) },
@@ -284,29 +255,31 @@ fun DeploymentProvisioningSection(
 
             HorizontalDivider(color = palette.outline.copy(alpha = 0.6f))
 
-            // Section SSH optionnelle et repliable (repliée par défaut)
-            var showSshProvisioning by rememberSaveable { mutableStateOf(false) }
+            var sshSectionExpanded by rememberSaveable { mutableStateOf(false) }
 
+            // Panneau optionnel et repliable : Serveur Linux distant (SSH)
             Surface(
                 shape = RoundedCornerShape(12.dp),
                 color = palette.background.copy(alpha = 0.65f),
                 border = BorderStroke(1.dp, palette.outline),
                 modifier = Modifier.fillMaxWidth()
             ) {
-                Column(modifier = Modifier.fillMaxWidth()) {
+                Column(
+                    modifier = Modifier.padding(12.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
                             .heightIn(min = 48.dp)
-                            .clickable { showSshProvisioning = !showSshProvisioning }
-                            .padding(horizontal = 12.dp, vertical = 10.dp)
+                            .clickable { sshSectionExpanded = !sshSectionExpanded }
                             .testTag("btn_toggle_optional_ssh"),
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.SpaceBetween
                     ) {
                         Column(modifier = Modifier.weight(1f)) {
                             Text(
-                                text = "Serveur Linux distant (SSH · optionnel)",
+                                text = "Serveur Linux distant (SSH optionnel)",
                                 fontSize = 13.sp,
                                 fontWeight = FontWeight.Bold,
                                 color = palette.textInk
@@ -315,26 +288,21 @@ fun DeploymentProvisioningSection(
                                 text = if (uiState.sshConfig.isConfigured) {
                                     "Connecté : ${uiState.sshConfig.username}@${uiState.sshConfig.host}:${uiState.sshConfig.port}"
                                 } else {
-                                    "Repli autonome actif · Appuyez pour configurer SSH si besoin"
+                                    "Non requis en mode autonome · Déplier pour configurer ou provisionner"
                                 },
                                 fontSize = 11.sp,
                                 color = if (uiState.sshConfig.isConfigured) AfroGreenPrimary else palette.textMuted
                             )
                         }
                         Icon(
-                            imageVector = if (showSshProvisioning) Icons.Default.ExpandLess else Icons.Default.ExpandMore,
-                            contentDescription = if (showSshProvisioning) "Replier les options SSH" else "Déplier les options SSH",
+                            imageVector = if (sshSectionExpanded) Icons.Default.ExpandLess else Icons.Default.ExpandMore,
+                            contentDescription = if (sshSectionExpanded) "Replier la section SSH" else "Déplier la section SSH",
                             tint = palette.textMuted
                         )
                     }
 
-                    AnimatedVisibility(visible = showSshProvisioning) {
-                        Column(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(start = 12.dp, end = 12.dp, bottom = 12.dp),
-                            verticalArrangement = Arrangement.spacedBy(8.dp)
-                        ) {
+                    AnimatedVisibility(visible = sshSectionExpanded) {
+                        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                             Row(
                                 modifier = Modifier.fillMaxWidth(),
                                 verticalAlignment = Alignment.CenterVertically,
@@ -398,6 +366,8 @@ fun DeploymentProvisioningSection(
                                     )
                                 }
                             }
+
+                            // Bouton 2 : Provisionner le serveur Linux distant
                             Button(
                                 onClick = viewModel::startProvisioning,
                                 colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF0E7490)),
@@ -453,7 +423,6 @@ fun DeploymentProvisioningSection(
     }
 }
 
-@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun ProvisioningCommandConfigDialog(
     initial: LinuxProvisioningConfig,
@@ -497,20 +466,20 @@ private fun ProvisioningCommandConfigDialog(
                     color = LocalAfroPalette.current.textMuted
                 )
 
-                FlowRow(
+                Row(
                     modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalArrangement = Arrangement.spacedBy(4.dp)
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
                     ProvisioningPreset.entries.forEach { item ->
                         FilterChip(
                             selected = preset == item,
                             onClick = { preset = item },
-                            label = { Text(item.labelFr, fontSize = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                            label = { Text(item.labelFr, fontSize = 11.sp, maxLines = 1) },
                             colors = FilterChipDefaults.filterChipColors(
                                 selectedContainerColor = AfroGreenPrimary,
                                 selectedLabelColor = Color.White
-                            )
+                            ),
+                            modifier = Modifier.weight(1f)
                         )
                     }
                 }
@@ -526,11 +495,10 @@ private fun ProvisioningCommandConfigDialog(
                         OutlinedTextField(
                             value = packagesList,
                             onValueChange = { packagesList = it },
-                            label = { Text("Liste des paquets APT", maxLines = 1, overflow = TextOverflow.Ellipsis) },
-                            placeholder = { Text("curl dnsutils jq openssl", maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                            label = { Text("Liste des paquets APT") },
+                            placeholder = { Text("curl dnsutils jq openssl") },
                             minLines = 2,
                             maxLines = 4,
-                            shape = RoundedCornerShape(12.dp),
                             modifier = Modifier.fillMaxWidth()
                         )
                     }
@@ -538,10 +506,9 @@ private fun ProvisioningCommandConfigDialog(
                         OutlinedTextField(
                             value = scriptPath,
                             onValueChange = { scriptPath = it },
-                            label = { Text("Chemin du script sur le serveur", maxLines = 1, overflow = TextOverflow.Ellipsis) },
-                            placeholder = { Text("~/setup_tools.sh", maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                            label = { Text("Chemin du script sur le serveur") },
+                            placeholder = { Text("~/setup_tools.sh") },
                             singleLine = true,
-                            shape = RoundedCornerShape(12.dp),
                             modifier = Modifier.fillMaxWidth()
                         )
                     }
@@ -549,11 +516,10 @@ private fun ProvisioningCommandConfigDialog(
                         OutlinedTextField(
                             value = customCommand,
                             onValueChange = { customCommand = it },
-                            label = { Text("Commande SSH de provisionnement", maxLines = 1, overflow = TextOverflow.Ellipsis) },
-                            placeholder = { Text("sudo apt update && sudo apt install -y ...", maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                            label = { Text("Commande SSH de provisionnement") },
+                            placeholder = { Text("sudo apt update && sudo apt install -y ...") },
                             minLines = 3,
                             maxLines = 5,
-                            shape = RoundedCornerShape(12.dp),
                             modifier = Modifier.fillMaxWidth()
                         )
                     }
@@ -562,10 +528,9 @@ private fun ProvisioningCommandConfigDialog(
                 OutlinedTextField(
                     value = timeoutStr,
                     onValueChange = { timeoutStr = it.filter { ch -> ch.isDigit() } },
-                    label = { Text("Délai maximal SSH (secondes, 30–300)", maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                    label = { Text("Délai maximal SSH (secondes, 30–300)") },
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                     singleLine = true,
-                    shape = RoundedCornerShape(12.dp),
                     modifier = Modifier.fillMaxWidth()
                 )
 

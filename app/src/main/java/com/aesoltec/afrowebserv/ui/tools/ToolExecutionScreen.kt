@@ -5,8 +5,6 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.ExperimentalLayoutApi
-import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -93,7 +91,7 @@ import com.aesoltec.afrowebserv.ui.theme.AfroTextInk
 import com.aesoltec.afrowebserv.ui.theme.AfroTextMuted
 import java.util.Locale
 
-@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun ToolExecutionScreen(
     tool: ToolDefinition,
@@ -165,46 +163,39 @@ fun ToolExecutionScreen(
         ) {
             if (tool.executionMode == ExecutionMode.REMOTE_SSH) {
                 item {
-                    val sshReady = uiState.sshConfig.isConfigured
                     Surface(
                         shape = RoundedCornerShape(14.dp),
-                        color = if (sshReady) AfroGreenPrimary.copy(alpha = 0.08f) else AfroInfo.copy(alpha = 0.08f),
-                        border = BorderStroke(
-                            1.dp,
-                            if (sshReady) AfroGreenPrimary.copy(alpha = 0.3f) else AfroInfo.copy(alpha = 0.35f)
-                        ),
+                        color = AfroGreenPrimary.copy(alpha = 0.08f),
+                        border = BorderStroke(1.dp, AfroGreenPrimary.copy(alpha = 0.3f)),
                         modifier = Modifier.fillMaxWidth()
                     ) {
                         Row(
                             modifier = Modifier.padding(12.dp),
                             verticalAlignment = Alignment.CenterVertically
                         ) {
-                            Column(modifier = Modifier.weight(1f).padding(end = 8.dp)) {
+                            Column(modifier = Modifier.weight(1f)) {
                                 Text(
-                                    if (sshReady) {
+                                    if (uiState.sshConfig.isConfigured) {
                                         "Cible SSH : ${uiState.sshConfig.username}@${uiState.sshConfig.host}:${uiState.sshConfig.port}"
                                     } else {
-                                        "Mode autonome Kotlin actif (sans SSH)"
+                                        "Mode 100 % autonome actif"
                                     },
                                     fontWeight = FontWeight.Bold,
                                     fontSize = 13.sp,
                                     color = AfroTextInk
                                 )
                                 Text(
-                                    if (sshReady) {
+                                    if (uiState.sshConfig.isConfigured) {
                                         "Clé protégée par Android Keystore"
                                     } else {
-                                        "Exécution locale immédiate sur smartphone. Le SSH reste optionnel."
+                                        "Aucun serveur SSH configuré : exécution basculée localement en Kotlin natif."
                                     },
                                     fontSize = 11.sp,
                                     color = AfroTextMuted
                                 )
                             }
-                            OutlinedButton(
-                                onClick = onConfigureSsh,
-                                modifier = Modifier.heightIn(min = 48.dp)
-                            ) {
-                                Text(if (sshReady) "SSH" else "Option SSH")
+                            OutlinedButton(onClick = onConfigureSsh) {
+                                Text(if (uiState.sshConfig.isConfigured) "SSH" else "SSH optionnel")
                             }
                         }
                     }
@@ -334,16 +325,16 @@ fun ToolExecutionScreen(
             }
 
             uiState.bannerMessage?.let { msg ->
+                val isErrorBanner = exec.status == ToolRunStatus.FAILED || uiState.validationErrors.isNotEmpty()
+                val bannerColor = if (isErrorBanner) AfroError else AfroInfo
                 item {
-                    val isErrorBanner = exec.status == ToolRunStatus.FAILED || uiState.validationErrors.isNotEmpty()
-                    val bannerAccent = if (isErrorBanner) AfroError else AfroInfo
                     Surface(
                         shape = RoundedCornerShape(12.dp),
-                        color = bannerAccent.copy(alpha = 0.08f),
-                        border = BorderStroke(1.dp, bannerAccent.copy(alpha = 0.35f)),
+                        color = bannerColor.copy(alpha = 0.08f),
+                        border = BorderStroke(1.dp, bannerColor.copy(alpha = 0.35f)),
                         modifier = Modifier.fillMaxWidth()
                     ) {
-                        Text(msg, color = bannerAccent, fontSize = 12.sp, modifier = Modifier.padding(12.dp))
+                        Text(msg, color = bannerColor, fontSize = 12.sp, modifier = Modifier.padding(12.dp))
                     }
                 }
             }
@@ -439,10 +430,7 @@ fun ToolExecutionScreen(
                                         )
                                     }
                                 }
-                                FlowRow(
-                                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                                    verticalArrangement = Arrangement.spacedBy(6.dp)
-                                ) {
+                                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                                     BadgeChip("${report.criticalCount} Critique", AfroError)
                                     BadgeChip("${report.mediumCount} Moyen", AfroOrange)
                                     BadgeChip("${report.lowCount} Faible", AfroInfo)
@@ -555,13 +543,7 @@ private fun DynamicParameterField(
                 value = value,
                 onValueChange = onValueChange,
                 enabled = enabled,
-                label = {
-                    Text(
-                        text = if (param.required) "${param.label} *" else param.label,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                },
+                label = { Text(if (param.required) "${param.label} *" else param.label) },
                 placeholder = if (param.placeholder.isNotBlank()) {
                     { Text(param.placeholder, maxLines = 1, overflow = TextOverflow.Ellipsis) }
                 } else null,

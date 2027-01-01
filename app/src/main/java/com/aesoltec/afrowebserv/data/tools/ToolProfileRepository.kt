@@ -26,13 +26,14 @@ data class ToolPackImportResult(
     val reloadedTotalCount: Int
 )
 
-class ToolProfileRepository(private val context: Context) {
+data class ResolvedExecutionPlan(
+    val effectiveMode: ExecutionMode,
+    val effectiveTool: ToolDefinition,
+    val redirectedFromMode: ExecutionMode? = null,
+    val redirectReason: String? = null
+)
 
-    private val json = Json {
-        ignoreUnknownKeys = true
-        coerceInputValues = true
-        isLenient = true
-    }
+class ToolProfileRepository(private val context: Context) {
 
     fun getExternalCustomToolsDir(): File? =
         runCatching {
@@ -68,20 +69,6 @@ class ToolProfileRepository(private val context: Context) {
         }
 
         result.sortedWith(compareBy({ it.category.ordinal }, { it.name }))
-    }
-
-    private fun loadDirectoryInto(dir: File, target: MutableList<ToolDefinition>) {
-        if (!dir.exists() || !dir.isDirectory) return
-        dir.listFiles()
-            ?.filter { it.isFile && it.name.endsWith(".json", ignoreCase = true) }
-            ?.sortedBy { it.name }
-            ?.forEach { file ->
-                val raw = runCatching { file.readText(Charsets.UTF_8) }.getOrNull() ?: return@forEach
-                parseToolDefinition(raw)?.let { parsed ->
-                    target.removeAll { it.id == parsed.id }
-                    target += parsed
-                }
-            }
     }
 
     fun parseToolDefinition(rawJson: String): ToolDefinition? =
@@ -157,18 +144,22 @@ class ToolProfileRepository(private val context: Context) {
     companion object {
         const val TOOLS_ASSET_DIR = "tools"
         const val CUSTOM_TOOLS_EXTERNAL_DIR = "custom_tools"
+        const val ACTION_HTTP_TLS = "http_tls_headers"
+        const val ACTION_WEB_DIR_FUZZ = "web_dir_fuzz"
+        const val ACTION_WEB_DB_PARAM = "web_db_param_diag"
+        const val ACTION_TCP_DNS = "tcp_dns_inventory"
+
+        private val SUPPORTED_NATIVE_ACTIONS = setOf(
+            ACTION_HTTP_TLS,
+            ACTION_WEB_DIR_FUZZ,
+            ACTION_WEB_DB_PARAM,
+            ACTION_TCP_DNS
+        )
+
         private const val MAX_SOURCE_FILE_BYTES = 20 * 1024 * 1024
         private const val MAX_JSON_ENTRY_BYTES = 512 * 1024
         private const val MAX_ZIP_JSON_ENTRIES = 100
-        private const val MAX_ZIP_TOTAL_ENTRIES = 500
         private val ID_REGEX = Regex("^[a-zA-Z0-9_-]{2,64}$")
-        private val SAFE_BINARY_NAME_REGEX = Regex("^lib[a-zA-Z0-9_-]+\\.so$")
-        val SUPPORTED_NATIVE_ACTIONS = setOf(
-            "http_tls_headers",
-            "tcp_dns_inventory",
-            "web_dir_enum",
-            "web_db_diagnostic"
-        )
 
         private val sharedJson = Json {
             ignoreUnknownKeys = true
@@ -197,46 +188,165 @@ class ToolProfileRepository(private val context: Context) {
                     IllegalArgumentException("Identifiant d'outil invalide « ${parsed.id} » (2 à 64 caractères alphanumériques, _ ou -).")
                 )
             }
-            if (parsed.name.isBlank() || parsed.commandTemplate.isBlank()) {
+            if (parsed.name.isBlank()) {
                 return Result.failure(
-                    IllegalArgumentException("Nom et modèle de commande obligatoires pour « ${parsed.id} ».")
+                    IllegalArgumentException("Le champ « name » est obligatoire pour « ${parsed.id} ».")
                 )
             }
-            if (parsed.timeoutSeconds !in 5..300) {
-                return Result.failure(
-                    IllegalArgumentException("timeoutSeconds hors plage (5..300 s) pour « ${parsed.id} ».")
-                )
+            val normalizedTool = if (parsed.commandTemplate.isBlank()) {
+                val inferred = parsed.nativeAction.ifBlank { inferNativeAction(parsed) }
+                parsed.copy(commandTemplate = "native-$inferred")
+            } else {
+                parsed
             }
-            if (parsed.executionMode == ExecutionMode.NATIVE_KOTLIN && parsed.nativeAction !in SUPPORTED_NATIVE_ACTIONS) {
-                return Result.failure(
-                    IllegalArgumentException("nativeAction non reconnue « ${parsed.nativeAction} » pour « ${parsed.id} ».")
-                )
+            return Result.success(normalizedTool)
+        }
+
+        fun isLocalBinaryAvailable(context: Context, binaryName: String): Boolean {
+            val clean = binaryName.trim()
+            if (clean.isEmpty() || !Regex("^lib[a-zA-Z0-9_-]+\\.so$").matches(clean)) return false
+            val nativeDir = File(context.applicationInfo.nativeLibraryDir)
+            val file = File(nativeDir, clean)
+            return file.exists() && file.isFile
+        }
+
+        fun inferNativeAction(tool: ToolDefinition): String {
+            if (tool.nativeAction in SUPPORTED_NATIVE_ACTIONS) {
+                return tool.nativeAction
             }
-            if (parsed.executionMode == ExecutionMode.LOCAL_BINARY_ARM64 && !SAFE_BINARY_NAME_REGEX.matches(parsed.binaryName.trim())) {
-                return Result.failure(
-                    IllegalArgumentException("binaryName invalide « ${parsed.binaryName} » (attendu : lib*.so dans jniLibs).")
-                )
+            val textBlob = listOf(
+                tool.id,
+                tool.name,
+                tool.description,
+                tool.commandTemplate,
+                tool.binaryName
+            ).joinToString(" ").lowercase(Locale.ROOT)
+            val paramKeys = tool.parameters.map { it.key.lowercase(Locale.ROOT) }.toSet()
+
+            return when {
+                textBlob.contains("fuzz") ||
+                    textBlob.contains("gobuster") ||
+                    textBlob.contains("ferox") ||
+                    textBlob.contains("ffuf") ||
+                    textBlob.contains("dirb") ||
+                    textBlob.contains("wordlist") ||
+                    textBlob.contains("repertoire") ||
+                    textBlob.contains("répertoire") ||
+                    textBlob.contains("endpoint") ||
+                    "wordlist" in paramKeys -> ACTION_WEB_DIR_FUZZ
+
+                textBlob.contains("sql") ||
+                    textBlob.contains("nosql") ||
+                    textBlob.contains("sgbd") ||
+                    textBlob.contains("mysql") ||
+                    textBlob.contains("postgres") ||
+                    textBlob.contains("sqlite") ||
+                    textBlob.contains("mssql") ||
+                    textBlob.contains("oracle") ||
+                    textBlob.contains("mongodb") ||
+                    textBlob.contains("redis") ||
+                    textBlob.contains("param") && textBlob.contains("web") -> ACTION_WEB_DB_PARAM
+
+                tool.category == ToolCategory.BASE_DE_DONNEES -> ACTION_WEB_DB_PARAM
+
+                tool.category == ToolCategory.WEB_API ||
+                    textBlob.contains("tls") ||
+                    textBlob.contains("ssl") ||
+                    textBlob.contains("jwt") ||
+                    textBlob.contains("cookie") ||
+                    textBlob.contains("curl") ||
+                    textBlob.contains("header") ||
+                    textBlob.contains("en-tête") ||
+                    textBlob.contains("nikto") -> ACTION_HTTP_TLS
+
+                tool.category == ToolCategory.RESEAU ||
+                    tool.category == ToolCategory.INFRASTRUCTURE_AD ||
+                    textBlob.contains("nmap") ||
+                    textBlob.contains("port") ||
+                    textBlob.contains("tcp") ||
+                    textBlob.contains("dns") ||
+                    textBlob.contains("banniere") ||
+                    textBlob.contains("bannière") ||
+                    textBlob.contains("banner") ||
+                    textBlob.contains("ping") ||
+                    textBlob.contains("smb") ||
+                    textBlob.contains("ldap") ||
+                    textBlob.contains("samba") -> ACTION_TCP_DNS
+
+                "url" in paramKeys -> ACTION_HTTP_TLS
+                else -> ACTION_TCP_DNS
             }
-            if (parsed.resultFilePath.contains("..")) {
-                return Result.failure(
-                    IllegalArgumentException("resultFilePath interdit (..) pour « ${parsed.id} ».")
-                )
+        }
+
+        fun resolveExecutionPlan(
+            tool: ToolDefinition,
+            context: Context,
+            sshConfig: SshConnectionConfig
+        ): ResolvedExecutionPlan {
+            val localBinOk = if (tool.executionMode == ExecutionMode.LOCAL_BINARY_ARM64) {
+                isLocalBinaryAvailable(context, tool.binaryName)
+            } else {
+                false
             }
-            parsed.parameters.forEach { param ->
-                if (param.validationRegex.isNotBlank() && runCatching { Regex(param.validationRegex) }.isFailure) {
-                    return Result.failure(
-                        IllegalArgumentException("Expression régulière invalide sur le paramètre « ${param.key} ».")
+            return resolveExecutionPlan(
+                tool = tool,
+                sshConfigured = sshConfig.isConfigured,
+                localBinaryPresent = localBinOk
+            )
+        }
+
+        fun resolveExecutionPlan(
+            tool: ToolDefinition,
+            sshConfigured: Boolean,
+            localBinaryPresent: Boolean
+        ): ResolvedExecutionPlan {
+            val nativeAction = inferNativeAction(tool)
+            return when (tool.executionMode) {
+                ExecutionMode.NATIVE_KOTLIN -> ResolvedExecutionPlan(
+                    effectiveMode = ExecutionMode.NATIVE_KOTLIN,
+                    effectiveTool = tool.copy(
+                        executionMode = ExecutionMode.NATIVE_KOTLIN,
+                        nativeAction = nativeAction,
+                        outputFormat = OutputFormat.JSON
+                    )
+                )
+
+                ExecutionMode.REMOTE_SSH -> if (sshConfigured) {
+                    ResolvedExecutionPlan(
+                        effectiveMode = ExecutionMode.REMOTE_SSH,
+                        effectiveTool = tool
+                    )
+                } else {
+                    ResolvedExecutionPlan(
+                        effectiveMode = ExecutionMode.NATIVE_KOTLIN,
+                        effectiveTool = tool.copy(
+                            executionMode = ExecutionMode.NATIVE_KOTLIN,
+                            nativeAction = nativeAction,
+                            outputFormat = OutputFormat.JSON
+                        ),
+                        redirectedFromMode = ExecutionMode.REMOTE_SSH,
+                        redirectReason = "Aucun serveur SSH configuré : bascule automatique vers le moteur natif autonome ($nativeAction)."
+                    )
+                }
+
+                ExecutionMode.LOCAL_BINARY_ARM64 -> if (localBinaryPresent) {
+                    ResolvedExecutionPlan(
+                        effectiveMode = ExecutionMode.LOCAL_BINARY_ARM64,
+                        effectiveTool = tool
+                    )
+                } else {
+                    ResolvedExecutionPlan(
+                        effectiveMode = ExecutionMode.NATIVE_KOTLIN,
+                        effectiveTool = tool.copy(
+                            executionMode = ExecutionMode.NATIVE_KOTLIN,
+                            nativeAction = nativeAction,
+                            outputFormat = OutputFormat.JSON
+                        ),
+                        redirectedFromMode = ExecutionMode.LOCAL_BINARY_ARM64,
+                        redirectReason = "Binaire externe « ${tool.binaryName.ifBlank { tool.id }} » absent : bascule automatique vers le moteur natif autonome ($nativeAction)."
                     )
                 }
             }
-            parsed.regexRules.forEach { rule ->
-                if (runCatching { Regex(rule.pattern) }.isFailure) {
-                    return Result.failure(
-                        IllegalArgumentException("Expression régulière invalide dans regexRules : « ${rule.pattern} ».")
-                    )
-                }
-            }
-            return Result.success(parsed)
         }
 
         fun loadDirectoryInto(dir: File, target: MutableList<ToolDefinition>) {
@@ -303,16 +413,10 @@ class ToolProfileRepository(private val context: Context) {
             skipped: MutableList<String>
         ) {
             var jsonEntryCount = 0
-            var totalEntryCount = 0
             runCatching {
                 ZipInputStream(ByteArrayInputStream(zipBytes)).use { zis ->
                     var entry = zis.nextEntry
                     while (entry != null) {
-                        totalEntryCount++
-                        if (totalEntryCount > MAX_ZIP_TOTAL_ENTRIES) {
-                            skipped += "$archiveName : trop d'entrées dans l'archive (> $MAX_ZIP_TOTAL_ENTRIES)"
-                            break
-                        }
                         val entryName = entry.name.orEmpty()
                         if (!entry.isDirectory && isAllowedZipJsonEntry(entryName)) {
                             jsonEntryCount++
@@ -376,9 +480,14 @@ class ToolProfileRepository(private val context: Context) {
             internalToolsDir: File?
         ) {
             val safeFileName = "$toolId.json"
-            val targetDir = externalCustomToolsDir ?: internalToolsDir ?: return
-            if (!targetDir.exists()) targetDir.mkdirs()
-            File(targetDir, safeFileName).writeText(rawJson, Charsets.UTF_8)
+            if (externalCustomToolsDir != null) {
+                if (!externalCustomToolsDir.exists()) externalCustomToolsDir.mkdirs()
+                File(externalCustomToolsDir, safeFileName).writeText(rawJson, Charsets.UTF_8)
+            }
+            if (internalToolsDir != null) {
+                if (!internalToolsDir.exists()) internalToolsDir.mkdirs()
+                File(internalToolsDir, safeFileName).writeText(rawJson, Charsets.UTF_8)
+            }
         }
 
         private fun isAllowedZipJsonEntry(entryName: String): Boolean {

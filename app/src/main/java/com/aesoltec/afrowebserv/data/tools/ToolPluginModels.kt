@@ -12,10 +12,14 @@ import java.net.URL
 import java.text.Normalizer
 import java.util.Locale
 
-private fun normalizeEnumToken(raw: String): String {
+private val DIACRITICS_REGEX = Regex("\\p{InCombiningDiacriticalMarks}+")
+private val NON_ALNUM_REGEX = Regex("[^A-Z0-9]+")
+
+internal fun normalizeEnumToken(raw: String): String {
     val decomposed = Normalizer.normalize(raw.trim(), Normalizer.Form.NFD)
-    val ascii = decomposed.replace(Regex("\\p{InCombiningDiacriticalMarks}+"), "")
-    return ascii.uppercase(Locale.ROOT).replace(Regex("[^A-Z0-9]"), "")
+    val ascii = DIACRITICS_REGEX.replace(decomposed, "")
+        .uppercase(Locale.ROOT)
+    return NON_ALNUM_REGEX.replace(ascii, " ").trim()
 }
 
 object ToolCategorySerializer : KSerializer<ToolCategory> {
@@ -27,20 +31,31 @@ object ToolCategorySerializer : KSerializer<ToolCategory> {
     }
 
     override fun deserialize(decoder: Decoder): ToolCategory {
-        val token = normalizeEnumToken(decoder.decodeString())
-        return when (token) {
-            "NETWORK", "RESEAU", "NET", "TCP", "LAN", "WIFI", "DNS" -> ToolCategory.RESEAU
-            "WEB", "WEBAPI", "API", "HTTP", "HTTPS", "TLS", "WEBAPP", "APPWEB" -> ToolCategory.WEB_API
-            "DATABASE", "BASEDEDONNEES", "BASEDONNEES", "BDD", "SGBD", "SQL", "NOSQL", "DB" -> ToolCategory.BASE_DE_DONNEES
-            "INFRASTRUCTURE", "INFRASTRUCTUREAD", "INFRA", "AD", "ACTIVEDIRECTORY", "LDAP", "SAMBA", "IAM" -> ToolCategory.INFRASTRUCTURE_AD
-            "SYSTEM", "SYSTEME", "OS", "LINUX", "SHELL" -> ToolCategory.SYSTEME
-            else -> when {
-                token.contains("RESEAU") || token.contains("NETWORK") -> ToolCategory.RESEAU
-                token.contains("WEB") || token.contains("API") || token.contains("HTTP") -> ToolCategory.WEB_API
-                token.contains("BASE") || token.contains("DATA") || token.contains("SGBD") || token.contains("SQL") -> ToolCategory.BASE_DE_DONNEES
-                token.contains("INFRA") || token.contains("SAMBA") || token.contains("LDAP") || token.contains("ACTIVEDIRECTORY") -> ToolCategory.INFRASTRUCTURE_AD
-                else -> ToolCategory.SYSTEME
-            }
+        val raw = runCatching { decoder.decodeString() }.getOrDefault("")
+        val norm = normalizeEnumToken(raw)
+        val compact = norm.replace(" ", "")
+        return when {
+            norm in setOf("NETWORK", "RESEAU", "RESEAUX", "LAN", "TCP", "DNS") ||
+                compact.contains("RESEAU") ||
+                compact.contains("NETWORK") -> ToolCategory.RESEAU
+
+            norm in setOf("WEB", "WEB API", "HTTP", "HTTPS", "API") ||
+                compact in setOf("WEBAPI", "WEB") ||
+                norm.startsWith("WEB ") -> ToolCategory.WEB_API
+
+            norm in setOf("DATABASE", "DATABASES", "DB", "SGBD", "SQL", "NOSQL", "BASE DE DONNEES", "BASES DE DONNEES") ||
+                compact.contains("DATABASE") ||
+                compact.contains("DONNEE") ||
+                compact.contains("SGBD") -> ToolCategory.BASE_DE_DONNEES
+
+            norm in setOf("INFRASTRUCTURE", "INFRASTRUCTURE AD", "INFRA", "AD", "ACTIVE DIRECTORY", "SAMBA", "SAMBA AD") ||
+                compact.contains("INFRASTRUCTURE") ||
+                compact.contains("ACTIVEDIRECTORY") -> ToolCategory.INFRASTRUCTURE_AD
+
+            norm in setOf("SYSTEM", "SYSTEME", "SYS", "OS") ||
+                compact.contains("SYSTEM") -> ToolCategory.SYSTEME
+
+            else -> ToolCategory.SYSTEME
         }
     }
 }
@@ -54,10 +69,11 @@ object ExecutionModeSerializer : KSerializer<ExecutionMode> {
     }
 
     override fun deserialize(decoder: Decoder): ExecutionMode {
-        val token = normalizeEnumToken(decoder.decodeString())
+        val raw = runCatching { decoder.decodeString() }.getOrDefault("")
+        val norm = normalizeEnumToken(raw)
         return when {
-            token.contains("LOCAL") || token.contains("ARM64") || token.contains("BINARY") -> ExecutionMode.LOCAL_BINARY_ARM64
-            token.contains("SSH") || token.contains("REMOTE") -> ExecutionMode.REMOTE_SSH
+            norm.contains("SSH") || norm.contains("REMOTE") -> ExecutionMode.REMOTE_SSH
+            norm.contains("ARM64") || norm.contains("BINARY") || norm.contains("BINAIRE") -> ExecutionMode.LOCAL_BINARY_ARM64
             else -> ExecutionMode.NATIVE_KOTLIN
         }
     }
@@ -72,11 +88,12 @@ object OutputFormatSerializer : KSerializer<OutputFormat> {
     }
 
     override fun deserialize(decoder: Decoder): OutputFormat {
-        val token = normalizeEnumToken(decoder.decodeString())
+        val raw = runCatching { decoder.decodeString() }.getOrDefault("")
+        val norm = normalizeEnumToken(raw)
         return when {
-            token == "JSON" -> OutputFormat.JSON
-            token == "XML" -> OutputFormat.XML
-            token.contains("REGEX") -> OutputFormat.REGEX_LINES
+            norm == "JSON" -> OutputFormat.JSON
+            norm == "XML" -> OutputFormat.XML
+            norm.contains("REGEX") -> OutputFormat.REGEX_LINES
             else -> OutputFormat.RAW_TEXT
         }
     }
@@ -91,15 +108,16 @@ object ParameterTypeSerializer : KSerializer<ParameterType> {
     }
 
     override fun deserialize(decoder: Decoder): ParameterType {
-        val token = normalizeEnumToken(decoder.decodeString())
-        return when (token) {
-            "URL", "URI" -> ParameterType.URL
-            "IPORHOST", "IP", "HOST", "TARGET", "HOSTNAME" -> ParameterType.IP_OR_HOST
-            "PORTLIST", "PORTS", "PORT" -> ParameterType.PORT_LIST
-            "INTEGER", "INT", "NUMBER" -> ParameterType.INTEGER
-            "BOOLEAN", "BOOL" -> ParameterType.BOOLEAN
-            "SELECT", "ENUM", "CHOICE" -> ParameterType.SELECT
-            "FILEPATH", "FILE", "PATH" -> ParameterType.FILE_PATH
+        val raw = runCatching { decoder.decodeString() }.getOrDefault("")
+        val norm = normalizeEnumToken(raw)
+        return when {
+            norm in setOf("URL", "URI", "ENDPOINT") -> ParameterType.URL
+            norm in setOf("IP OR HOST", "IP", "HOST", "TARGET", "CIBLE", "HOSTNAME", "SUBNET", "CIDR") -> ParameterType.IP_OR_HOST
+            norm in setOf("PORT LIST", "PORTS", "PORT") -> ParameterType.PORT_LIST
+            norm in setOf("INTEGER", "INT", "NUMBER", "NUM", "ENTIER") -> ParameterType.INTEGER
+            norm in setOf("BOOLEAN", "BOOL", "FLAG", "SWITCH") -> ParameterType.BOOLEAN
+            norm in setOf("SELECT", "CHOICE", "ENUM", "LIST", "OPTIONS") -> ParameterType.SELECT
+            norm in setOf("FILE PATH", "FILE", "PATH", "WORDLIST", "DICT", "DICTIONNAIRE") -> ParameterType.FILE_PATH
             else -> ParameterType.TEXT
         }
     }
@@ -114,11 +132,12 @@ object FindingSeveritySerializer : KSerializer<FindingSeverity> {
     }
 
     override fun deserialize(decoder: Decoder): FindingSeverity {
-        val token = normalizeEnumToken(decoder.decodeString())
-        return when (token) {
-            "CRITICAL", "CRITIQUE", "HIGH", "ELEVE" -> FindingSeverity.CRITICAL
-            "MEDIUM", "MOYEN", "WARN", "WARNING" -> FindingSeverity.MEDIUM
-            "LOW", "FAIBLE", "MINOR" -> FindingSeverity.LOW
+        val raw = runCatching { decoder.decodeString() }.getOrDefault("")
+        val norm = normalizeEnumToken(raw)
+        return when {
+            norm.contains("CRIT") || norm.contains("HIGH") || norm.contains("ELEVE") -> FindingSeverity.CRITICAL
+            norm.contains("MOY") || norm.contains("MED") || norm.contains("WARN") -> FindingSeverity.MEDIUM
+            norm.contains("FAIB") || norm.contains("LOW") -> FindingSeverity.LOW
             else -> FindingSeverity.INFO
         }
     }
@@ -127,17 +146,17 @@ object FindingSeveritySerializer : KSerializer<FindingSeverity> {
 @Serializable(with = ToolCategorySerializer::class)
 enum class ToolCategory(val displayName: String) {
     RESEAU("Réseau"),
-    WEB_API("Web/API"),
+    WEB_API("Web / API"),
     BASE_DE_DONNEES("Base de données"),
-    INFRASTRUCTURE_AD("Infrastructure/AD"),
+    INFRASTRUCTURE_AD("Infrastructure / AD"),
     SYSTEME("Système")
 }
 
 @Serializable(with = ExecutionModeSerializer::class)
 enum class ExecutionMode(val displayName: String, val badgeLabel: String) {
-    NATIVE_KOTLIN("Kotlin Natif (OkHttp / Coroutines)", "Natif"),
+    NATIVE_KOTLIN("Kotlin Natif Autonome (OkHttp / Coroutines)", "Autonome"),
     LOCAL_BINARY_ARM64("Binaire CLI ARM64 embarqué", "ARM64"),
-    REMOTE_SSH("Serveur Linux distant (SSHJ)", "SSH")
+    REMOTE_SSH("Serveur Linux distant (SSHJ optionnel)", "SSH")
 }
 
 @Serializable(with = OutputFormatSerializer::class)
@@ -180,7 +199,7 @@ data class RegexParseRule(
 data class ToolParameter(
     val key: String,
     val label: String,
-    val type: ParameterType,
+    val type: ParameterType = ParameterType.TEXT,
     val required: Boolean = true,
     val defaultValue: String = "",
     val placeholder: String = "",
@@ -195,12 +214,12 @@ data class ToolParameter(
 data class ToolDefinition(
     val id: String,
     val name: String,
-    val category: ToolCategory,
-    val description: String,
-    val executionMode: ExecutionMode,
+    val category: ToolCategory = ToolCategory.SYSTEME,
+    val description: String = "",
+    val executionMode: ExecutionMode = ExecutionMode.NATIVE_KOTLIN,
     val parameters: List<ToolParameter> = emptyList(),
-    val commandTemplate: String,
-    val outputFormat: OutputFormat,
+    val commandTemplate: String = "",
+    val outputFormat: OutputFormat = OutputFormat.RAW_TEXT,
     val nativeAction: String = "",
     val binaryName: String = "",
     val resultFilePath: String = "",
@@ -212,8 +231,8 @@ data class ToolDefinition(
 @Serializable
 data class ToolParsedFinding(
     val title: String,
-    val severity: FindingSeverity,
-    val details: String,
+    val severity: FindingSeverity = FindingSeverity.INFO,
+    val details: String = "",
     val recommendation: String = ""
 )
 
@@ -241,6 +260,7 @@ data class ParameterValidationResult(
 
 object ToolParameterValidator {
     private val DANGEROUS_CHARS = listOf(";", "&&", "||", "|", "`", "$(", "\${", ">", "<", "\n", "\r", "\u0000")
+    private val CIDR_REGEX = Regex("^(\\d{1,3}\\.){3}\\d{1,3}/(2[4-9]|3[0-2])$")
 
     fun containsUnsafeShellSequence(value: String): Boolean =
         DANGEROUS_CHARS.any { value.contains(it) }
@@ -307,8 +327,11 @@ object ToolParameterValidator {
 
         ParameterType.IP_OR_HOST -> {
             val clean = value.removePrefix("[").removeSuffix("]")
-            if (!NetsUtil.isSafeHostOrIp(clean)) {
-                "Adresse IP ou nom d'hôte invalide."
+            val lower = clean.lowercase(Locale.ROOT)
+            val isAutoToken = lower in setOf("auto", "lan", "wifi")
+            val isSafeCidr = CIDR_REGEX.matches(clean) && NetsUtil.isSafeHostOrIp(clean.substringBefore('/'))
+            if (!isAutoToken && !isSafeCidr && !NetsUtil.isSafeHostOrIp(clean)) {
+                "Adresse IP, CIDR (/24../32), « auto » ou nom d'hôte invalide."
             } else {
                 null
             }
@@ -354,21 +377,19 @@ object ToolParameterValidator {
         ParameterType.FILE_PATH -> {
             when {
                 value.contains("..") -> "Le parcours relatif '..' est interdit."
-                value.startsWith("content://") && Regex("^[A-Za-z0-9_./:@%?=&+-]+$").matches(value) -> null
                 !Regex("^[A-Za-z0-9_./:@-]+$").matches(value) -> "Chemin de fichier invalide."
                 else -> null
             }
         }
 
         ParameterType.TEXT -> {
-            if (value.length > 2048) "Texte trop long (max 2048 caractères)." else null
+            if (value.length > 512) "Texte trop long (max 512 caractères)." else null
         }
     }
 
     fun parsePortList(spec: String): List<Int> {
-        val normalizedSpec = spec.replace(Regex("\\s*-\\s*"), "-")
         val result = linkedSetOf<Int>()
-        for (rawToken in normalizedSpec.split(',', ';', ' ')) {
+        for (rawToken in spec.split(',', ';', ' ')) {
             val token = rawToken.trim()
             if (token.isEmpty()) continue
             if (token.contains('-')) {
@@ -386,7 +407,6 @@ object ToolParameterValidator {
                 val port = token.toIntOrNull() ?: return emptyList()
                 if (port !in 1..65535) return emptyList()
                 result += port
-                if (result.size > 256) return result.toList()
             }
         }
         return result.toList()
@@ -396,10 +416,6 @@ object ToolParameterValidator {
 object CommandTemplateBuilder {
     private val PLACEHOLDER_REGEX = Regex("\\{\\{\\s*([A-Za-z0-9_]+)\\s*\\}\\}")
 
-    /**
-     * Tokenizes [commandTemplate] into a discrete ProcessBuilder argv list and substitutes
-     * placeholders per token without invoking a system shell.
-     */
     fun buildLocalArgv(
         commandTemplate: String,
         values: Map<String, String>
@@ -418,9 +434,6 @@ object CommandTemplateBuilder {
         }
     }
 
-    /**
-     * Renders a remote command string by POSIX-single-quoting every substituted parameter value.
-     */
     fun buildRemoteCommand(
         commandTemplate: String,
         values: Map<String, String>

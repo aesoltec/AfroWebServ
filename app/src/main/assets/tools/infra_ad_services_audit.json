@@ -1,0 +1,42 @@
+{
+  "id": "infra_ad_services_audit",
+  "name": "Audit Exposition Services Infrastructure & AD",
+  "category": "Infrastructure / AD",
+  "description": "Audit autonome sans SSH des ports critiques d'annuaire Active Directory / Samba AD, administration distante et routeurs (DNS, Kerberos, LDAP/LDAPS, SMB, RDP, WinRM, SSH, Winbox, RouterOS-API) avec capture de bannières TCP.",
+  "executionMode": "NATIVE_KOTLIN",
+  "nativeAction": "tcp_dns_inventory",
+  "commandTemplate": "native-infra-ad --target {{target}} --ports {{ports}} --timeout-ms {{timeout_ms}}",
+  "outputFormat": "JSON",
+  "timeoutSeconds": 40,
+  "requiresScopeAuthorization": true,
+  "parameters": [
+    {
+      "key": "target",
+      "label": "Contrôleur AD, routeur ou « auto » (LAN)",
+      "type": "IP_OR_HOST",
+      "required": true,
+      "defaultValue": "auto",
+      "placeholder": "192.168.10.10, 192.168.10.0/24 ou auto",
+      "helperText": "IP privée, sous-réseau /24 ou « auto » pour le Wi-Fi local"
+    },
+    {
+      "key": "ports",
+      "label": "Ports Infrastructure / AD",
+      "type": "PORT_LIST",
+      "required": true,
+      "defaultValue": "22,53,88,135,139,389,445,636,3268,3389,5985,8291,8728,8729",
+      "placeholder": "22,53,88,389,445,636,3389",
+      "helperText": "Ports AD, SMB, WinRM, SSH et RouterOS"
+    },
+    {
+      "key": "timeout_ms",
+      "label": "Timeout socket (ms)",
+      "type": "INTEGER",
+      "required": true,
+      "defaultValue": "800",
+      "minInt": 200,
+      "maxInt": 5000,
+      "helperText": "Entre 200 et 5000 ms"
+    }
+  ]
+}
