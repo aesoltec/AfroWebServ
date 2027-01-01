@@ -34,20 +34,39 @@ class ToolPluginArchitectureTest {
             ?: error("Dossier assets/tools introuvable depuis ${File(".").absolutePath}")
 
         val files = dir.listFiles { f -> f.isFile && f.name.endsWith(".json") }?.sortedBy { it.name }.orEmpty()
-        assertEquals(9, files.size)
+        assertEquals(23, files.size)
 
         val defs = files.map { file ->
             json.decodeFromString(ToolDefinition.serializer(), file.readText(Charsets.UTF_8))
         }
-        assertTrue(defs.any { it.id == "http_tls_headers_audit" && it.executionMode == ExecutionMode.NATIVE_KOTLIN })
-        assertTrue(defs.any { it.id == "web_dir_endpoints_fuzzer" && it.executionMode == ExecutionMode.NATIVE_KOTLIN })
-        assertTrue(defs.any { it.id == "db_web_params_diagnostic" && it.executionMode == ExecutionMode.NATIVE_KOTLIN })
-        assertTrue(defs.any { it.id == "network_tcp_dns_inventory" && it.executionMode == ExecutionMode.NATIVE_KOTLIN })
-        assertTrue(defs.any { it.id == "infra_ad_services_audit" && it.executionMode == ExecutionMode.NATIVE_KOTLIN })
-        assertTrue(defs.any { it.id == "arm64_php_cli_runtime_check" && it.executionMode == ExecutionMode.LOCAL_BINARY_ARM64 })
-        assertTrue(defs.any { it.id == "ssh_database_posture_audit" && it.executionMode == ExecutionMode.REMOTE_SSH })
-        assertTrue(defs.any { it.id == "ssh_infra_ad_hardening_audit" && it.executionMode == ExecutionMode.REMOTE_SSH })
-        assertTrue(defs.any { it.id == "ssh_linux_ping_curl_headers" && it.executionMode == ExecutionMode.REMOTE_SSH })
+        assertEquals(23, defs.size)
+
+        // Toutes les catégories attendues sont représentées dans les 23 outils
+        val categories = defs.map { it.category }.toSet()
+        assertTrue(categories.contains(ToolCategory.RESEAU))
+        assertTrue(categories.contains(ToolCategory.WEB_API))
+        assertTrue(categories.contains(ToolCategory.BASE_DE_DONNEES))
+        assertTrue(categories.contains(ToolCategory.INFRASTRUCTURE_AD))
+        assertTrue(categories.contains(ToolCategory.SYSTEME))
+
+        // Vérification d'outils clés parmi les 23 outils
+        assertTrue(defs.any { it.id == "nmap_service_scan" })
+        assertTrue(defs.any { it.id == "sqlmap_audit" })
+        assertTrue(defs.any { it.id == "gobuster_dir" })
+        assertTrue(defs.any { it.id == "jwt_token_check" })
+        assertTrue(defs.any { it.id == "aircrack_wifi" })
+        assertTrue(defs.any { it.id == "hydra_audit" })
+
+        // Vérification de la bascule autonome 100% pour l'ensemble des 23 outils
+        defs.forEach { tool ->
+            val plan = ToolProfileRepository.resolveExecutionPlan(
+                tool = tool,
+                sshConfigured = false,
+                localBinaryPresent = false
+            )
+            assertEquals("Outil ${tool.id} doit basculer vers NATIVE_KOTLIN", ExecutionMode.NATIVE_KOTLIN, plan.effectiveMode)
+            assertTrue("Action native doit être renseignée pour ${tool.id}", plan.effectiveTool.nativeAction.isNotBlank())
+        }
 
         val wordlistFile = listOf(
             File("src/main/assets/wordlists/common.txt"),

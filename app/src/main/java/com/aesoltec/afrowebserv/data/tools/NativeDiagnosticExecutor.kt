@@ -189,6 +189,8 @@ class NativeDiagnosticExecutor(
         val followRedirects = params["follow_redirects"]?.lowercase(Locale.ROOT) != "false"
         val customHeader = params["custom_header"].orEmpty().trim()
         val explicitJwt = params["jwt_token"].orEmpty().trim()
+            .ifBlank { params["token"].orEmpty().trim() }
+            .ifBlank { params["jwt"].orEmpty().trim() }
 
         validateTargetScopeIfNeeded(tool, url, scopePolicy, authorizationConfirmed)
 
@@ -555,7 +557,11 @@ class NativeDiagnosticExecutor(
 
     private fun loadWordlistEntries(customPath: String, maxEntries: Int): List<String> {
         val ctx = context
-        val customLines = if (customPath.isNotBlank()) {
+        val isAssetCommon = customPath.isBlank() ||
+            customPath.equals("wordlists/common.txt", ignoreCase = true) ||
+            customPath.equals("assets/wordlists/common.txt", ignoreCase = true)
+
+        val customLines = if (!isAssetCommon) {
             runCatching {
                 when {
                     customPath.startsWith("content://") && ctx != null ->
@@ -664,18 +670,27 @@ class NativeDiagnosticExecutor(
         authorizationConfirmed: Boolean
     ): NativeDiagnosticJsonPayload = coroutineScope {
         val rawUrl = params["url"].orEmpty().trim()
+            .ifBlank { params["target_url"].orEmpty().trim() }
         val rawTarget = params["target"].orEmpty().trim()
-        val paramName = params["param_name"].orEmpty().trim().ifBlank { "id" }
-        val timeoutMs = (params["timeout_ms"]?.toLongOrNull() ?: 6000L).coerceIn(1000L, 25000L)
-        val dbPortsSpec = params["ports"].orEmpty().trim().ifBlank { "3306,5432,6379,1433,1521,27017" }
-        val dbPorts = ToolParameterValidator.parsePortList(dbPortsSpec).ifEmpty {
-            listOf(3306, 5432, 6379, 1433, 1521, 27017)
-        }
-
+            .ifBlank { params["target_ip"].orEmpty().trim() }
+            .ifBlank { params["host"].orEmpty().trim() }
+            .ifBlank { params["domain"].orEmpty().trim() }
         val effectiveUrl = when {
             rawUrl.isNotBlank() -> rawUrl
-            rawTarget.isNotBlank() -> "http://$rawTarget"
+            rawTarget.isNotBlank() -> if (rawTarget.startsWith("http://") || rawTarget.startsWith("https://")) rawTarget else "http://$rawTarget"
             else -> ""
+        }
+        val extractedParam = effectiveUrl.toHttpUrlOrNull()?.queryParameterNames?.firstOrNull().orEmpty()
+        val paramName = params["param_name"].orEmpty().trim()
+            .ifBlank { params["param"].orEmpty().trim() }
+            .ifBlank { extractedParam }
+            .ifBlank { "id" }
+        val timeoutMs = (params["timeout_ms"]?.toLongOrNull() ?: 6000L).coerceIn(1000L, 25000L)
+        val dbPortsSpec = params["ports"].orEmpty().trim()
+            .ifBlank { params["port"].orEmpty().trim() }
+            .ifBlank { "3306,5432,6379,1433,1521,27017" }
+        val dbPorts = ToolParameterValidator.parsePortList(dbPortsSpec).ifEmpty {
+            listOf(3306, 5432, 6379, 1433, 1521, 27017)
         }
         val hostToProbe = when {
             effectiveUrl.isNotBlank() -> effectiveUrl.toHttpUrlOrNull()?.host.orEmpty()
@@ -807,13 +822,23 @@ class NativeDiagnosticExecutor(
         scopePolicy: AuditScopePolicy?,
         authorizationConfirmed: Boolean
     ): NativeDiagnosticJsonPayload = coroutineScope {
-        val rawTarget = params["target"].orEmpty().trim().ifBlank { "auto" }
+        val rawTarget = params["target"].orEmpty().trim()
+            .ifBlank { params["target_ip"].orEmpty().trim() }
+            .ifBlank { params["target_cidr"].orEmpty().trim() }
+            .ifBlank { params["domain"].orEmpty().trim() }
+            .ifBlank { params["dc_ip"].orEmpty().trim() }
+            .ifBlank { params["host"].orEmpty().trim() }
+            .ifBlank { params["ip"].orEmpty().trim() }
+            .ifBlank { "auto" }
         val defaultPorts = if (tool.category == ToolCategory.INFRASTRUCTURE_AD) {
             "22,53,88,135,139,389,445,636,3268,3389,5985,8291,8728,8729"
         } else {
             "22,53,80,443,445,3306,5432,6379,8080,8291,8443"
         }
-        val ports = ToolParameterValidator.parsePortList(params["ports"].orEmpty().ifBlank { defaultPorts })
+        val rawPorts = params["ports"].orEmpty().trim()
+            .ifBlank { params["port"].orEmpty().trim() }
+            .ifBlank { defaultPorts }
+        val ports = ToolParameterValidator.parsePortList(rawPorts)
             .ifEmpty { ToolParameterValidator.parsePortList(defaultPorts) }
         val timeoutMs = (params["timeout_ms"]?.toIntOrNull() ?: 900).coerceIn(200, 5000)
         val reverseDns = params["reverse_dns"]?.lowercase(Locale.ROOT) != "false"
@@ -1047,8 +1072,13 @@ class NativeDiagnosticExecutor(
 
     private fun resolveUrlParam(params: Map<String, String>): String {
         val rawUrl = params["url"].orEmpty().trim()
+            .ifBlank { params["target_url"].orEmpty().trim() }
         if (rawUrl.isNotBlank()) return rawUrl
         val target = params["target"].orEmpty().trim()
+            .ifBlank { params["target_ip"].orEmpty().trim() }
+            .ifBlank { params["domain"].orEmpty().trim() }
+            .ifBlank { params["host"].orEmpty().trim() }
+            .ifBlank { params["dc_ip"].orEmpty().trim() }
         if (target.isNotBlank()) {
             return if (target.startsWith("http://") || target.startsWith("https://")) target else "http://$target"
         }

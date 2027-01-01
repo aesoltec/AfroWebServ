@@ -121,6 +121,13 @@ val exportVersionedDebugApk by tasks.registering(Copy::class) {
     from(srcApk)
     into(apkExportDir)
     rename { versionedDebugApkName }
+    doLast {
+        val exported = apkExportDir.file(versionedDebugApkName).asFile
+        val autonomous = apkExportDir.file("AfroWebServ-autonomous.apk").asFile
+        if (exported.exists()) {
+            exported.copyTo(autonomous, overwrite = true)
+        }
+    }
     onlyIf { srcApk.get().asFile.exists() }
 }
 

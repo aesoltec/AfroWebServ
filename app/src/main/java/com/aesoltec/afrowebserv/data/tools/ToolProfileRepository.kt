@@ -230,19 +230,20 @@ class ToolProfileRepository(private val context: Context) {
             val paramKeys = tool.parameters.map { it.key.lowercase(Locale.ROOT) }.toSet()
 
             return when {
+                // 1. Fuzzer de répertoires Web et endpoints API
                 textBlob.contains("fuzz") ||
                     textBlob.contains("gobuster") ||
                     textBlob.contains("ferox") ||
                     textBlob.contains("ffuf") ||
                     textBlob.contains("dirb") ||
-                    textBlob.contains("wordlist") ||
                     textBlob.contains("repertoire") ||
                     textBlob.contains("répertoire") ||
-                    textBlob.contains("endpoint") ||
-                    "wordlist" in paramKeys ||
-                    "wordlist_path" in paramKeys -> ACTION_WEB_DIR_FUZZ
+                    (tool.category == ToolCategory.WEB_API && ("wordlist" in paramKeys || "wordlist_path" in paramKeys)) ||
+                    (textBlob.contains("endpoint") && ("url" in paramKeys || "target_url" in paramKeys)) -> ACTION_WEB_DIR_FUZZ
 
-                textBlob.contains("sql") ||
+                // 2. Audit de paramètres Web et bases de données
+                tool.category == ToolCategory.BASE_DE_DONNEES ||
+                    textBlob.contains("sql") ||
                     textBlob.contains("nosql") ||
                     textBlob.contains("sgbd") ||
                     textBlob.contains("mysql") ||
@@ -252,10 +253,10 @@ class ToolProfileRepository(private val context: Context) {
                     textBlob.contains("oracle") ||
                     textBlob.contains("mongodb") ||
                     textBlob.contains("redis") ||
-                    textBlob.contains("param") && textBlob.contains("web") -> ACTION_WEB_DB_PARAM
+                    textBlob.contains("commix") ||
+                    (textBlob.contains("param") && textBlob.contains("web")) -> ACTION_WEB_DB_PARAM
 
-                tool.category == ToolCategory.BASE_DE_DONNEES -> ACTION_WEB_DB_PARAM
-
+                // 3. Audit Web HTTP/TLS, Cookies & Sessions JWT
                 tool.category == ToolCategory.WEB_API ||
                     textBlob.contains("tls") ||
                     textBlob.contains("ssl") ||
@@ -264,23 +265,14 @@ class ToolProfileRepository(private val context: Context) {
                     textBlob.contains("curl") ||
                     textBlob.contains("header") ||
                     textBlob.contains("en-tête") ||
-                    textBlob.contains("nikto") -> ACTION_HTTP_TLS
+                    textBlob.contains("nikto") ||
+                    textBlob.contains("wpscan") ||
+                    textBlob.contains("dalfox") ||
+                    textBlob.contains("nuclei") ||
+                    "url" in paramKeys ||
+                    "target_url" in paramKeys -> ACTION_HTTP_TLS
 
-                tool.category == ToolCategory.RESEAU ||
-                    tool.category == ToolCategory.INFRASTRUCTURE_AD ||
-                    textBlob.contains("nmap") ||
-                    textBlob.contains("port") ||
-                    textBlob.contains("tcp") ||
-                    textBlob.contains("dns") ||
-                    textBlob.contains("banniere") ||
-                    textBlob.contains("bannière") ||
-                    textBlob.contains("banner") ||
-                    textBlob.contains("ping") ||
-                    textBlob.contains("smb") ||
-                    textBlob.contains("ldap") ||
-                    textBlob.contains("samba") -> ACTION_TCP_DNS
-
-                "url" in paramKeys -> ACTION_HTTP_TLS
+                // 4. Inventaire réseau, DNS, Wi-Fi LAN, ports TCP, bannières et infrastructure
                 else -> ACTION_TCP_DNS
             }
         }
@@ -528,3 +520,6 @@ class ToolProfileRepository(private val context: Context) {
         }
     }
 }
+
+typealias ToolRepository = ToolProfileRepository
+typealias ExecutionEngine = ToolProfileRepository
