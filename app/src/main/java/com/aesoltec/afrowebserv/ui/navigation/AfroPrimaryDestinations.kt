@@ -173,6 +173,7 @@ internal fun NavGraphBuilder.afroPrimaryDestinations(
             onOpenSecureStorage = { navController.navigate(SecureStorageRoute) },
             onOpenThermalPrinter = { navController.navigate(ThermalPrinterRoute(0)) },
             onOpenExpertAdvisor = { navController.navigate(ExpertAdvisorRoute(fallbackSite().id)) },
+            onOpenToolPlugins = { navController.navigate(ToolPluginsRoute) },
             onOpenMission = { navController.navigate(MissionRoute) }
         )
     }
@@ -183,6 +184,7 @@ internal fun NavGraphBuilder.afroPrimaryDestinations(
             onOpenServices = { navController.navigate(MoreDetailRoute("services")) },
             onOpenContact = { navController.navigate(MoreDetailRoute("contact")) },
             onOpenFaq = { navController.navigate(MoreDetailRoute("faq")) },
+            onOpenToolPluginsHelp = { navController.navigate(HelpRoute) },
             onOpenLicence = { navController.navigate(MoreDetailRoute("licence")) },
             onOpenCharte = { navController.navigate(MoreDetailRoute("charte")) },
             onOpenLibres = { navController.navigate(MoreDetailRoute("libres")) },

@@ -44,3 +44,21 @@
 # Preserve line numbers for crash diagnostics
 -keepattributes SourceFile,LineNumberTable
 -renamesourcefileattribute SourceFile
+
+# OkHttp & Okio
+-dontwarn okhttp3.**
+-dontwarn okio.**
+-dontwarn org.conscrypt.**
+-dontwarn org.openjsse.**
+-dontwarn org.bouncycastle.**
+
+# SSHJ, EdDSA & SLF4J (used by RemoteSshExecutor)
+-keep class net.schmizz.sshj.** { *; }
+-keep class com.hierynomus.sshj.** { *; }
+-keep class net.i2p.crypto.eddsa.** { *; }
+-dontwarn net.schmizz.sshj.**
+-dontwarn com.hierynomus.sshj.**
+-dontwarn org.slf4j.**
+-dontwarn java.lang.management.**
+-dontwarn javax.naming.**
+

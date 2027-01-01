@@ -1,0 +1,400 @@
+package com.aesoltec.afrowebserv.data.tools
+
+import com.aesoltec.afrowebserv.data.network.NetsUtil
+import kotlinx.serialization.SerialName
+import kotlinx.serialization.Serializable
+import java.net.URL
+import java.util.Locale
+
+@Serializable
+enum class ToolCategory(val displayName: String) {
+    @SerialName("Réseau")
+    RESEAU("Réseau"),
+
+    @SerialName("Web/API")
+    WEB_API("Web/API"),
+
+    @SerialName("Base de données")
+    BASE_DE_DONNEES("Base de données"),
+
+    @SerialName("Infrastructure/AD")
+    INFRASTRUCTURE_AD("Infrastructure/AD"),
+
+    @SerialName("Système")
+    SYSTEME("Système")
+}
+
+@Serializable
+enum class ExecutionMode(val displayName: String, val badgeLabel: String) {
+    @SerialName("NATIVE_KOTLIN")
+    NATIVE_KOTLIN("Kotlin Natif (OkHttp / Coroutines)", "Natif"),
+
+    @SerialName("LOCAL_BINARY_ARM64")
+    LOCAL_BINARY_ARM64("Binaire CLI ARM64 embarqué", "ARM64"),
+
+    @SerialName("REMOTE_SSH")
+    REMOTE_SSH("Serveur Linux distant (SSHJ)", "SSH")
+}
+
+@Serializable
+enum class OutputFormat(val displayName: String) {
+    @SerialName("JSON")
+    JSON("JSON"),
+
+    @SerialName("XML")
+    XML("XML"),
+
+    @SerialName("REGEX_LINES")
+    REGEX_LINES("REGEX_LINES"),
+
+    @SerialName("RAW_TEXT")
+    RAW_TEXT("RAW_TEXT")
+}
+
+@Serializable
+enum class ParameterType {
+    URL,
+    IP_OR_HOST,
+    PORT_LIST,
+    INTEGER,
+    TEXT,
+    BOOLEAN,
+    SELECT,
+    FILE_PATH
+}
+
+@Serializable
+enum class FindingSeverity(val labelFr: String, val weight: Int) {
+    @SerialName("Info")
+    INFO("Info", 0),
+
+    @SerialName("Faible")
+    LOW("Faible", 1),
+
+    @SerialName("Moyen")
+    MEDIUM("Moyen", 2),
+
+    @SerialName("Critique")
+    CRITICAL("Critique", 3)
+}
+
+@Serializable
+data class RegexParseRule(
+    val pattern: String,
+    val title: String,
+    val severity: FindingSeverity = FindingSeverity.INFO,
+    val recommendation: String = ""
+)
+
+@Serializable
+data class ToolParameter(
+    val key: String,
+    val label: String,
+    val type: ParameterType,
+    val required: Boolean = true,
+    val defaultValue: String = "",
+    val placeholder: String = "",
+    val helperText: String = "",
+    val validationRegex: String = "",
+    val options: List<String> = emptyList(),
+    val minInt: Int? = null,
+    val maxInt: Int? = null
+)
+
+@Serializable
+data class ToolDefinition(
+    val id: String,
+    val name: String,
+    val category: ToolCategory,
+    val description: String,
+    val executionMode: ExecutionMode,
+    val parameters: List<ToolParameter> = emptyList(),
+    val commandTemplate: String,
+    val outputFormat: OutputFormat,
+    val nativeAction: String = "",
+    val binaryName: String = "",
+    val resultFilePath: String = "",
+    val regexRules: List<RegexParseRule> = emptyList(),
+    val timeoutSeconds: Int = 30,
+    val requiresScopeAuthorization: Boolean = true
+)
+
+@Serializable
+data class ToolParsedFinding(
+    val title: String,
+    val severity: FindingSeverity,
+    val details: String,
+    val recommendation: String = ""
+)
+
+@Serializable
+data class ToolStructuredReport(
+    val toolId: String,
+    val toolName: String,
+    val statusLabel: String,
+    val summary: String,
+    val formatUsed: OutputFormat,
+    val findings: List<ToolParsedFinding> = emptyList(),
+    val scorePercent: Int = 100
+) {
+    val criticalCount: Int get() = findings.count { it.severity == FindingSeverity.CRITICAL }
+    val mediumCount: Int get() = findings.count { it.severity == FindingSeverity.MEDIUM }
+    val lowCount: Int get() = findings.count { it.severity == FindingSeverity.LOW }
+    val infoCount: Int get() = findings.count { it.severity == FindingSeverity.INFO }
+}
+
+data class ParameterValidationResult(
+    val isValid: Boolean,
+    val errorsByKey: Map<String, String> = emptyMap(),
+    val normalizedValues: Map<String, String> = emptyMap()
+)
+
+object ToolParameterValidator {
+    private val DANGEROUS_CHARS = listOf(";", "&&", "||", "|", "`", "$(", "\${", ">", "<", "\n", "\r", "\u0000")
+
+    fun containsUnsafeShellSequence(value: String): Boolean =
+        DANGEROUS_CHARS.any { value.contains(it) }
+
+    fun validateAll(
+        parameters: List<ToolParameter>,
+        rawValues: Map<String, String>
+    ): ParameterValidationResult {
+        val errors = linkedMapOf<String, String>()
+        val normalized = linkedMapOf<String, String>()
+
+        for (param in parameters) {
+            val raw = (rawValues[param.key] ?: param.defaultValue).trim()
+            if (raw.isEmpty()) {
+                if (param.required) {
+                    errors[param.key] = "Le champ « ${param.label} » est obligatoire."
+                } else {
+                    normalized[param.key] = ""
+                }
+                continue
+            }
+
+            if (containsUnsafeShellSequence(raw)) {
+                errors[param.key] = "Caractères de contrôle ou d'injection interdits dans « ${param.label} »."
+                continue
+            }
+
+            val typeError = validateTypedValue(param, raw)
+            if (typeError != null) {
+                errors[param.key] = typeError
+                continue
+            }
+
+            if (param.validationRegex.isNotBlank()) {
+                val compiled = runCatching { Regex(param.validationRegex) }.getOrNull()
+                if (compiled != null && !compiled.matches(raw)) {
+                    errors[param.key] = "Format invalide pour « ${param.label} »."
+                    continue
+                }
+            }
+            normalized[param.key] = raw
+        }
+
+        return ParameterValidationResult(
+            isValid = errors.isEmpty(),
+            errorsByKey = errors,
+            normalizedValues = normalized
+        )
+    }
+
+    private fun validateTypedValue(param: ToolParameter, value: String): String? = when (param.type) {
+        ParameterType.URL -> {
+            val parsed = runCatching { URL(value) }.getOrNull()
+            when {
+                parsed == null -> "URL invalide (ex. https://intranet.local)."
+                parsed.protocol.lowercase(Locale.ROOT) !in setOf("http", "https") ->
+                    "Seuls les protocoles http:// et https:// sont autorisés."
+                !parsed.userInfo.isNullOrBlank() ->
+                    "Identifiants intégrés dans l'URL interdits."
+                parsed.host.isNullOrBlank() -> "Hôte manquant dans l'URL."
+                else -> null
+            }
+        }
+
+        ParameterType.IP_OR_HOST -> {
+            val clean = value.removePrefix("[").removeSuffix("]")
+            if (!NetsUtil.isSafeHostOrIp(clean)) {
+                "Adresse IP ou nom d'hôte invalide."
+            } else {
+                null
+            }
+        }
+
+        ParameterType.PORT_LIST -> {
+            val ports = parsePortList(value)
+            if (ports.isEmpty()) {
+                "Indiquez des ports valides entre 1 et 65535 (ex. 22,80,443 ou 8000-8010)."
+            } else if (ports.size > 256) {
+                "Maximum 256 ports par profil de diagnostic."
+            } else {
+                null
+            }
+        }
+
+        ParameterType.INTEGER -> {
+            val intVal = value.toIntOrNull()
+            when {
+                intVal == null -> "Nombre entier attendu."
+                param.minInt != null && intVal < param.minInt -> "Valeur minimale : ${param.minInt}."
+                param.maxInt != null && intVal > param.maxInt -> "Valeur maximale : ${param.maxInt}."
+                else -> null
+            }
+        }
+
+        ParameterType.BOOLEAN -> {
+            if (value.lowercase(Locale.ROOT) !in setOf("true", "false")) {
+                "Valeur booléenne attendue (true/false)."
+            } else {
+                null
+            }
+        }
+
+        ParameterType.SELECT -> {
+            if (param.options.isNotEmpty() && value !in param.options) {
+                "Sélectionnez une option valide (${param.options.joinToString(", ")})."
+            } else {
+                null
+            }
+        }
+
+        ParameterType.FILE_PATH -> {
+            when {
+                value.contains("..") -> "Le parcours relatif '..' est interdit."
+                !Regex("^[A-Za-z0-9_./:@-]+$").matches(value) -> "Chemin de fichier invalide."
+                else -> null
+            }
+        }
+
+        ParameterType.TEXT -> {
+            if (value.length > 256) "Texte trop long (max 256 caractères)." else null
+        }
+    }
+
+    fun parsePortList(spec: String): List<Int> {
+        val result = linkedSetOf<Int>()
+        for (rawToken in spec.split(',', ';', ' ')) {
+            val token = rawToken.trim()
+            if (token.isEmpty()) continue
+            if (token.contains('-')) {
+                val parts = token.split('-', limit = 2)
+                val start = parts[0].trim().toIntOrNull() ?: return emptyList()
+                val end = parts[1].trim().toIntOrNull() ?: return emptyList()
+                if (start !in 1..65535 || end !in 1..65535 || start > end || (end - start) > 256) {
+                    return emptyList()
+                }
+                for (p in start..end) {
+                    result += p
+                    if (result.size > 256) return result.toList()
+                }
+            } else {
+                val port = token.toIntOrNull() ?: return emptyList()
+                if (port !in 1..65535) return emptyList()
+                result += port
+            }
+        }
+        return result.toList()
+    }
+}
+
+object CommandTemplateBuilder {
+    private val PLACEHOLDER_REGEX = Regex("\\{\\{\\s*([A-Za-z0-9_]+)\\s*\\}\\}")
+
+    /**
+     * Tokenizes [commandTemplate] into a discrete ProcessBuilder argv list and substitutes
+     * placeholders per token without invoking a system shell.
+     */
+    fun buildLocalArgv(
+        commandTemplate: String,
+        values: Map<String, String>
+    ): List<String> {
+        val rawTokens = tokenize(commandTemplate)
+        return rawTokens.mapNotNull { token ->
+            val resolved = PLACEHOLDER_REGEX.replace(token) { match ->
+                val key = match.groupValues[1]
+                val v = values[key].orEmpty()
+                require(!ToolParameterValidator.containsUnsafeShellSequence(v)) {
+                    "Paramètre non sûr rejeté pour $key"
+                }
+                v
+            }
+            resolved.takeIf { it.isNotEmpty() }
+        }
+    }
+
+    /**
+     * Renders a remote command string by POSIX-single-quoting every substituted parameter value.
+     */
+    fun buildRemoteCommand(
+        commandTemplate: String,
+        values: Map<String, String>
+    ): String {
+        return PLACEHOLDER_REGEX.replace(commandTemplate) { match ->
+            val key = match.groupValues[1]
+            val v = values[key].orEmpty()
+            require(!ToolParameterValidator.containsUnsafeShellSequence(v)) {
+                "Paramètre non sûr rejeté pour $key"
+            }
+            posixQuote(v)
+        }
+    }
+
+    fun renderPathTemplate(
+        pathTemplate: String,
+        values: Map<String, String>
+    ): String {
+        if (pathTemplate.isBlank()) return ""
+        val rendered = PLACEHOLDER_REGEX.replace(pathTemplate) { match ->
+            val key = match.groupValues[1]
+            val v = values[key].orEmpty()
+            require(!v.contains("..") && !ToolParameterValidator.containsUnsafeShellSequence(v)) {
+                "Chemin distant invalide"
+            }
+            v
+        }
+        require(!rendered.contains("..")) { "Chemin distant interdit (..)" }
+        return rendered
+    }
+
+    fun posixQuote(value: String): String {
+        if (value.isEmpty()) return "''"
+        return "'" + value.replace("'", "'\"'\"'") + "'"
+    }
+
+    private fun tokenize(input: String): List<String> {
+        val tokens = mutableListOf<String>()
+        val current = StringBuilder()
+        var quoteChar: Char? = null
+        var i = 0
+        while (i < input.length) {
+            val c = input[i]
+            when {
+                quoteChar != null -> {
+                    if (c == quoteChar) {
+                        quoteChar = null
+                    } else {
+                        current.append(c)
+                    }
+                }
+                c == '\'' || c == '"' -> {
+                    quoteChar = c
+                }
+                c.isWhitespace() -> {
+                    if (current.isNotEmpty()) {
+                        tokens += current.toString()
+                        current.setLength(0)
+                    }
+                }
+                else -> current.append(c)
+            }
+            i++
+        }
+        if (current.isNotEmpty()) {
+            tokens += current.toString()
+        }
+        return tokens
+    }
+}

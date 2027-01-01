@@ -1,0 +1,55 @@
+{
+  "id": "ssh_infra_ad_hardening_audit",
+  "name": "Audit Durcissement Linux / Samba AD (SSH)",
+  "category": "Infrastructure/AD",
+  "description": "Audit défensif via SSH de la posture système et annuaire (OpenSSH, pare-feu UFW/nftables, signature SMB/LDAP Samba AD, synchronisation NTP). Aucune modification ni action intrusive.",
+  "executionMode": "REMOTE_SSH",
+  "commandTemplate": "sh -c 'SCOPE=$1; echo \"=== INFRASTRUCTURE & AD HARDENING ($SCOPE) ===\"; uname -sr; echo \"[SSHD]\"; grep -ihE \"^(PermitRootLogin|PasswordAuthentication|PubkeyAuthentication|Protocol)\" /etc/ssh/sshd_config /etc/ssh/sshd_config.d/*.conf 2>/dev/null || true; echo \"[FIREWALL]\"; (ufw status 2>/dev/null || nft list tables 2>/dev/null || echo \"Aucun statut UFW/nftables sans privilege\") | head -n 15; if [ \"$SCOPE\" = \"all\" ] || [ \"$SCOPE\" = \"ad_samba\" ]; then echo \"[SAMBA_AD]\"; grep -ihE \"(server signing|ldap server require strong auth|ntlm auth|min protocol)\" /etc/samba/smb.conf 2>/dev/null || echo \"smb.conf absent\"; fi; echo \"[NTP]\"; timedatectl status 2>/dev/null | grep -E \"System clock|NTP\" || true' _ {{scope}}",
+  "outputFormat": "REGEX_LINES",
+  "resultFilePath": "",
+  "timeoutSeconds": 35,
+  "requiresScopeAuthorization": false,
+  "parameters": [
+    {
+      "key": "scope",
+      "label": "Périmètre d'inspection",
+      "type": "SELECT",
+      "required": true,
+      "defaultValue": "all",
+      "options": ["all", "linux_ssh", "ad_samba"],
+      "helperText": "Contrôle SSH/Firewall uniquement ou avec Samba/AD"
+    }
+  ],
+  "regexRules": [
+    {
+      "pattern": "PermitRootLogin\\s+yes",
+      "title": "Connexion root directe autorisée via SSH (PermitRootLogin yes)",
+      "severity": "Critique",
+      "recommendation": "Passer PermitRootLogin à 'no' ou 'prohibit-password' dans /etc/ssh/sshd_config."
+    },
+    {
+      "pattern": "PasswordAuthentication\\s+yes",
+      "title": "Authentification SSH par mot de passe activée",
+      "severity": "Moyen",
+      "recommendation": "Privilégier l'authentification exclusivement par clé publique (PasswordAuthentication no)."
+    },
+    {
+      "pattern": "ntlm\\s+auth\\s*=\\s*(yes|ntlmv1)|server\\s+signing\\s*=\\s*disabled",
+      "title": "Politique Samba/AD faible (NTLM hérité ou signature SMB désactivée)",
+      "severity": "Critique",
+      "recommendation": "Imposer 'server signing = mandatory', 'ldap server require strong auth = yes' et désactiver NTLMv1."
+    },
+    {
+      "pattern": "Status:\\s*inactive",
+      "title": "Pare-feu hôte UFW inactif",
+      "severity": "Moyen",
+      "recommendation": "Activer UFW ou nftables avec une politique par défaut deny incoming."
+    },
+    {
+      "pattern": "PermitRootLogin\\s+no|PasswordAuthentication\\s+no|Status:\\s*active|System clock synchronized:\\s*yes",
+      "title": "Contrôle de durcissement validé",
+      "severity": "Info",
+      "recommendation": "Conformité vérifiée."
+    }
+  ]
+}

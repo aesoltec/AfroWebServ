@@ -33,6 +33,8 @@ import com.aesoltec.afrowebserv.ui.server.ServerManagerScreen
 import com.aesoltec.afrowebserv.ui.snmp.SnmpMonitorScreen
 import com.aesoltec.afrowebserv.ui.storage.SecureStorageScreen
 import com.aesoltec.afrowebserv.ui.telemetry.FieldLogScreen
+import com.aesoltec.afrowebserv.ui.tools.HelpScreen
+import com.aesoltec.afrowebserv.ui.tools.ToolPluginsScreen
 import com.aesoltec.afrowebserv.ui.wizard.WizardScreen
 
 internal fun NavGraphBuilder.afroToolDestinations(
@@ -313,6 +315,25 @@ internal fun NavGraphBuilder.afroToolDestinations(
         RouterExpertAdvisorScreen(
             initialSiteId = route.siteId,
             onNavigateBack = onNavigateBack
+        )
+    }
+
+    composable<ToolPluginsRoute> {
+        ToolPluginsScreen(
+            onNavigateBack = onNavigateBack,
+            onOpenHelp = { navController.navigate(HelpRoute) },
+            onShowToast = actions.onShowToast
+        )
+    }
+
+    composable<HelpRoute> {
+        HelpScreen(
+            onNavigateBack = onNavigateBack,
+            onOpenToolCatalog = {
+                navController.navigate(ToolPluginsRoute) {
+                    launchSingleTop = true
+                }
+            }
         )
     }
 }

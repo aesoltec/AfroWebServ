@@ -31,6 +31,7 @@ import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.Help
 import androidx.compose.material.icons.filled.Call
 import androidx.compose.material.icons.filled.ChevronRight
+import androidx.compose.material.icons.filled.Code
 import androidx.compose.material.icons.filled.Gavel
 import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.Security
@@ -98,6 +99,7 @@ fun PlusHubScreen(
     onOpenServices: () -> Unit,
     onOpenContact: () -> Unit,
     onOpenFaq: () -> Unit,
+    onOpenToolPluginsHelp: () -> Unit = {},
     onOpenLicence: () -> Unit,
     onOpenCharte: () -> Unit,
     onOpenLibres: () -> Unit,
@@ -203,6 +205,14 @@ fun PlusHubScreen(
         }
 
         item {
+            SectionHeader("Déploiement et Provisionnement")
+        }
+
+        item {
+            com.aesoltec.afrowebserv.ui.tools.DeploymentProvisioningSection()
+        }
+
+        item {
             SectionHeader("AESOLTEC AFRIQUE")
         }
 
@@ -243,6 +253,15 @@ fun PlusHubScreen(
                 title = "Aide & FAQ",
                 subtitle = "Routeurs, scan, tickets, schémas de câblage, sauvegardes",
                 onClick = onOpenFaq
+            )
+        }
+
+        item {
+            InfoRowCard(
+                icon = Icons.Default.Code,
+                title = "Guide des Profils d'Outils (.json)",
+                subtitle = "Ajouter des outils personnalisés sans recompiler l'APK, syntaxe {{variable}} & exemples",
+                onClick = onOpenToolPluginsHelp
             )
         }
 

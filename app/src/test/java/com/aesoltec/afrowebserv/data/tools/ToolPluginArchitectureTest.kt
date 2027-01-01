@@ -1,0 +1,328 @@
+package com.aesoltec.afrowebserv.data.tools
+
+import com.aesoltec.afrowebserv.ui.tools.HelpJsonExamples
+import com.sun.net.httpserver.HttpServer
+import kotlinx.coroutines.runBlocking
+import kotlinx.serialization.json.Json
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import java.io.ByteArrayOutputStream
+import java.io.File
+import java.net.InetAddress
+import java.net.InetSocketAddress
+import java.net.ServerSocket
+import java.nio.file.Files
+import java.util.zip.ZipEntry
+import java.util.zip.ZipOutputStream
+
+class ToolPluginArchitectureTest {
+
+    private val json = Json {
+        ignoreUnknownKeys = true
+        isLenient = true
+    }
+
+    @Test
+    fun bundledToolAssetsDeserializeCleanly() {
+        val candidateDirs = listOf(
+            File("src/main/assets/tools"),
+            File("app/src/main/assets/tools")
+        )
+        val dir = candidateDirs.firstOrNull { it.exists() && it.isDirectory }
+            ?: error("Dossier assets/tools introuvable depuis ${File(".").absolutePath}")
+
+        val files = dir.listFiles { f -> f.isFile && f.name.endsWith(".json") }?.sortedBy { it.name }.orEmpty()
+        assertEquals(4, files.size)
+
+        val defs = files.map { file ->
+            json.decodeFromString(ToolDefinition.serializer(), file.readText(Charsets.UTF_8))
+        }
+        assertTrue(defs.any { it.id == "http_tls_headers_audit" && it.executionMode == ExecutionMode.NATIVE_KOTLIN })
+        assertTrue(defs.any { it.id == "network_tcp_dns_inventory" && it.executionMode == ExecutionMode.NATIVE_KOTLIN })
+        assertTrue(defs.any { it.id == "ssh_database_posture_audit" && it.executionMode == ExecutionMode.REMOTE_SSH })
+        assertTrue(defs.any { it.id == "ssh_infra_ad_hardening_audit" && it.executionMode == ExecutionMode.REMOTE_SSH })
+    }
+
+    @Test
+    fun parameterValidatorBlocksInjectionAndBadInputs() {
+        val params = listOf(
+            ToolParameter(key = "url", label = "URL", type = ParameterType.URL, required = true),
+            ToolParameter(key = "ports", label = "Ports", type = ParameterType.PORT_LIST, required = true),
+            ToolParameter(key = "timeout", label = "Timeout", type = ParameterType.INTEGER, minInt = 100, maxInt = 5000),
+            ToolParameter(key = "path", label = "Chemin", type = ParameterType.FILE_PATH, required = true)
+        )
+
+        val bad = ToolParameterValidator.validateAll(
+            params,
+            mapOf(
+                "url" to "https://admin:secret@intranet.local",
+                "ports" to "80; rm -rf /",
+                "timeout" to "99999",
+                "path" to "/etc/../shadow"
+            )
+        )
+        assertFalse(bad.isValid)
+        assertEquals(4, bad.errorsByKey.size)
+
+        val good = ToolParameterValidator.validateAll(
+            params,
+            mapOf(
+                "url" to "https://192.168.88.1:8443/status",
+                "ports" to "22,80,443,8080-8082",
+                "timeout" to "1500",
+                "path" to "/etc/postgresql"
+            )
+        )
+        assertTrue(good.isValid)
+        assertEquals(listOf(22, 80, 443, 8080, 8081, 8082), ToolParameterValidator.parsePortList(good.normalizedValues["ports"]!!))
+    }
+
+    @Test
+    fun commandTemplateBuilderQuotesAndTokenizesSafely() {
+        val argv = CommandTemplateBuilder.buildLocalArgv(
+            commandTemplate = "bin --target {{target}} --ports {{ports}}",
+            values = mapOf("target" to "192.168.1.10", "ports" to "22,443")
+        )
+        assertEquals(listOf("bin", "--target", "192.168.1.10", "--ports", "22,443"), argv)
+
+        val remote = CommandTemplateBuilder.buildRemoteCommand(
+            commandTemplate = "audit.sh {{service}} {{dir}}",
+            values = mapOf("service" to "postgresql", "dir" to "/etc/pg")
+        )
+        assertEquals("audit.sh 'postgresql' '/etc/pg'", remote)
+    }
+
+    @Test
+    fun reportParserSupportsJsonXmlRegexAndRawText() {
+        val baseTool = ToolDefinition(
+            id = "test_tool",
+            name = "Outil Test",
+            category = ToolCategory.SYSTEME,
+            description = "Test",
+            executionMode = ExecutionMode.NATIVE_KOTLIN,
+            commandTemplate = "noop",
+            outputFormat = OutputFormat.JSON
+        )
+
+        val jsonOut = """{"summary":"OK","findings":[{"title":"HSTS absent","severity":"Moyen","details":"Header manquant","recommendation":"Activer HSTS"}]}"""
+        val jsonReport = ToolReportParser.parse(baseTool, jsonOut)
+        assertEquals(1, jsonReport.findings.size)
+        assertEquals(FindingSeverity.MEDIUM, jsonReport.findings.first().severity)
+        assertEquals(90, jsonReport.scorePercent)
+
+        val xmlTool = baseTool.copy(outputFormat = OutputFormat.XML)
+        val xmlOut = """<report><port portid="22" protocol="tcp" state="open"><service name="ssh"/></port><finding severity="Critique"><title>Telnet actif</title><recommendation>Couper Telnet</recommendation></finding></report>"""
+        val xmlReport = ToolReportParser.parse(xmlTool, xmlOut)
+        assertEquals(2, xmlReport.findings.size)
+        assertTrue(xmlReport.findings.any { it.title == "Telnet actif" && it.severity == FindingSeverity.CRITICAL })
+
+        val regexTool = baseTool.copy(
+            outputFormat = OutputFormat.REGEX_LINES,
+            regexRules = listOf(
+                RegexParseRule(
+                    pattern = "PermitRootLogin\\s+yes",
+                    title = "Root SSH activé",
+                    severity = FindingSeverity.CRITICAL,
+                    recommendation = "Désactiver"
+                )
+            )
+        )
+        val regexReport = ToolReportParser.parse(regexTool, "PermitRootLogin yes\nPasswordAuthentication no")
+        assertEquals(1, regexReport.findings.size)
+        assertEquals(FindingSeverity.CRITICAL, regexReport.findings.first().severity)
+
+        val rawTool = baseTool.copy(outputFormat = OutputFormat.RAW_TEXT)
+        val rawReport = ToolReportParser.parse(rawTool, "=== SECTION 1 ===\nService OK")
+        assertEquals(1, rawReport.findings.size)
+        assertEquals("SECTION 1", rawReport.findings.first().title)
+    }
+
+    @Test
+    fun helpScreenJsonExamplesAreValid() {
+        val examples = listOf(
+            HelpJsonExamples.standardPingCurlJson,
+            HelpJsonExamples.nativeHttpJson,
+            HelpJsonExamples.localArm64Json,
+            HelpJsonExamples.remoteSshJson
+        )
+        val parsed = examples.map { raw ->
+            json.decodeFromString(ToolDefinition.serializer(), raw)
+        }
+        assertEquals(4, parsed.size)
+        assertEquals(ExecutionMode.REMOTE_SSH, parsed[0].executionMode)
+        assertEquals(ExecutionMode.NATIVE_KOTLIN, parsed[1].executionMode)
+        assertEquals(ExecutionMode.LOCAL_BINARY_ARM64, parsed[2].executionMode)
+        assertEquals(ExecutionMode.REMOTE_SSH, parsed[3].executionMode)
+        parsed.forEach { def ->
+            val validation = ToolParameterValidator.validateAll(def.parameters, emptyMap())
+            assertTrue("Paramètres par défaut invalides pour ${def.id}", validation.isValid)
+        }
+    }
+
+    @Test
+    fun nativeHttpHeaderAuditDetectsHeadersAndCookies() = runBlocking {
+        val server = HttpServer.create(InetSocketAddress(InetAddress.getByName("127.0.0.1"), 0), 0)
+        val port = server.address.port
+        server.createContext("/check") { exchange ->
+            exchange.responseHeaders.add("Content-Security-Policy", "default-src 'self'")
+            exchange.responseHeaders.add("X-Frame-Options", "DENY")
+            exchange.responseHeaders.add("X-Content-Type-Options", "nosniff")
+            exchange.responseHeaders.add("Referrer-Policy", "strict-origin-when-cross-origin")
+            exchange.responseHeaders.add("Set-Cookie", "SESSIONID=abc123; Path=/")
+            val body = "OK".toByteArray()
+            exchange.sendResponseHeaders(200, body.size.toLong())
+            exchange.responseBody.use { it.write(body) }
+        }
+        server.start()
+        try {
+            val tool = ToolDefinition(
+                id = "test_http",
+                name = "Test HTTP",
+                category = ToolCategory.WEB_API,
+                description = "Test",
+                executionMode = ExecutionMode.NATIVE_KOTLIN,
+                nativeAction = "http_tls_headers",
+                commandTemplate = "native-http-tls --url {{url}}",
+                outputFormat = OutputFormat.JSON,
+                requiresScopeAuthorization = false
+            )
+            val executor = NativeDiagnosticExecutor()
+            val result = executor.execute(
+                tool = tool,
+                validatedParams = mapOf(
+                    "url" to "http://127.0.0.1:$port/check",
+                    "timeout_ms" to "4000",
+                    "follow_redirects" to "true"
+                ),
+                scopePolicy = null,
+                authorizationConfirmed = true
+            )
+            assertEquals(ToolRunStatus.COMPLETED, result.status)
+            val report = ToolReportParser.parse(tool, result.rawOutput, result.status)
+            assertTrue(report.findings.any { it.title.contains("Content-Security-Policy configurée") })
+            assertTrue(report.findings.any { it.title.contains("Protection Clickjacking active") })
+            assertTrue(report.findings.any { it.title.contains("Cookie « SESSIONID » sans attribut(s)") })
+        } finally {
+            server.stop(0)
+        }
+    }
+
+    @Test
+    fun nativeTcpPortInventoryDetectsOpenAndClosedPorts() = runBlocking {
+        ServerSocket(0, 5, InetAddress.getByName("127.0.0.1")).use { openSocket ->
+            val openPort = openSocket.localPort
+            val closedPort = ServerSocket(0, 5, InetAddress.getByName("127.0.0.1")).use { tmp -> tmp.localPort }
+
+            val tool = ToolDefinition(
+                id = "test_tcp",
+                name = "Test TCP",
+                category = ToolCategory.RESEAU,
+                description = "Test",
+                executionMode = ExecutionMode.NATIVE_KOTLIN,
+                nativeAction = "tcp_dns_inventory",
+                commandTemplate = "native-tcp-dns --target {{target}} --ports {{ports}}",
+                outputFormat = OutputFormat.JSON,
+                requiresScopeAuthorization = false
+            )
+            val executor = NativeDiagnosticExecutor()
+            val result = executor.execute(
+                tool = tool,
+                validatedParams = mapOf(
+                    "target" to "127.0.0.1",
+                    "ports" to "$openPort,$closedPort",
+                    "timeout_ms" to "500",
+                    "reverse_dns" to "false"
+                ),
+                scopePolicy = null,
+                authorizationConfirmed = true
+            )
+            assertEquals(ToolRunStatus.COMPLETED, result.status)
+            val report = ToolReportParser.parse(tool, result.rawOutput, result.status)
+            assertTrue(report.findings.any { it.title.contains("Port $openPort/tcp ouvert") })
+            assertFalse(report.findings.any { it.title.contains("Port $closedPort/tcp ouvert") })
+        }
+    }
+
+    @Test
+    fun toolPackImporterValidatesJsonAndZipIntoCustomTools() {
+        val tempRoot = Files.createTempDirectory("afro_pack_test").toFile()
+        val extDir = File(tempRoot, "custom_tools")
+        val internalDir = File(tempRoot, "tools")
+
+        try {
+            val zipOut = ByteArrayOutputStream()
+            ZipOutputStream(zipOut).use { zos ->
+                zos.putNextEntry(ZipEntry("pack/zip_ping.json"))
+                zos.write(HelpJsonExamples.standardPingCurlJson.toByteArray(Charsets.UTF_8))
+                zos.closeEntry()
+
+                zos.putNextEntry(ZipEntry("../evil_traversal.json"))
+                zos.write(HelpJsonExamples.nativeHttpJson.toByteArray(Charsets.UTF_8))
+                zos.closeEntry()
+
+                zos.putNextEntry(ZipEntry("pack/broken.json"))
+                zos.write("{ invalid json".toByteArray(Charsets.UTF_8))
+                zos.closeEntry()
+
+                zos.putNextEntry(ZipEntry("__MACOSX/._zip_ping.json"))
+                zos.write("ignored".toByteArray(Charsets.UTF_8))
+                zos.closeEntry()
+            }
+
+            val result = ToolProfileRepository.importPackIntoDirectories(
+                items = listOf(
+                    NamedPackBytes("pack_outils.zip", zipOut.toByteArray()),
+                    NamedPackBytes("direct_http.json", HelpJsonExamples.nativeHttpJson.toByteArray(Charsets.UTF_8))
+                ),
+                externalCustomToolsDir = extDir,
+                internalToolsDir = internalDir
+            )
+
+            assertEquals(2, result.importedTools.size)
+            assertEquals(2, result.reloadedTotalCount)
+            assertEquals(1, result.skippedEntries.size)
+            assertTrue(File(extDir, "custom_ping_curl_headers.json").exists())
+            assertTrue(File(extDir, "custom_api_tls_check.json").exists())
+            assertFalse(File(tempRoot, "evil_traversal.json").exists())
+        } finally {
+            tempRoot.deleteRecursively()
+        }
+    }
+
+    @Test
+    fun linuxProvisioningConfigValidatesAndBuildsRemoteSshTool() {
+        val aptConfig = LinuxProvisioningConfig(
+            preset = ProvisioningPreset.APT_PACKAGES,
+            packagesList = "curl, dnsutils jq openssl"
+        )
+        assertEquals(null, aptConfig.validate())
+        assertEquals(
+            "sudo apt update && sudo apt install -y curl dnsutils jq openssl",
+            aptConfig.buildEffectiveCommand()
+        )
+        val aptTool = aptConfig.toToolDefinition()
+        assertEquals(ExecutionMode.REMOTE_SSH, aptTool.executionMode)
+        assertEquals(aptConfig.buildEffectiveCommand(), aptTool.commandTemplate)
+
+        val badApt = LinuxProvisioningConfig(
+            preset = ProvisioningPreset.APT_PACKAGES,
+            packagesList = "curl; rm -rf /"
+        )
+        assertTrue(badApt.validate() != null)
+
+        val scriptConfig = LinuxProvisioningConfig(
+            preset = ProvisioningPreset.REMOTE_SCRIPT,
+            scriptPath = "~/setup_tools.sh"
+        )
+        assertEquals(null, scriptConfig.validate())
+        assertTrue(scriptConfig.buildEffectiveCommand().contains("\$HOME/setup_tools.sh"))
+
+        val badScript = LinuxProvisioningConfig(
+            preset = ProvisioningPreset.REMOTE_SCRIPT,
+            scriptPath = "../../etc/passwd"
+        )
+        assertTrue(badScript.validate() != null)
+    }
+}

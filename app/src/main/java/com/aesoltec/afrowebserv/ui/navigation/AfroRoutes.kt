@@ -32,5 +32,7 @@ import kotlinx.serialization.Serializable
 @Serializable object SecureStorageRoute
 @Serializable data class ThermalPrinterRoute(val initialTab: Int = 0)
 @Serializable data class ExpertAdvisorRoute(val siteId: String = "")
+@Serializable object ToolPluginsRoute
+@Serializable object HelpRoute
 @Serializable object MissionRoute
 @Serializable data class MoreDetailRoute(val page: String)

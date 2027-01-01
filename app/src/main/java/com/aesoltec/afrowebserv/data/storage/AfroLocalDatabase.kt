@@ -15,9 +15,10 @@ import androidx.sqlite.db.SupportSQLiteDatabase
         CredentialVaultEntity::class,
         AuditScopeEntity::class,
         SecurityFindingEntity::class,
-        SecuritySnapshotEntity::class
+        SecuritySnapshotEntity::class,
+        ToolExecutionEntity::class
     ],
-    version = 2,
+    version = 3,
     exportSchema = false
 )
 abstract class AfroLocalDatabase : RoomDatabase() {
@@ -25,6 +26,7 @@ abstract class AfroLocalDatabase : RoomDatabase() {
     abstract fun ipScanHistoryDao(): IpScanHistoryDao
     abstract fun credentialVaultDao(): CredentialVaultDao
     abstract fun securityAssessmentDao(): SecurityAssessmentDao
+    abstract fun toolExecutionDao(): ToolExecutionDao
 
     companion object {
         @Volatile
@@ -95,6 +97,34 @@ abstract class AfroLocalDatabase : RoomDatabase() {
             }
         }
 
+        val MIGRATION_2_3 = object : Migration(2, 3) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS `tool_executions` (
+                        `id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL,
+                        `toolId` TEXT NOT NULL,
+                        `toolName` TEXT NOT NULL,
+                        `category` TEXT NOT NULL,
+                        `executionMode` TEXT NOT NULL,
+                        `targetSummary` TEXT NOT NULL,
+                        `parametersJson` TEXT NOT NULL,
+                        `status` TEXT NOT NULL,
+                        `rawOutput` TEXT NOT NULL,
+                        `structuredReportJson` TEXT NOT NULL,
+                        `scorePercent` INTEGER NOT NULL,
+                        `findingsCount` INTEGER NOT NULL,
+                        `downloadedArtifactPath` TEXT,
+                        `durationMs` INTEGER NOT NULL,
+                        `executedAtMs` INTEGER NOT NULL
+                    )
+                    """.trimIndent()
+                )
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_tool_executions_executedAtMs` ON `tool_executions` (`executedAtMs`)")
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_tool_executions_toolId` ON `tool_executions` (`toolId`)")
+            }
+        }
+
         fun getInstance(context: Context): AfroLocalDatabase =
             INSTANCE ?: synchronized(this) {
                 INSTANCE ?: Room.databaseBuilder(
@@ -102,7 +132,7 @@ abstract class AfroLocalDatabase : RoomDatabase() {
                     AfroLocalDatabase::class.java,
                     "afrowebserv_secure_storage.db"
                 )
-                    .addMigrations(MIGRATION_1_2)
+                    .addMigrations(MIGRATION_1_2, MIGRATION_2_3)
                     .build()
                     .also { INSTANCE = it }
             }

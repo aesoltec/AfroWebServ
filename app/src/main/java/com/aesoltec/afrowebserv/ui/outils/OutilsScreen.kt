@@ -193,6 +193,7 @@ fun OutilsScreen(
     onOpenSecureStorage: () -> Unit = {},
     onOpenThermalPrinter: () -> Unit = {},
     onOpenExpertAdvisor: () -> Unit = {},
+    onOpenToolPlugins: () -> Unit = {},
     onOpenMission: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
@@ -234,10 +235,21 @@ fun OutilsScreen(
         onOpenSecureStorage,
         onOpenThermalPrinter,
         onOpenExpertAdvisor,
+        onOpenToolPlugins,
         onOpenMission
     ) {
         listOf(
             // 1. DIAGNOSTIC & MESURE RÉSEAU
+            CategorizedToolItem(
+                category = ToolCategoryId.DIAGNOSTIC,
+                title = "Profils d'Outils Dynamiques (JSON · Natif · ARM64 · SSH)",
+                subtitle = "Catalogue modulaire : HTTP/TLS & Cookies · TCP/DNS · Audits SGBD & Linux/AD via SSH · Historique Room & PDF",
+                color = AfroGreenPrimary,
+                icon = Icons.Default.Terminal,
+                testTag = "tool_dynamic_plugins",
+                keywords = "plugin json outil ssh arm64 okhttp tls cookies sgbdd ad pdf",
+                onClick = onOpenToolPlugins
+            ),
             CategorizedToolItem(
                 category = ToolCategoryId.DIAGNOSTIC,
                 title = "Couteau Suisse IT (DNS · SSL · TCP · WHOIS · ARP)",
