@@ -8,6 +8,7 @@ import androidx.lifecycle.viewModelScope
 import com.aesoltec.afrowebserv.data.security.assessment.AuditScopePolicy
 import com.aesoltec.afrowebserv.data.storage.AfroLocalDatabase
 import com.aesoltec.afrowebserv.data.storage.ToolExecutionEntity
+import com.aesoltec.afrowebserv.data.tools.AutonomousToolResolver
 import com.aesoltec.afrowebserv.data.tools.ExecutionMode
 import com.aesoltec.afrowebserv.data.tools.LocalBinaryExecutor
 import com.aesoltec.afrowebserv.data.tools.NativeDiagnosticExecutor
@@ -186,8 +187,23 @@ class ToolPluginsViewModel(application: Application) : AndroidViewModel(applicat
             return
         }
 
-        val executor: ToolExecutor = when (tool.executionMode) {
-            ExecutionMode.NATIVE_KOTLIN -> NativeDiagnosticExecutor()
+        val currentSsh = sshVault.load()
+        val arm64Ready = if (tool.executionMode == ExecutionMode.LOCAL_BINARY_ARM64) {
+            LocalBinaryExecutor.isBinaryAvailable(getApplication(), tool.binaryName)
+        } else {
+            false
+        }
+        val adaptation = AutonomousToolResolver.adapt(
+            tool = tool,
+            params = validation.normalizedValues,
+            sshConfigured = currentSsh.isConfigured,
+            arm64BinaryAvailable = arm64Ready
+        )
+        val effectiveTool = adaptation.effectiveTool
+        val effectiveParams = adaptation.effectiveParams
+
+        val executor: ToolExecutor = when (effectiveTool.executionMode) {
+            ExecutionMode.NATIVE_KOTLIN -> NativeDiagnosticExecutor(getApplication<Application>())
             ExecutionMode.LOCAL_BINARY_ARM64 -> LocalBinaryExecutor(getApplication())
             ExecutionMode.REMOTE_SSH -> RemoteSshExecutor(getApplication(), sshVault)
         }
@@ -205,28 +221,28 @@ class ToolPluginsViewModel(application: Application) : AndroidViewModel(applicat
                 validationErrors = emptyMap(),
                 structuredReport = null,
                 activeRunTab = ToolRunViewTab.CONSOLE,
-                bannerMessage = null
+                bannerMessage = adaptation.adaptationReason
             )
         }
 
         executionJob?.cancel()
         executionJob = viewModelScope.launch {
             val result = executor.execute(
-                tool = tool,
-                validatedParams = validation.normalizedValues,
+                tool = effectiveTool,
+                validatedParams = effectiveParams,
                 scopePolicy = state.selectedScope,
                 authorizationConfirmed = state.authorizationConfirmed
             )
 
             val report = ToolReportParser.parse(
-                tool = tool,
+                tool = effectiveTool,
                 rawOutput = result.rawOutput,
                 runStatus = result.status
             )
 
             historyRepository.saveExecution(
                 tool = tool,
-                parameters = validation.normalizedValues,
+                parameters = effectiveParams,
                 result = result,
                 report = report
             )
@@ -240,7 +256,7 @@ class ToolPluginsViewModel(application: Application) : AndroidViewModel(applicat
                     } else {
                         current.activeRunTab
                     },
-                    bannerMessage = result.errorMessage
+                    bannerMessage = result.errorMessage ?: adaptation.adaptationReason
                 )
             }
         }

@@ -165,12 +165,13 @@ fun ToolExecutionScreen(
         ) {
             if (tool.executionMode == ExecutionMode.REMOTE_SSH) {
                 item {
+                    val sshReady = uiState.sshConfig.isConfigured
                     Surface(
                         shape = RoundedCornerShape(14.dp),
-                        color = if (uiState.sshConfig.isConfigured) AfroGreenPrimary.copy(alpha = 0.08f) else AfroOrange.copy(alpha = 0.1f),
+                        color = if (sshReady) AfroGreenPrimary.copy(alpha = 0.08f) else AfroInfo.copy(alpha = 0.08f),
                         border = BorderStroke(
                             1.dp,
-                            if (uiState.sshConfig.isConfigured) AfroGreenPrimary.copy(alpha = 0.3f) else AfroOrange.copy(alpha = 0.4f)
+                            if (sshReady) AfroGreenPrimary.copy(alpha = 0.3f) else AfroInfo.copy(alpha = 0.35f)
                         ),
                         modifier = Modifier.fillMaxWidth()
                     ) {
@@ -178,25 +179,32 @@ fun ToolExecutionScreen(
                             modifier = Modifier.padding(12.dp),
                             verticalAlignment = Alignment.CenterVertically
                         ) {
-                            Column(modifier = Modifier.weight(1f)) {
+                            Column(modifier = Modifier.weight(1f).padding(end = 8.dp)) {
                                 Text(
-                                    if (uiState.sshConfig.isConfigured) {
+                                    if (sshReady) {
                                         "Cible SSH : ${uiState.sshConfig.username}@${uiState.sshConfig.host}:${uiState.sshConfig.port}"
                                     } else {
-                                        "Profil SSH distant non configuré"
+                                        "Mode autonome Kotlin actif (sans SSH)"
                                     },
                                     fontWeight = FontWeight.Bold,
                                     fontSize = 13.sp,
                                     color = AfroTextInk
                                 )
                                 Text(
-                                    if (uiState.sshConfig.isConfigured) "Clé protégée par Android Keystore" else "Configurez l'IP et la clé privée avant exécution.",
+                                    if (sshReady) {
+                                        "Clé protégée par Android Keystore"
+                                    } else {
+                                        "Exécution locale immédiate sur smartphone. Le SSH reste optionnel."
+                                    },
                                     fontSize = 11.sp,
                                     color = AfroTextMuted
                                 )
                             }
-                            OutlinedButton(onClick = onConfigureSsh) {
-                                Text("Configurer")
+                            OutlinedButton(
+                                onClick = onConfigureSsh,
+                                modifier = Modifier.heightIn(min = 48.dp)
+                            ) {
+                                Text(if (sshReady) "SSH" else "Option SSH")
                             }
                         }
                     }
@@ -325,15 +333,17 @@ fun ToolExecutionScreen(
                 }
             }
 
-            uiState.bannerMessage?.let { err ->
+            uiState.bannerMessage?.let { msg ->
                 item {
+                    val isErrorBanner = exec.status == ToolRunStatus.FAILED || uiState.validationErrors.isNotEmpty()
+                    val bannerAccent = if (isErrorBanner) AfroError else AfroInfo
                     Surface(
                         shape = RoundedCornerShape(12.dp),
-                        color = AfroError.copy(alpha = 0.08f),
-                        border = BorderStroke(1.dp, AfroError.copy(alpha = 0.35f)),
+                        color = bannerAccent.copy(alpha = 0.08f),
+                        border = BorderStroke(1.dp, bannerAccent.copy(alpha = 0.35f)),
                         modifier = Modifier.fillMaxWidth()
                     ) {
-                        Text(err, color = AfroError, fontSize = 12.sp, modifier = Modifier.padding(12.dp))
+                        Text(msg, color = bannerAccent, fontSize = 12.sp, modifier = Modifier.padding(12.dp))
                     }
                 }
             }

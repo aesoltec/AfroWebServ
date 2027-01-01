@@ -45,6 +45,22 @@
       "required": true,
       "defaultValue": "true",
       "helperText": "Tente d'obtenir le nom d'hôte canonique"
+    },
+    {
+      "key": "grab_banners",
+      "label": "Capture des bannières TCP",
+      "type": "BOOLEAN",
+      "required": true,
+      "defaultValue": "true",
+      "helperText": "Lit les bannières SSH/HTTP/FTP/SGBD sur les ports ouverts"
+    },
+    {
+      "key": "scan_lan",
+      "label": "Découverte sous-réseau Wi-Fi LAN",
+      "type": "BOOLEAN",
+      "required": true,
+      "defaultValue": "false",
+      "helperText": "Découvre les hôtes actifs du /24 Wi-Fi local"
     }
   ]
 }

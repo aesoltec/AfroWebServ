@@ -42,11 +42,26 @@ object ToolReportParser {
             )
         }
 
-        val parsed = when (tool.outputFormat) {
-            OutputFormat.JSON -> parseJson(tool, cleanedRaw, runStatus)
-            OutputFormat.XML -> parseXml(tool, cleanedRaw, runStatus)
-            OutputFormat.REGEX_LINES -> parseRegexLines(tool, cleanedRaw, runStatus)
-            OutputFormat.RAW_TEXT -> parseRawText(tool, cleanedRaw, runStatus)
+        val nativePayload = if (cleanedRaw.startsWith("{")) {
+            runCatching { json.decodeFromString(NativeDiagnosticJsonPayload.serializer(), cleanedRaw) }.getOrNull()
+        } else null
+
+        val parsed = if (nativePayload != null) {
+            ToolStructuredReport(
+                toolId = tool.id,
+                toolName = tool.name,
+                statusLabel = nativePayload.status.ifBlank { runStatus.labelFr },
+                summary = nativePayload.summary,
+                formatUsed = OutputFormat.JSON,
+                findings = nativePayload.items
+            )
+        } else {
+            when (tool.outputFormat) {
+                OutputFormat.JSON -> parseJson(tool, cleanedRaw, runStatus)
+                OutputFormat.XML -> parseXml(tool, cleanedRaw, runStatus)
+                OutputFormat.REGEX_LINES -> parseRegexLines(tool, cleanedRaw, runStatus)
+                OutputFormat.RAW_TEXT -> parseRawText(tool, cleanedRaw, runStatus)
+            }
         }
 
         return parsed.copy(scorePercent = computeScore(parsed.findings, runStatus))

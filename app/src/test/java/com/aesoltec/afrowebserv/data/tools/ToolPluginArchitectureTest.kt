@@ -23,6 +23,7 @@ class ToolPluginArchitectureTest {
 
     private val json = Json {
         ignoreUnknownKeys = true
+        coerceInputValues = true
         isLenient = true
     }
 
@@ -36,17 +37,79 @@ class ToolPluginArchitectureTest {
             ?: error("Dossier assets/tools introuvable depuis ${File(".").absolutePath}")
 
         val files = dir.listFiles { f -> f.isFile && f.name.endsWith(".json") }?.sortedBy { it.name }.orEmpty()
-        assertEquals(6, files.size)
+        assertEquals(9, files.size)
 
         val defs = files.map { file ->
             json.decodeFromString(ToolDefinition.serializer(), file.readText(Charsets.UTF_8))
         }
         assertTrue(defs.any { it.id == "http_tls_headers_audit" && it.executionMode == ExecutionMode.NATIVE_KOTLIN })
         assertTrue(defs.any { it.id == "network_tcp_dns_inventory" && it.executionMode == ExecutionMode.NATIVE_KOTLIN })
+        assertTrue(defs.any { it.id == "web_dir_api_fuzzer" && it.executionMode == ExecutionMode.NATIVE_KOTLIN && it.nativeAction == "web_dir_enum" })
+        assertTrue(defs.any { it.id == "database_web_error_diagnostic" && it.executionMode == ExecutionMode.NATIVE_KOTLIN && it.nativeAction == "web_db_diagnostic" })
+        assertTrue(defs.any { it.id == "infra_ad_network_audit" && it.executionMode == ExecutionMode.NATIVE_KOTLIN && it.nativeAction == "tcp_dns_inventory" })
         assertTrue(defs.any { it.id == "arm64_php_cli_runtime_check" && it.executionMode == ExecutionMode.LOCAL_BINARY_ARM64 })
         assertTrue(defs.any { it.id == "ssh_database_posture_audit" && it.executionMode == ExecutionMode.REMOTE_SSH })
         assertTrue(defs.any { it.id == "ssh_infra_ad_hardening_audit" && it.executionMode == ExecutionMode.REMOTE_SSH })
         assertTrue(defs.any { it.id == "ssh_linux_ping_curl_headers" && it.executionMode == ExecutionMode.REMOTE_SSH })
+
+        val nativeCategories = defs.filter { it.executionMode == ExecutionMode.NATIVE_KOTLIN }.map { it.category }.toSet()
+        assertTrue(ToolCategory.RESEAU in nativeCategories)
+        assertTrue(ToolCategory.WEB_API in nativeCategories)
+        assertTrue(ToolCategory.BASE_DE_DONNEES in nativeCategories)
+        assertTrue(ToolCategory.INFRASTRUCTURE_AD in nativeCategories)
+    }
+
+    @Test
+    fun embeddedWordlistContains250UniquePaths() {
+        val candidateFiles = listOf(
+            File("src/main/assets/wordlists/common.txt"),
+            File("app/src/main/assets/wordlists/common.txt")
+        )
+        val wordlistFile = candidateFiles.firstOrNull { it.exists() && it.isFile }
+            ?: error("Fichier assets/wordlists/common.txt introuvable")
+        val lines = wordlistFile.readLines(Charsets.UTF_8)
+            .map { it.trim() }
+            .filter { it.isNotEmpty() }
+        assertEquals(250, lines.size)
+        assertEquals(250, lines.distinct().size)
+        assertTrue("/admin" in lines)
+        assertTrue("/.env" in lines)
+        assertTrue("/graphql" in lines)
+    }
+
+    @Test
+    fun categorySerializerNormalizesFrenchEnglishSpacesAndFallback() {
+        val samples = mapOf(
+            "Infrastructure / AD" to ToolCategory.INFRASTRUCTURE_AD,
+            "INFRASTRUCTURE" to ToolCategory.INFRASTRUCTURE_AD,
+            "Web / API" to ToolCategory.WEB_API,
+            "WEB" to ToolCategory.WEB_API,
+            "Base de données" to ToolCategory.BASE_DE_DONNEES,
+            "Base de donnees" to ToolCategory.BASE_DE_DONNEES,
+            "DATABASE" to ToolCategory.BASE_DE_DONNEES,
+            "Réseau" to ToolCategory.RESEAU,
+            "Reseau" to ToolCategory.RESEAU,
+            "NETWORK" to ToolCategory.RESEAU,
+            "Système" to ToolCategory.SYSTEME,
+            "SYSTEM" to ToolCategory.SYSTEME,
+            "Catégorie Inconnue XYZ" to ToolCategory.SYSTEME
+        )
+        samples.forEach { (rawCat, expected) ->
+            val payload = """
+                {
+                  "id": "cat_test",
+                  "name": "Test Cat",
+                  "category": "$rawCat",
+                  "description": "Desc",
+                  "executionMode": "REMOTE_SSH",
+                  "commandTemplate": "echo ok",
+                  "outputFormat": "RAW_TEXT",
+                  "unknownExtraField": 123
+                }
+            """.trimIndent()
+            val parsed = ToolProfileRepository.validateToolDefinition(payload).getOrThrow()
+            assertEquals("Échec normalisation pour « $rawCat »", expected, parsed.category)
+        }
     }
 
     @Test
@@ -149,16 +212,18 @@ class ToolPluginArchitectureTest {
             HelpJsonExamples.standardPingCurlJson,
             HelpJsonExamples.nativeHttpJson,
             HelpJsonExamples.localArm64Json,
-            HelpJsonExamples.remoteSshJson
+            HelpJsonExamples.remoteSshJson,
+            HelpJsonExamples.webDirEnumJson
         )
         val parsed = examples.map { raw ->
             json.decodeFromString(ToolDefinition.serializer(), raw)
         }
-        assertEquals(4, parsed.size)
+        assertEquals(5, parsed.size)
         assertEquals(ExecutionMode.REMOTE_SSH, parsed[0].executionMode)
         assertEquals(ExecutionMode.NATIVE_KOTLIN, parsed[1].executionMode)
         assertEquals(ExecutionMode.LOCAL_BINARY_ARM64, parsed[2].executionMode)
         assertEquals(ExecutionMode.REMOTE_SSH, parsed[3].executionMode)
+        assertEquals(ExecutionMode.NATIVE_KOTLIN, parsed[4].executionMode)
         parsed.forEach { def ->
             val validation = ToolParameterValidator.validateAll(def.parameters, emptyMap())
             assertTrue("Paramètres par défaut invalides pour ${def.id}", validation.isValid)
@@ -219,6 +284,15 @@ class ToolPluginArchitectureTest {
             val openPort = openSocket.localPort
             val closedPort = ServerSocket(0, 5, InetAddress.getByName("127.0.0.1")).use { tmp -> tmp.localPort }
 
+            val bannerThread = Thread {
+                runCatching {
+                    openSocket.accept().use { client ->
+                        client.getOutputStream().write("SSH-2.0-OpenSSH_9.6_Test\r\n".toByteArray(Charsets.US_ASCII))
+                        client.getOutputStream().flush()
+                    }
+                }
+            }.apply { isDaemon = true; start() }
+
             val tool = ToolDefinition(
                 id = "test_tcp",
                 name = "Test TCP",
@@ -236,15 +310,20 @@ class ToolPluginArchitectureTest {
                 validatedParams = mapOf(
                     "target" to "127.0.0.1",
                     "ports" to "$openPort,$closedPort",
-                    "timeout_ms" to "500",
-                    "reverse_dns" to "false"
+                    "timeout_ms" to "700",
+                    "reverse_dns" to "false",
+                    "grab_banners" to "true",
+                    "scan_lan" to "false"
                 ),
                 scopePolicy = null,
                 authorizationConfirmed = true
             )
+            bannerThread.join(500)
             assertEquals(ToolRunStatus.COMPLETED, result.status)
             val report = ToolReportParser.parse(tool, result.rawOutput, result.status)
-            assertTrue(report.findings.any { it.title.contains("Port $openPort/tcp ouvert") })
+            val openFinding = report.findings.firstOrNull { it.title.contains("Port $openPort/tcp ouvert") }
+            assertTrue(openFinding != null)
+            assertTrue(openFinding!!.details.contains("SSH-2.0-OpenSSH_9.6_Test"))
             assertFalse(report.findings.any { it.title.contains("Port $closedPort/tcp ouvert") })
         }
     }
@@ -425,5 +504,134 @@ class ToolPluginArchitectureTest {
             }
         """.trimIndent()
         assertTrue(ToolProfileRepository.validateToolDefinition(badRegex).isFailure)
+    }
+
+    @Test
+    fun autonomousResolverAdaptsUnconfiguredSshAndMissingBinaryProfiles() {
+        val sshDbTool = ToolDefinition(
+            id = "ssh_db",
+            name = "Audit SGBD",
+            category = ToolCategory.BASE_DE_DONNEES,
+            description = "Audit DB",
+            executionMode = ExecutionMode.REMOTE_SSH,
+            commandTemplate = "psql -l",
+            outputFormat = OutputFormat.REGEX_LINES
+        )
+        val adaptedDb = AutonomousToolResolver.adapt(
+            tool = sshDbTool,
+            params = emptyMap(),
+            sshConfigured = false,
+            arm64BinaryAvailable = false
+        )
+        assertTrue(adaptedDb.wasAdapted)
+        assertEquals(ExecutionMode.NATIVE_KOTLIN, adaptedDb.effectiveTool.executionMode)
+        assertEquals(OutputFormat.JSON, adaptedDb.effectiveTool.outputFormat)
+        assertEquals("tcp_dns_inventory", adaptedDb.effectiveTool.nativeAction)
+        assertTrue(adaptedDb.effectiveParams["ports"].orEmpty().contains("5432"))
+
+        val arm64Tool = ToolDefinition(
+            id = "arm64_php",
+            name = "PHP CLI",
+            category = ToolCategory.SYSTEME,
+            description = "PHP",
+            executionMode = ExecutionMode.LOCAL_BINARY_ARM64,
+            binaryName = "libphp.so",
+            commandTemplate = "libphp.so -v",
+            outputFormat = OutputFormat.RAW_TEXT
+        )
+        val adaptedArm64 = AutonomousToolResolver.adapt(
+            tool = arm64Tool,
+            params = emptyMap(),
+            sshConfigured = false,
+            arm64BinaryAvailable = false
+        )
+        assertTrue(adaptedArm64.wasAdapted)
+        assertEquals(ExecutionMode.NATIVE_KOTLIN, adaptedArm64.effectiveTool.executionMode)
+        assertEquals("tcp_dns_inventory", adaptedArm64.effectiveTool.nativeAction)
+    }
+
+    @Test
+    fun nativeDirectoryEnumAndDbDiagnosticAndJwtWorkAutonomously() = runBlocking {
+        val server = HttpServer.create(InetSocketAddress(InetAddress.getByName("127.0.0.1"), 0), 0)
+        val port = server.address.port
+        server.createContext("/admin") { exchange ->
+            val body = "Admin Panel".toByteArray()
+            exchange.sendResponseHeaders(200, body.size.toLong())
+            exchange.responseBody.use { it.write(body) }
+        }
+        server.createContext("/api") { exchange ->
+            exchange.sendResponseHeaders(401, -1)
+            exchange.close()
+        }
+        server.createContext("/search") { exchange ->
+            val q = exchange.requestURI.rawQuery.orEmpty()
+            if (q.contains("afro_diag_type_check")) {
+                val err = "PostgreSQL ERROR: invalid input syntax for type integer: afro_diag_type_check".toByteArray()
+                exchange.sendResponseHeaders(500, err.size.toLong())
+                exchange.responseBody.use { it.write(err) }
+            } else {
+                val ok = "OK".toByteArray()
+                exchange.sendResponseHeaders(200, ok.size.toLong())
+                exchange.responseBody.use { it.write(ok) }
+            }
+        }
+        server.start()
+
+        try {
+            val executor = NativeDiagnosticExecutor()
+
+            // 1. Directory enum against embedded wordlist
+            val dirTool = ToolDefinition(
+                id = "test_dir",
+                name = "Test Dir",
+                category = ToolCategory.WEB_API,
+                description = "Test",
+                executionMode = ExecutionMode.NATIVE_KOTLIN,
+                nativeAction = "web_dir_enum",
+                commandTemplate = "noop",
+                outputFormat = OutputFormat.JSON,
+                requiresScopeAuthorization = false
+            )
+            val dirRes = executor.execute(
+                tool = dirTool,
+                validatedParams = mapOf("url" to "http://127.0.0.1:$port", "timeout_ms" to "2000"),
+                scopePolicy = null,
+                authorizationConfirmed = true
+            )
+            assertEquals(ToolRunStatus.COMPLETED, dirRes.status)
+            val dirReport = ToolReportParser.parse(dirTool, dirRes.rawOutput, dirRes.status)
+            assertTrue(dirReport.findings.any { it.title.contains("HTTP 200 — /admin") })
+            assertTrue(dirReport.findings.any { it.title.contains("HTTP 401 — /api") })
+
+            // 2. DB error-handling diagnostic
+            val dbTool = dirTool.copy(
+                id = "test_db_diag",
+                category = ToolCategory.BASE_DE_DONNEES,
+                nativeAction = "web_db_diagnostic"
+            )
+            val dbRes = executor.execute(
+                tool = dbTool,
+                validatedParams = mapOf(
+                    "url" to "http://127.0.0.1:$port/search",
+                    "param_name" to "id",
+                    "timeout_ms" to "2000"
+                ),
+                scopePolicy = null,
+                authorizationConfirmed = true
+            )
+            assertEquals(ToolRunStatus.COMPLETED, dbRes.status)
+            val dbReport = ToolReportParser.parse(dbTool, dbRes.rawOutput, dbRes.status)
+            assertTrue(dbReport.findings.any { it.severity == FindingSeverity.CRITICAL && it.title.contains("PostgreSQL") })
+
+            // 3. JWT inspection (alg:none)
+            val headerB64 = java.util.Base64.getUrlEncoder().withoutPadding()
+                .encodeToString("""{"alg":"none","typ":"JWT"}""".toByteArray())
+            val payloadB64 = java.util.Base64.getUrlEncoder().withoutPadding()
+                .encodeToString("""{"sub":"admin","iss":"afrowebserv"}""".toByteArray())
+            val jwtFinding = NativeWebAndDbAuditEngines.inspectJwtToken("$headerB64.$payloadB64.", "Test")
+            assertEquals(FindingSeverity.CRITICAL, jwtFinding.severity)
+        } finally {
+            server.stop(0)
+        }
     }
 }

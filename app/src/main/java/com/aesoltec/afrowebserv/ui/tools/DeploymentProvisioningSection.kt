@@ -3,8 +3,10 @@ package com.aesoltec.afrowebserv.ui.tools
 import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -31,6 +33,8 @@ import androidx.compose.material.icons.filled.Clear
 import androidx.compose.material.icons.filled.CloudDownload
 import androidx.compose.material.icons.filled.CloudUpload
 import androidx.compose.material.icons.filled.ErrorOutline
+import androidx.compose.material.icons.filled.ExpandLess
+import androidx.compose.material.icons.filled.ExpandMore
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.Stop
 import androidx.compose.material.icons.filled.Terminal
@@ -59,6 +63,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -215,6 +220,33 @@ fun DeploymentProvisioningSection(
                 }
             }
 
+            // Indicateur mode autonome actif par défaut
+            Surface(
+                shape = RoundedCornerShape(10.dp),
+                color = AfroGreenPrimary.copy(alpha = 0.08f),
+                border = BorderStroke(1.dp, AfroGreenPrimary.copy(alpha = 0.25f)),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Row(
+                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.CheckCircle,
+                        contentDescription = null,
+                        tint = AfroGreenPrimary,
+                        modifier = Modifier.size(16.dp)
+                    )
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Text(
+                        text = "Mode 100 % autonome actif (Kotlin Natif hors-ligne par défaut)",
+                        fontSize = 11.5.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        color = palette.textInk
+                    )
+                }
+            }
+
             // Bouton 1 : Importer un pack d'outils (.json / .zip)
             Button(
                 onClick = { packPickerLauncher.launch(PACK_MIME_TYPES) },
@@ -252,103 +284,143 @@ fun DeploymentProvisioningSection(
 
             HorizontalDivider(color = palette.outline.copy(alpha = 0.6f))
 
-            // Aperçu de la configuration SSH & Script de provisionnement
+            // Section SSH optionnelle et repliable (repliée par défaut)
+            var showSshProvisioning by rememberSaveable { mutableStateOf(false) }
+
             Surface(
                 shape = RoundedCornerShape(12.dp),
                 color = palette.background.copy(alpha = 0.65f),
                 border = BorderStroke(1.dp, palette.outline),
                 modifier = Modifier.fillMaxWidth()
             ) {
-                Column(
-                    modifier = Modifier.padding(12.dp),
-                    verticalArrangement = Arrangement.spacedBy(6.dp)
-                ) {
+                Column(modifier = Modifier.fillMaxWidth()) {
                     Row(
-                        modifier = Modifier.fillMaxWidth(),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(min = 48.dp)
+                            .clickable { showSshProvisioning = !showSshProvisioning }
+                            .padding(horizontal = 12.dp, vertical = 10.dp)
+                            .testTag("btn_toggle_optional_ssh"),
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.SpaceBetween
                     ) {
-                        Text(
-                            text = if (uiState.sshConfig.isConfigured) {
-                                "Cible SSH : ${uiState.sshConfig.username}@${uiState.sshConfig.host}:${uiState.sshConfig.port}"
-                            } else {
-                                "Cible SSH non configurée"
-                            },
-                            fontSize = 12.sp,
-                            fontWeight = FontWeight.SemiBold,
-                            color = if (uiState.sshConfig.isConfigured) AfroGreenPrimary else AfroOrange,
-                            modifier = Modifier.weight(1f)
-                        )
-                        BadgeChip(
-                            label = uiState.provisioningConfig.preset.labelFr,
-                            color = AfroInfo
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = "Serveur Linux distant (SSH · optionnel)",
+                                fontSize = 13.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = palette.textInk
+                            )
+                            Text(
+                                text = if (uiState.sshConfig.isConfigured) {
+                                    "Connecté : ${uiState.sshConfig.username}@${uiState.sshConfig.host}:${uiState.sshConfig.port}"
+                                } else {
+                                    "Repli autonome actif · Appuyez pour configurer SSH si besoin"
+                                },
+                                fontSize = 11.sp,
+                                color = if (uiState.sshConfig.isConfigured) AfroGreenPrimary else palette.textMuted
+                            )
+                        }
+                        Icon(
+                            imageVector = if (showSshProvisioning) Icons.Default.ExpandLess else Icons.Default.ExpandMore,
+                            contentDescription = if (showSshProvisioning) "Replier les options SSH" else "Déplier les options SSH",
+                            tint = palette.textMuted
                         )
                     }
-                    Text(
-                        text = uiState.provisioningConfig.buildEffectiveCommand().ifBlank { "(Aucune commande configurée)" },
-                        fontSize = 11.sp,
-                        fontFamily = FontFamily.Monospace,
-                        color = palette.textInk,
-                        maxLines = 2,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        OutlinedButton(
-                            onClick = viewModel::openProvisioningConfigDialog,
-                            shape = RoundedCornerShape(10.dp),
+
+                    AnimatedVisibility(visible = showSshProvisioning) {
+                        Column(
                             modifier = Modifier
-                                .weight(1f)
-                                .heightIn(min = 48.dp)
-                                .testTag("btn_configure_provisioning")
+                                .fillMaxWidth()
+                                .padding(start = 12.dp, end = 12.dp, bottom = 12.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
-                            Icon(Icons.Default.Tune, contentDescription = null, modifier = Modifier.size(16.dp))
-                            Spacer(modifier = Modifier.width(6.dp))
-                            Text("Script / Paquets", fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                        }
-                        OutlinedButton(
-                            onClick = viewModel::openSshConfigDialog,
-                            shape = RoundedCornerShape(10.dp),
-                            modifier = Modifier
-                                .weight(1f)
-                                .heightIn(min = 48.dp)
-                                .testTag("btn_configure_ssh_provisioning")
-                        ) {
-                            Icon(Icons.Default.VpnKey, contentDescription = null, modifier = Modifier.size(16.dp))
-                            Spacer(modifier = Modifier.width(6.dp))
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.SpaceBetween
+                            ) {
+                                Text(
+                                    text = if (uiState.sshConfig.isConfigured) {
+                                        "Cible SSH : ${uiState.sshConfig.username}@${uiState.sshConfig.host}:${uiState.sshConfig.port}"
+                                    } else {
+                                        "Cible SSH non configurée"
+                                    },
+                                    fontSize = 12.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = if (uiState.sshConfig.isConfigured) AfroGreenPrimary else AfroOrange,
+                                    modifier = Modifier.weight(1f)
+                                )
+                                BadgeChip(
+                                    label = uiState.provisioningConfig.preset.labelFr,
+                                    color = AfroInfo
+                                )
+                            }
                             Text(
-                                text = if (uiState.sshConfig.isConfigured) "Profil SSH" else "Configurer SSH",
-                                fontSize = 12.sp,
-                                maxLines = 1,
+                                text = uiState.provisioningConfig.buildEffectiveCommand().ifBlank { "(Aucune commande configurée)" },
+                                fontSize = 11.sp,
+                                fontFamily = FontFamily.Monospace,
+                                color = palette.textInk,
+                                maxLines = 2,
                                 overflow = TextOverflow.Ellipsis
                             )
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                OutlinedButton(
+                                    onClick = viewModel::openProvisioningConfigDialog,
+                                    shape = RoundedCornerShape(10.dp),
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .heightIn(min = 48.dp)
+                                        .testTag("btn_configure_provisioning")
+                                ) {
+                                    Icon(Icons.Default.Tune, contentDescription = null, modifier = Modifier.size(16.dp))
+                                    Spacer(modifier = Modifier.width(6.dp))
+                                    Text("Script / Paquets", fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                }
+                                OutlinedButton(
+                                    onClick = viewModel::openSshConfigDialog,
+                                    shape = RoundedCornerShape(10.dp),
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .heightIn(min = 48.dp)
+                                        .testTag("btn_configure_ssh_provisioning")
+                                ) {
+                                    Icon(Icons.Default.VpnKey, contentDescription = null, modifier = Modifier.size(16.dp))
+                                    Spacer(modifier = Modifier.width(6.dp))
+                                    Text(
+                                        text = if (uiState.sshConfig.isConfigured) "Profil SSH" else "Configurer SSH",
+                                        fontSize = 12.sp,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                }
+                            }
+                            Button(
+                                onClick = viewModel::startProvisioning,
+                                colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF0E7490)),
+                                shape = RoundedCornerShape(12.dp),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .heightIn(min = 48.dp)
+                                    .testTag("btn_provision_linux_server")
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Default.Terminal,
+                                    contentDescription = null,
+                                    modifier = Modifier.size(18.dp)
+                                )
+                                Spacer(modifier = Modifier.width(8.dp))
+                                Text(
+                                    text = "Provisionner le serveur Linux distant",
+                                    fontWeight = FontWeight.SemiBold
+                                )
+                            }
                         }
                     }
                 }
-            }
-
-            // Bouton 2 : Provisionner le serveur Linux distant
-            Button(
-                onClick = viewModel::startProvisioning,
-                colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF0E7490)),
-                shape = RoundedCornerShape(12.dp),
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .heightIn(min = 48.dp)
-                    .testTag("btn_provision_linux_server")
-            ) {
-                Icon(
-                    imageVector = Icons.Default.Terminal,
-                    contentDescription = null,
-                    modifier = Modifier.size(18.dp)
-                )
-                Spacer(modifier = Modifier.width(8.dp))
-                Text(
-                    text = "Provisionner le serveur Linux distant",
-                    fontWeight = FontWeight.SemiBold
-                )
             }
         }
     }

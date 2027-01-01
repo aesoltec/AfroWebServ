@@ -65,13 +65,10 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.aesoltec.afrowebserv.data.tools.ToolProfileRepository
-import com.aesoltec.afrowebserv.ui.theme.AfroBackground
 import com.aesoltec.afrowebserv.ui.theme.AfroGreenPrimary
 import com.aesoltec.afrowebserv.ui.theme.AfroInfo
-import com.aesoltec.afrowebserv.ui.theme.AfroOutline
 import com.aesoltec.afrowebserv.ui.theme.AfroPurple
-import com.aesoltec.afrowebserv.ui.theme.AfroTextInk
-import com.aesoltec.afrowebserv.ui.theme.AfroTextMuted
+import com.aesoltec.afrowebserv.ui.theme.LocalAfroPalette
 import kotlinx.coroutines.launch
 
 object HelpJsonExamples {
@@ -176,7 +173,7 @@ object HelpJsonExamples {
   "id": "custom_ping_curl_headers",
   "name": "Diagnostic Ping & En-têtes HTTP (ping / curl -I)",
   "category": "Réseau",
-  "description": "Vérifie la joignabilité ICMP d'un hôte distant et inspecte les en-têtes HTTP renvoyés par curl -I.",
+  "description": "Vérifie la joignabilité d'un hôte et inspecte les en-têtes HTTP/TLS (mode autonome Kotlin actif sans SSH).",
   "executionMode": "REMOTE_SSH",
   "commandTemplate": "sh -c 'ping -c $1 -W 2 $2 && echo \"--- HTTP HEADERS ---\" && curl -I -sS --max-time 8 $3' _ {{count}} {{target}} {{url}}",
   "outputFormat": "REGEX_LINES",
@@ -231,6 +228,40 @@ object HelpJsonExamples {
   ]
 }
     """.trimIndent()
+
+    val webDirEnumJson: String = """
+{
+  "id": "custom_web_dir_scanner",
+  "name": "Scanner Endpoints API & Répertoires",
+  "category": "Web / API",
+  "description": "Énumère 250 chemins web/API courants depuis wordlists/common.txt en mode 100 % autonome.",
+  "executionMode": "NATIVE_KOTLIN",
+  "nativeAction": "web_dir_enum",
+  "commandTemplate": "native-web-dir-enum --url {{url}} --timeout-ms {{timeout_ms}}",
+  "outputFormat": "JSON",
+  "timeoutSeconds": 60,
+  "requiresScopeAuthorization": true,
+  "parameters": [
+    {
+      "key": "url",
+      "label": "URL racine à auditer",
+      "type": "URL",
+      "required": true,
+      "defaultValue": "https://192.168.88.1",
+      "placeholder": "https://intranet.local"
+    },
+    {
+      "key": "timeout_ms",
+      "label": "Timeout (ms)",
+      "type": "INTEGER",
+      "required": true,
+      "defaultValue": "4000",
+      "minInt": 500,
+      "maxInt": 15000
+    }
+  ]
+}
+    """.trimIndent()
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -240,6 +271,7 @@ fun HelpScreen(
     onOpenToolCatalog: (() -> Unit)? = null
 ) {
     val context = LocalContext.current
+    val palette = LocalAfroPalette.current
     val clipboard = LocalClipboardManager.current
     val coroutineScope = rememberCoroutineScope()
     val repository = remember(context) { ToolProfileRepository(context) }
@@ -271,17 +303,17 @@ fun HelpScreen(
     }
 
     Scaffold(
-        containerColor = AfroBackground,
+        containerColor = palette.background,
         contentWindowInsets = WindowInsets(0),
         topBar = {
             TopAppBar(
                 title = {
                     Column {
-                        Text("Aide · Profils d'Outils", fontWeight = FontWeight.Bold, fontSize = 18.sp)
+                        Text("Aide · Profils d'Outils", fontWeight = FontWeight.Bold, fontSize = 18.sp, color = palette.textInk)
                         Text(
-                            "Ajouter des outils JSON sans recompiler l'APK",
+                            "Mode autonome Kotlin · Ajouter des outils JSON / ZIP",
                             fontSize = 11.sp,
-                            color = AfroTextMuted,
+                            color = palette.textMuted,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
                         )
@@ -289,10 +321,10 @@ fun HelpScreen(
                 },
                 navigationIcon = {
                     IconButton(onClick = onNavigateBack, modifier = Modifier.testTag("help_back_button")) {
-                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Retour")
+                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Retour", tint = palette.textInk)
                     }
                 },
-                colors = TopAppBarDefaults.topAppBarColors(containerColor = Color.White),
+                colors = TopAppBarDefaults.topAppBarColors(containerColor = palette.surface),
                 modifier = Modifier.statusBarsPadding()
             )
         }
@@ -309,8 +341,8 @@ fun HelpScreen(
             item {
                 Card(
                     shape = RoundedCornerShape(18.dp),
-                    colors = CardDefaults.cardColors(containerColor = Color(0xFFE8F4EE)),
-                    border = BorderStroke(1.dp, AfroGreenPrimary.copy(alpha = 0.25f)),
+                    colors = CardDefaults.cardColors(containerColor = palette.primaryContainer),
+                    border = BorderStroke(1.dp, AfroGreenPrimary.copy(alpha = 0.28f)),
                     modifier = Modifier.fillMaxWidth()
                 ) {
                     Column(
@@ -326,17 +358,17 @@ fun HelpScreen(
                             )
                             Spacer(Modifier.width(8.dp))
                             Text(
-                                "Plugins JSON dynamiques",
+                                "Plugins JSON & Mode 100 % Autonome",
                                 fontWeight = FontWeight.ExtraBold,
                                 fontSize = 17.sp,
-                                color = AfroGreenPrimary
+                                color = palette.primary
                             )
                         }
                         Text(
-                            "AfroWebServ charge automatiquement tout fichier .json valide comme un outil prêt à l'emploi : formulaire dynamique généré, console temps réel, analyse structurée et export PDF.",
+                            "AfroWebServ fonctionne hors ligne directement sur smartphone grâce aux 4 moteurs Kotlin Natif (HTTP/TLS/JWT, Énumération Répertoires/API, Diagnostic SGBD & Erreurs, Réseau LAN/TCP/Bannières). Tout fichier .json ou pack .zip importé est immédiatement utilisable : les profils REMOTE_SSH ou ARM64 basculent automatiquement sur le moteur natif si aucun serveur SSH ou binaire externe n'est présent.",
                             fontSize = 13.sp,
                             lineHeight = 19.sp,
-                            color = AfroTextInk
+                            color = palette.textInk
                         )
                         if (onOpenToolCatalog != null) {
                             Button(
@@ -358,18 +390,19 @@ fun HelpScreen(
                 HelpSectionCard(
                     icon = Icons.Default.FolderOpen,
                     accent = AfroInfo,
-                    title = "1. Où placer vos fichiers .json ?",
+                    title = "1. Où placer ou importer vos fichiers .json / .zip ?",
                     content = {
                         Text(
-                            "Deux emplacements sont scannés automatiquement au démarrage du catalogue :",
+                            "Méthode rapide : appuyez sur « Importer un pack d'outils (.json / .zip) » dans Paramètres > Déploiement (ou sur l'icône d'import dans le Catalogue). L'application extrait automatiquement chaque .json valide dans le dossier externe ci-dessous et rafraîchit la liste.",
                             fontSize = 13.sp,
-                            color = AfroTextInk
+                            color = palette.textInk,
+                            lineHeight = 18.sp
                         )
                         Spacer(Modifier.height(8.dp))
                         PathHighlightBox(
-                            label = "Sans recompiler l'APK (recommandé sur appareil) :",
+                            label = "Dossier externe custom_tools (sans recompiler l'APK) :",
                             path = resolvedExternalPath,
-                            description = "Copiez vos fichiers .json dans ce dossier via le gestionnaire de fichiers Android ou utilisez le bouton « Importer JSON » du catalogue."
+                            description = "Tout fichier .json déposé manuellement ou importé depuis un .zip dans custom_tools/ surcharge automatiquement un profil intégré portant le même id."
                         )
                         Spacer(Modifier.height(8.dp))
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -402,9 +435,9 @@ fun HelpScreen(
                         }
                         Spacer(Modifier.height(10.dp))
                         PathHighlightBox(
-                            label = "Intégré au code source (avant compilation APK) :",
+                            label = "Dossier intégré aux sources APK :",
                             path = "app/src/main/assets/tools/*.json",
-                            description = "En cas d'identifiant (id) identique, un fichier présent dans custom_tools/ surcharge le profil intégré."
+                            description = "Dictionnaire web embarqué : app/src/main/assets/wordlists/common.txt (250 chemins)."
                         )
                     }
                 )
@@ -414,18 +447,19 @@ fun HelpScreen(
                 HelpSectionCard(
                     icon = Icons.Default.Code,
                     accent = AfroGreenPrimary,
-                    title = "2. Structure des champs JSON",
+                    title = "2. Structure complète des clés JSON",
                     content = {
-                        FieldDocRow("id (obligatoire)", "Identifiant unique alphanumérique, tirets ou underscores (ex. audit_dns_interne).")
-                        FieldDocRow("name (obligatoire)", "Titre affiché dans la liste et l'en-tête PDF.")
-                        FieldDocRow("category (obligatoire)", "Valeurs acceptées : « Réseau », « Web/API », « Base de données », « Infrastructure/AD », « Système ».")
-                        FieldDocRow("description (obligatoire)", "Résumé technique affiché sous le titre.")
-                        FieldDocRow("executionMode (obligatoire)", "« NATIVE_KOTLIN », « LOCAL_BINARY_ARM64 » ou « REMOTE_SSH ».")
+                        FieldDocRow("id (obligatoire)", "Identifiant unique (2 à 64 caractères : lettres, chiffres, _ ou -, ex. audit_api_interne).")
+                        FieldDocRow("name (obligatoire)", "Titre affiché dans le catalogue et dans l'en-tête PDF.")
+                        FieldDocRow("category (obligatoire)", "Catégorie normalisée : « Réseau » (NETWORK), « Web / API » (WEB), « Base de données » (DATABASE), « Infrastructure / AD » (INFRASTRUCTURE) ou « Système » (SYSTEM). Les variantes sans accents ou avec espaces sont acceptées automatiquement.")
+                        FieldDocRow("description (obligatoire)", "Résumé technique affiché sous le nom de l'outil.")
+                        FieldDocRow("executionMode (obligatoire)", "« NATIVE_KOTLIN » (recommandé, 100 % autonome), « LOCAL_BINARY_ARM64 » ou « REMOTE_SSH » (bascule automatique en NATIVE_KOTLIN si SSH/binaire absent).")
+                        FieldDocRow("nativeAction (pour NATIVE_KOTLIN)", "4 moteurs embarqués : « http_tls_headers » (HTTP/TLS/Cookies/JWT), « web_dir_enum » (Fuzzer répertoires/API), « web_db_diagnostic » (Erreurs SGBD & latence) ou « tcp_dns_inventory » (LAN Wi-Fi, ports TCP & bannières).")
                         FieldDocRow("commandTemplate (obligatoire)", "Modèle de commande avec variables dynamiques {{cle}}.")
                         FieldDocRow("outputFormat (obligatoire)", "« JSON », « XML », « REGEX_LINES » ou « RAW_TEXT ».")
-                        FieldDocRow("parameters (recommandé)", "Tableau des champs de saisie dynamiques générés dans l'interface.")
-                        FieldDocRow("nativeAction / binaryName", "Action Kotlin (« http_tls_headers » ou « tcp_dns_inventory ») ou nom du binaire jniLibs (« liboutil.so »).")
-                        FieldDocRow("resultFilePath / regexRules", "Chemin SFTP à rapatrier après SSH et règles regex (pattern, title, severity : Info/Faible/Moyen/Critique, recommendation).")
+                        FieldDocRow("timeoutSeconds / requiresScopeAuthorization", "Délai max entre 5 et 300 s. Active le contrôle SSRF & périmètre autorisé (true/false).")
+                        FieldDocRow("parameters (recommandé)", "Tableau des champs saisis par l'utilisateur (key, label, type, required, defaultValue, placeholder, helperText).")
+                        FieldDocRow("binaryName / resultFilePath / regexRules", "Binaire jniLibs (lib*.so), fichier SFTP à rapatrier (optionnel), et règles regex (pattern, title, severity : Info/Faible/Moyen/Critique, recommendation).")
                     }
                 )
             }
@@ -434,27 +468,27 @@ fun HelpScreen(
                 HelpSectionCard(
                     icon = Icons.Default.Tune,
                     accent = AfroPurple,
-                    title = "3. Variables dynamiques {{variable}} et validation",
+                    title = "3. Variables dynamiques {{cle}} et validation",
                     content = {
                         Text(
-                            "Chaque marqueur {{cle}} présent dans commandTemplate ou resultFilePath est remplacé automatiquement par la valeur saisie dans le paramètre correspondant (key = \"cle\").",
+                            "Chaque balise {{cle}} présente dans commandTemplate ou resultFilePath est substituée dynamiquement par la valeur du paramètre dont le champ key vaut \"cle\". Les caractères de contrôle ou d'injection shell (; && | ` ..) sont bloqués.",
                             fontSize = 13.sp,
-                            color = AfroTextInk,
+                            color = palette.textInk,
                             lineHeight = 19.sp
                         )
                         Spacer(Modifier.height(8.dp))
                         CodePreviewBox(
-                            code = "commandTemplate: \"outil -u {{url}} -p {{ports}} -t {{timeout_ms}}\"\nresultFilePath:  \"{{report_path}}\""
+                            code = "commandTemplate: \"native-web-dir-enum --url {{url}} --wordlist {{wordlist_path}} --timeout-ms {{timeout_ms}}\"\nresultFilePath:  \"{{report_path}}\""
                         )
                         Spacer(Modifier.height(8.dp))
-                        Text("Types de paramètres pris en charge :", fontWeight = FontWeight.Bold, fontSize = 13.sp, color = AfroTextInk)
+                        Text("Types de paramètres pris en charge :", fontWeight = FontWeight.Bold, fontSize = 13.sp, color = palette.textInk)
                         Spacer(Modifier.height(4.dp))
                         FieldDocRow("URL", "Contrôle http:// ou https:// sans identifiants intégrés.")
-                        FieldDocRow("IP_OR_HOST", "Adresse IPv4/IPv6 ou nom de domaine valide.")
-                        FieldDocRow("PORT_LIST", "Ports ou plages courtes (ex. 22,80,443,8000-8010).")
+                        FieldDocRow("IP_OR_HOST", "Adresse IPv4/IPv6, nom d'hôte ou « auto » pour découverte LAN.")
+                        FieldDocRow("PORT_LIST", "Ports ou plages courtes (ex. 22,80,443,8000-8010, max 256 ports).")
                         FieldDocRow("INTEGER", "Entier borné par minInt et maxInt.")
-                        FieldDocRow("BOOLEAN / SELECT", "Interrupteur true/false ou puces de choix via options[].")
-                        FieldDocRow("FILE_PATH / TEXT", "Chemin ou texte filtré (les séquences d'injection ; && | ` .. sont bloquées).")
+                        FieldDocRow("BOOLEAN / SELECT", "Interrupteur true/false ou choix multiples via options[].")
+                        FieldDocRow("FILE_PATH / TEXT", "Chemin local / URI ou texte filtré (ex. jwt_token, param_name).")
                     }
                 )
             }
@@ -464,15 +498,27 @@ fun HelpScreen(
                     "4. Exemples JSON prêts à copier ou installer",
                     fontWeight = FontWeight.ExtraBold,
                     fontSize = 16.sp,
-                    color = AfroTextInk,
+                    color = palette.textInk,
                     modifier = Modifier.padding(top = 4.dp)
                 )
             }
 
             item {
                 JsonExampleCard(
-                    title = "Exemple 1 · Commande standard (ping & curl -I)",
-                    subtitle = "Exemple simple utilisant {{target}}, {{count}} et {{url}} avec détection regex.",
+                    title = "Exemple 1 · Fuzzer Répertoires & API (NATIVE_KOTLIN)",
+                    subtitle = "Utilise le dictionnaire embarqué common.txt (250 chemins) avec concurrence maîtrisée.",
+                    jsonCode = HelpJsonExamples.webDirEnumJson,
+                    copyTag = "help_copy_example_dir_enum",
+                    installTag = "help_install_example_dir_enum",
+                    onCopy = { copyText("Exemple Fuzzer Répertoires", HelpJsonExamples.webDirEnumJson) },
+                    onInstall = { installExample(HelpJsonExamples.webDirEnumJson) }
+                )
+            }
+
+            item {
+                JsonExampleCard(
+                    title = "Exemple 2 · Commande standard (ping & curl -I)",
+                    subtitle = "Exemple simple utilisant {{target}}, {{count}} et {{url}} avec repli natif auto.",
                     jsonCode = HelpJsonExamples.standardPingCurlJson,
                     copyTag = "help_copy_example_ping_curl",
                     installTag = "help_install_example_ping_curl",
@@ -483,8 +529,8 @@ fun HelpScreen(
 
             item {
                 JsonExampleCard(
-                    title = "Exemple 2 · Moteur NATIVE_KOTLIN (HTTP/TLS · JSON)",
-                    subtitle = "Contrôle d'en-têtes HTTP, certificat TLS et cookies via OkHttp.",
+                    title = "Exemple 3 · Moteur NATIVE_KOTLIN (HTTP/TLS · JSON)",
+                    subtitle = "Contrôle d'en-têtes HTTP, certificat TLS, cookies et JWT via OkHttp.",
                     jsonCode = HelpJsonExamples.nativeHttpJson,
                     copyTag = "help_copy_example_native",
                     installTag = "help_install_example_native",
@@ -495,8 +541,8 @@ fun HelpScreen(
 
             item {
                 JsonExampleCard(
-                    title = "Exemple 3 · Moteur LOCAL_BINARY_ARM64 (jniLibs)",
-                    subtitle = "Exécute un binaire embarqué dans jniLibs avec streaming stdout/stderr et bouton Arrêter.",
+                    title = "Exemple 4 · Moteur LOCAL_BINARY_ARM64 (jniLibs)",
+                    subtitle = "Exécute un binaire embarqué dans jniLibs avec repli autonome si absent.",
                     jsonCode = HelpJsonExamples.localArm64Json,
                     copyTag = "help_copy_example_arm64",
                     installTag = "help_install_example_arm64",
@@ -507,8 +553,8 @@ fun HelpScreen(
 
             item {
                 JsonExampleCard(
-                    title = "Exemple 4 · Moteur REMOTE_SSH (REGEX_LINES + SFTP)",
-                    subtitle = "Audit Linux en lecture seule via SSHJ avec règles regex et rapatriement du fichier résultat.",
+                    title = "Exemple 5 · Moteur REMOTE_SSH (REGEX_LINES + SFTP)",
+                    subtitle = "Audit Linux en lecture seule via SSHJ avec repli autonome hors ligne.",
                     jsonCode = HelpJsonExamples.remoteSshJson,
                     copyTag = "help_copy_example_ssh",
                     installTag = "help_install_example_ssh",
@@ -527,17 +573,18 @@ private fun HelpSectionCard(
     title: String,
     content: @Composable () -> Unit
 ) {
+    val palette = LocalAfroPalette.current
     Card(
         shape = RoundedCornerShape(16.dp),
-        colors = CardDefaults.cardColors(containerColor = Color.White),
-        border = BorderStroke(1.dp, AfroOutline),
+        colors = CardDefaults.cardColors(containerColor = palette.surface),
+        border = BorderStroke(palette.cardBorderWidth, palette.outline),
         modifier = Modifier.fillMaxWidth()
     ) {
         Column(modifier = Modifier.padding(16.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Icon(icon, contentDescription = null, tint = accent, modifier = Modifier.size(20.dp))
                 Spacer(Modifier.width(8.dp))
-                Text(title, fontWeight = FontWeight.Bold, fontSize = 15.sp, color = AfroTextInk)
+                Text(title, fontWeight = FontWeight.Bold, fontSize = 15.sp, color = palette.textInk)
             }
             Spacer(Modifier.height(10.dp))
             content()
@@ -551,10 +598,11 @@ private fun PathHighlightBox(
     path: String,
     description: String
 ) {
+    val palette = LocalAfroPalette.current
     Surface(
         shape = RoundedCornerShape(10.dp),
-        color = Color(0xFFF3F6F4),
-        border = BorderStroke(1.dp, AfroOutline),
+        color = palette.surfaceVariant,
+        border = BorderStroke(1.dp, palette.outline),
         modifier = Modifier.fillMaxWidth()
     ) {
         Column(modifier = Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
@@ -563,18 +611,19 @@ private fun PathHighlightBox(
                 text = path,
                 fontFamily = FontFamily.Monospace,
                 fontSize = 11.5.sp,
-                color = AfroTextInk
+                color = palette.textInk
             )
-            Text(description, fontSize = 11.5.sp, color = AfroTextMuted, lineHeight = 16.sp)
+            Text(description, fontSize = 11.5.sp, color = palette.textMuted, lineHeight = 16.sp)
         }
     }
 }
 
 @Composable
 private fun FieldDocRow(field: String, description: String) {
+    val palette = LocalAfroPalette.current
     Column(modifier = Modifier.padding(vertical = 3.dp)) {
-        Text(field, fontWeight = FontWeight.Bold, fontSize = 12.5.sp, color = AfroTextInk)
-        Text(description, fontSize = 12.sp, color = AfroTextMuted, lineHeight = 17.sp)
+        Text(field, fontWeight = FontWeight.Bold, fontSize = 12.5.sp, color = palette.textInk)
+        Text(description, fontSize = 12.sp, color = palette.textMuted, lineHeight = 17.sp)
     }
 }
 
@@ -608,10 +657,11 @@ private fun JsonExampleCard(
     onCopy: () -> Unit,
     onInstall: () -> Unit
 ) {
+    val palette = LocalAfroPalette.current
     Card(
         shape = RoundedCornerShape(16.dp),
-        colors = CardDefaults.cardColors(containerColor = Color.White),
-        border = BorderStroke(1.dp, AfroOutline),
+        colors = CardDefaults.cardColors(containerColor = palette.surface),
+        border = BorderStroke(palette.cardBorderWidth, palette.outline),
         modifier = Modifier.fillMaxWidth()
     ) {
         Column(
@@ -619,7 +669,7 @@ private fun JsonExampleCard(
             verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
             Text(title, fontWeight = FontWeight.Bold, fontSize = 14.5.sp, color = AfroGreenPrimary)
-            Text(subtitle, fontSize = 12.sp, color = AfroTextMuted)
+            Text(subtitle, fontSize = 12.sp, color = palette.textMuted)
             CodePreviewBox(code = jsonCode)
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 OutlinedButton(

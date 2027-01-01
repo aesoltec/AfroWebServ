@@ -1,0 +1,42 @@
+{
+  "id": "web_dir_api_fuzzer",
+  "name": "Énumération Répertoires & Endpoints API",
+  "category": "Web/API",
+  "description": "Exploration concurrente (Semaphore 15) de 250 chemins web et endpoints API embarqués (ou dictionnaire personnalisé) via OkHttp pour détecter les ressources exposées (200, 204, 301, 302, 401, 403).",
+  "executionMode": "NATIVE_KOTLIN",
+  "nativeAction": "web_dir_enum",
+  "commandTemplate": "native-web-dir-enum --url {{url}} --wordlist {{wordlist_path}} --timeout-ms {{timeout_ms}}",
+  "outputFormat": "JSON",
+  "timeoutSeconds": 60,
+  "requiresScopeAuthorization": true,
+  "parameters": [
+    {
+      "key": "url",
+      "label": "URL de base (HTTP / HTTPS)",
+      "type": "URL",
+      "required": true,
+      "defaultValue": "https://192.168.88.1",
+      "placeholder": "https://intranet.entreprise.local",
+      "helperText": "URL racine du site ou de l'API à inventorier"
+    },
+    {
+      "key": "wordlist_path",
+      "label": "Dictionnaire personnalisé (optionnel)",
+      "type": "FILE_PATH",
+      "required": false,
+      "defaultValue": "",
+      "placeholder": "Laisser vide pour wordlists/common.txt (250 chemins)",
+      "helperText": "Chemin fichier texte ou vide pour utiliser le dictionnaire embarqué"
+    },
+    {
+      "key": "timeout_ms",
+      "label": "Timeout par requête (ms)",
+      "type": "INTEGER",
+      "required": true,
+      "defaultValue": "4000",
+      "minInt": 500,
+      "maxInt": 15000,
+      "helperText": "Recommandé : 2500 à 5000 ms"
+    }
+  ]
+}

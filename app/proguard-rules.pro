@@ -18,6 +18,7 @@
     kotlinx.serialization.KSerializer serializer(...);
 }
 -keep @kotlinx.serialization.Serializable class com.aesoltec.afrowebserv.** { *; }
+-keep class com.aesoltec.afrowebserv.data.tools.*Serializer { *; }
 
 # Keep WebView JavascriptInterface bridge methods (Afro in WebFigScreen)
 -keepattributes JavascriptInterface

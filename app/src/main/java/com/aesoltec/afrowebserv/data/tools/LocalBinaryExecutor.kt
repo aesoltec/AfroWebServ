@@ -244,4 +244,16 @@ class LocalBinaryExecutor(private val context: Context) : ToolExecutor {
             current.copy(consoleLines = (current.consoleLines + line).takeLast(1500))
         }
     }
+
+    companion object {
+        fun isBinaryAvailable(context: Context, binaryName: String): Boolean {
+            val clean = binaryName.trim()
+            if (clean.isEmpty() || clean.contains('/') || clean.contains('\\') || clean.contains("..")) {
+                return false
+            }
+            if (!Regex("^lib[a-zA-Z0-9_-]+\\.so$").matches(clean)) return false
+            val file = File(context.applicationInfo.nativeLibraryDir, clean)
+            return file.exists() && file.isFile
+        }
+    }
 }

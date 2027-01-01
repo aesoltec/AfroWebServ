@@ -1,57 +1,154 @@
 package com.aesoltec.afrowebserv.data.tools
 
 import com.aesoltec.afrowebserv.data.network.NetsUtil
-import kotlinx.serialization.SerialName
+import kotlinx.serialization.KSerializer
 import kotlinx.serialization.Serializable
+import kotlinx.serialization.descriptors.PrimitiveKind
+import kotlinx.serialization.descriptors.PrimitiveSerialDescriptor
+import kotlinx.serialization.descriptors.SerialDescriptor
+import kotlinx.serialization.encoding.Decoder
+import kotlinx.serialization.encoding.Encoder
 import java.net.URL
+import java.text.Normalizer
 import java.util.Locale
 
-@Serializable
+private fun normalizeEnumToken(raw: String): String {
+    val decomposed = Normalizer.normalize(raw.trim(), Normalizer.Form.NFD)
+    val ascii = decomposed.replace(Regex("\\p{InCombiningDiacriticalMarks}+"), "")
+    return ascii.uppercase(Locale.ROOT).replace(Regex("[^A-Z0-9]"), "")
+}
+
+object ToolCategorySerializer : KSerializer<ToolCategory> {
+    override val descriptor: SerialDescriptor =
+        PrimitiveSerialDescriptor("ToolCategory", PrimitiveKind.STRING)
+
+    override fun serialize(encoder: Encoder, value: ToolCategory) {
+        encoder.encodeString(value.displayName)
+    }
+
+    override fun deserialize(decoder: Decoder): ToolCategory {
+        val token = normalizeEnumToken(decoder.decodeString())
+        return when (token) {
+            "NETWORK", "RESEAU", "NET", "TCP", "LAN", "WIFI", "DNS" -> ToolCategory.RESEAU
+            "WEB", "WEBAPI", "API", "HTTP", "HTTPS", "TLS", "WEBAPP", "APPWEB" -> ToolCategory.WEB_API
+            "DATABASE", "BASEDEDONNEES", "BASEDONNEES", "BDD", "SGBD", "SQL", "NOSQL", "DB" -> ToolCategory.BASE_DE_DONNEES
+            "INFRASTRUCTURE", "INFRASTRUCTUREAD", "INFRA", "AD", "ACTIVEDIRECTORY", "LDAP", "SAMBA", "IAM" -> ToolCategory.INFRASTRUCTURE_AD
+            "SYSTEM", "SYSTEME", "OS", "LINUX", "SHELL" -> ToolCategory.SYSTEME
+            else -> when {
+                token.contains("RESEAU") || token.contains("NETWORK") -> ToolCategory.RESEAU
+                token.contains("WEB") || token.contains("API") || token.contains("HTTP") -> ToolCategory.WEB_API
+                token.contains("BASE") || token.contains("DATA") || token.contains("SGBD") || token.contains("SQL") -> ToolCategory.BASE_DE_DONNEES
+                token.contains("INFRA") || token.contains("SAMBA") || token.contains("LDAP") || token.contains("ACTIVEDIRECTORY") -> ToolCategory.INFRASTRUCTURE_AD
+                else -> ToolCategory.SYSTEME
+            }
+        }
+    }
+}
+
+object ExecutionModeSerializer : KSerializer<ExecutionMode> {
+    override val descriptor: SerialDescriptor =
+        PrimitiveSerialDescriptor("ExecutionMode", PrimitiveKind.STRING)
+
+    override fun serialize(encoder: Encoder, value: ExecutionMode) {
+        encoder.encodeString(value.name)
+    }
+
+    override fun deserialize(decoder: Decoder): ExecutionMode {
+        val token = normalizeEnumToken(decoder.decodeString())
+        return when {
+            token.contains("LOCAL") || token.contains("ARM64") || token.contains("BINARY") -> ExecutionMode.LOCAL_BINARY_ARM64
+            token.contains("SSH") || token.contains("REMOTE") -> ExecutionMode.REMOTE_SSH
+            else -> ExecutionMode.NATIVE_KOTLIN
+        }
+    }
+}
+
+object OutputFormatSerializer : KSerializer<OutputFormat> {
+    override val descriptor: SerialDescriptor =
+        PrimitiveSerialDescriptor("OutputFormat", PrimitiveKind.STRING)
+
+    override fun serialize(encoder: Encoder, value: OutputFormat) {
+        encoder.encodeString(value.name)
+    }
+
+    override fun deserialize(decoder: Decoder): OutputFormat {
+        val token = normalizeEnumToken(decoder.decodeString())
+        return when {
+            token == "JSON" -> OutputFormat.JSON
+            token == "XML" -> OutputFormat.XML
+            token.contains("REGEX") -> OutputFormat.REGEX_LINES
+            else -> OutputFormat.RAW_TEXT
+        }
+    }
+}
+
+object ParameterTypeSerializer : KSerializer<ParameterType> {
+    override val descriptor: SerialDescriptor =
+        PrimitiveSerialDescriptor("ParameterType", PrimitiveKind.STRING)
+
+    override fun serialize(encoder: Encoder, value: ParameterType) {
+        encoder.encodeString(value.name)
+    }
+
+    override fun deserialize(decoder: Decoder): ParameterType {
+        val token = normalizeEnumToken(decoder.decodeString())
+        return when (token) {
+            "URL", "URI" -> ParameterType.URL
+            "IPORHOST", "IP", "HOST", "TARGET", "HOSTNAME" -> ParameterType.IP_OR_HOST
+            "PORTLIST", "PORTS", "PORT" -> ParameterType.PORT_LIST
+            "INTEGER", "INT", "NUMBER" -> ParameterType.INTEGER
+            "BOOLEAN", "BOOL" -> ParameterType.BOOLEAN
+            "SELECT", "ENUM", "CHOICE" -> ParameterType.SELECT
+            "FILEPATH", "FILE", "PATH" -> ParameterType.FILE_PATH
+            else -> ParameterType.TEXT
+        }
+    }
+}
+
+object FindingSeveritySerializer : KSerializer<FindingSeverity> {
+    override val descriptor: SerialDescriptor =
+        PrimitiveSerialDescriptor("FindingSeverity", PrimitiveKind.STRING)
+
+    override fun serialize(encoder: Encoder, value: FindingSeverity) {
+        encoder.encodeString(value.labelFr)
+    }
+
+    override fun deserialize(decoder: Decoder): FindingSeverity {
+        val token = normalizeEnumToken(decoder.decodeString())
+        return when (token) {
+            "CRITICAL", "CRITIQUE", "HIGH", "ELEVE" -> FindingSeverity.CRITICAL
+            "MEDIUM", "MOYEN", "WARN", "WARNING" -> FindingSeverity.MEDIUM
+            "LOW", "FAIBLE", "MINOR" -> FindingSeverity.LOW
+            else -> FindingSeverity.INFO
+        }
+    }
+}
+
+@Serializable(with = ToolCategorySerializer::class)
 enum class ToolCategory(val displayName: String) {
-    @SerialName("Réseau")
     RESEAU("Réseau"),
-
-    @SerialName("Web/API")
     WEB_API("Web/API"),
-
-    @SerialName("Base de données")
     BASE_DE_DONNEES("Base de données"),
-
-    @SerialName("Infrastructure/AD")
     INFRASTRUCTURE_AD("Infrastructure/AD"),
-
-    @SerialName("Système")
     SYSTEME("Système")
 }
 
-@Serializable
+@Serializable(with = ExecutionModeSerializer::class)
 enum class ExecutionMode(val displayName: String, val badgeLabel: String) {
-    @SerialName("NATIVE_KOTLIN")
     NATIVE_KOTLIN("Kotlin Natif (OkHttp / Coroutines)", "Natif"),
-
-    @SerialName("LOCAL_BINARY_ARM64")
     LOCAL_BINARY_ARM64("Binaire CLI ARM64 embarqué", "ARM64"),
-
-    @SerialName("REMOTE_SSH")
     REMOTE_SSH("Serveur Linux distant (SSHJ)", "SSH")
 }
 
-@Serializable
+@Serializable(with = OutputFormatSerializer::class)
 enum class OutputFormat(val displayName: String) {
-    @SerialName("JSON")
     JSON("JSON"),
-
-    @SerialName("XML")
     XML("XML"),
-
-    @SerialName("REGEX_LINES")
     REGEX_LINES("REGEX_LINES"),
-
-    @SerialName("RAW_TEXT")
     RAW_TEXT("RAW_TEXT")
 }
 
-@Serializable
+@Serializable(with = ParameterTypeSerializer::class)
 enum class ParameterType {
     URL,
     IP_OR_HOST,
@@ -63,18 +160,11 @@ enum class ParameterType {
     FILE_PATH
 }
 
-@Serializable
+@Serializable(with = FindingSeveritySerializer::class)
 enum class FindingSeverity(val labelFr: String, val weight: Int) {
-    @SerialName("Info")
     INFO("Info", 0),
-
-    @SerialName("Faible")
     LOW("Faible", 1),
-
-    @SerialName("Moyen")
     MEDIUM("Moyen", 2),
-
-    @SerialName("Critique")
     CRITICAL("Critique", 3)
 }
 
@@ -264,13 +354,14 @@ object ToolParameterValidator {
         ParameterType.FILE_PATH -> {
             when {
                 value.contains("..") -> "Le parcours relatif '..' est interdit."
+                value.startsWith("content://") && Regex("^[A-Za-z0-9_./:@%?=&+-]+$").matches(value) -> null
                 !Regex("^[A-Za-z0-9_./:@-]+$").matches(value) -> "Chemin de fichier invalide."
                 else -> null
             }
         }
 
         ParameterType.TEXT -> {
-            if (value.length > 256) "Texte trop long (max 256 caractères)." else null
+            if (value.length > 2048) "Texte trop long (max 2048 caractères)." else null
         }
     }
 

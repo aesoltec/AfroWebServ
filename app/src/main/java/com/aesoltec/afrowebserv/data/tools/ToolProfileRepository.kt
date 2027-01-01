@@ -30,6 +30,7 @@ class ToolProfileRepository(private val context: Context) {
 
     private val json = Json {
         ignoreUnknownKeys = true
+        coerceInputValues = true
         isLenient = true
     }
 
@@ -162,10 +163,16 @@ class ToolProfileRepository(private val context: Context) {
         private const val MAX_ZIP_TOTAL_ENTRIES = 500
         private val ID_REGEX = Regex("^[a-zA-Z0-9_-]{2,64}$")
         private val SAFE_BINARY_NAME_REGEX = Regex("^lib[a-zA-Z0-9_-]+\\.so$")
-        private val SUPPORTED_NATIVE_ACTIONS = setOf("http_tls_headers", "tcp_dns_inventory")
+        val SUPPORTED_NATIVE_ACTIONS = setOf(
+            "http_tls_headers",
+            "tcp_dns_inventory",
+            "web_dir_enum",
+            "web_db_diagnostic"
+        )
 
         private val sharedJson = Json {
             ignoreUnknownKeys = true
+            coerceInputValues = true
             isLenient = true
         }
 

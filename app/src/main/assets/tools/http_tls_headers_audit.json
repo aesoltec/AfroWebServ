@@ -45,6 +45,15 @@
       "defaultValue": "",
       "placeholder": "X-Audit-Env: staging",
       "helperText": "Format Nom: Valeur (optionnel)"
+    },
+    {
+      "key": "jwt_token",
+      "label": "Jeton JWT à inspecter (optionnel)",
+      "type": "TEXT",
+      "required": false,
+      "defaultValue": "",
+      "placeholder": "eyJhbGciOi...",
+      "helperText": "Décode en-tête/claims (alg, exp, iss) hors ligne"
     }
   ]
 }

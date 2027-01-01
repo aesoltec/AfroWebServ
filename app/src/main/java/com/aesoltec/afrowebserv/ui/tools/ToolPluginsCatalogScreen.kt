@@ -223,10 +223,20 @@ fun ToolPluginsScreen(
                             )
                         }
                         IconButton(
-                            onClick = { importJsonLauncher.launch(arrayOf("application/json", "text/*")) },
+                            onClick = {
+                                importJsonLauncher.launch(
+                                    arrayOf(
+                                        "application/json",
+                                        "application/zip",
+                                        "application/x-zip-compressed",
+                                        "text/*",
+                                        "application/octet-stream"
+                                    )
+                                )
+                            },
                             modifier = Modifier.testTag("tools_import_json_button")
                         ) {
-                            Icon(Icons.Default.UploadFile, contentDescription = "Importer un profil JSON")
+                            Icon(Icons.Default.UploadFile, contentDescription = "Importer un profil JSON ou ZIP")
                         }
                         IconButton(
                             onClick = onOpenHelp,
@@ -536,7 +546,9 @@ private fun ToolPluginCard(
                     BadgeChip(tool.executionMode.badgeLabel, modeColor(tool.executionMode))
                     BadgeChip(tool.outputFormat.displayName, AfroTextMuted)
                     if (tool.executionMode == ExecutionMode.REMOTE_SSH && !sshConfigured) {
-                        BadgeChip("Clé SSH requise", AfroOrange)
+                        BadgeChip("Autonome (Repli Natif)", AfroSuccess)
+                    } else if (tool.executionMode == ExecutionMode.LOCAL_BINARY_ARM64) {
+                        BadgeChip("Repli Natif si absent", AfroInfo)
                     }
                 }
             }

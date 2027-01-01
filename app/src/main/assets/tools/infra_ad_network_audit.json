@@ -1,0 +1,58 @@
+{
+  "id": "infra_ad_network_audit",
+  "name": "Audit Natif AD / Infrastructure & Bannières TCP",
+  "category": "Infrastructure/AD",
+  "description": "Contrôle 100 % autonome hors ligne des services d'annuaire Active Directory / Samba (DNS, Kerberos, LDAP/LDAPS, SMB, RDP, Catalogue Global), lecture des bannières TCP et découverte optionnelle d'hôtes sur le sous-réseau Wi-Fi.",
+  "executionMode": "NATIVE_KOTLIN",
+  "nativeAction": "tcp_dns_inventory",
+  "commandTemplate": "native-ad-tcp-audit --target {{target}} --ports {{ports}} --lan {{scan_lan}} --banners {{grab_banners}}",
+  "outputFormat": "JSON",
+  "timeoutSeconds": 40,
+  "requiresScopeAuthorization": true,
+  "parameters": [
+    {
+      "key": "target",
+      "label": "Contrôleur AD / IP cible (ou auto)",
+      "type": "IP_OR_HOST",
+      "required": true,
+      "defaultValue": "192.168.88.1",
+      "placeholder": "192.168.1.10 ou dc01.local",
+      "helperText": "IP privée ou FQDN du serveur AD / Samba / infra"
+    },
+    {
+      "key": "ports",
+      "label": "Ports AD / Infra à auditer",
+      "type": "PORT_LIST",
+      "required": true,
+      "defaultValue": "22,53,88,135,139,389,445,464,636,3268,3269,3389",
+      "placeholder": "53,88,389,445,636,3389",
+      "helperText": "Ports critiques AD/Samba/Administration"
+    },
+    {
+      "key": "scan_lan",
+      "label": "Découverte d'hôtes actifs Wi-Fi LAN",
+      "type": "BOOLEAN",
+      "required": true,
+      "defaultValue": "false",
+      "helperText": "Balaye le sous-réseau Wi-Fi /24 local avant lecture des bannières"
+    },
+    {
+      "key": "grab_banners",
+      "label": "Lecture des bannières TCP",
+      "type": "BOOLEAN",
+      "required": true,
+      "defaultValue": "true",
+      "helperText": "Capture la bannière retournée par les ports ouverts"
+    },
+    {
+      "key": "timeout_ms",
+      "label": "Timeout socket (ms)",
+      "type": "INTEGER",
+      "required": true,
+      "defaultValue": "900",
+      "minInt": 200,
+      "maxInt": 5000,
+      "helperText": "Entre 200 et 5000 ms"
+    }
+  ]
+}
