@@ -700,7 +700,7 @@ private fun SnmpDetailTab(
                 SnmpAlertsSummaryBanner(
                     alerts = deviceAlerts,
                     loggedCount = 0,
-                    onOpenAlertDevice = {}
+                    onOpenAlertDevice = null
                 )
             }
         }
@@ -802,7 +802,7 @@ private fun SnmpDetailTab(
 private fun SnmpAlertsSummaryBanner(
     alerts: List<SnmpThresholdAlert>,
     loggedCount: Int,
-    onOpenAlertDevice: (String) -> Unit
+    onOpenAlertDevice: ((String) -> Unit)? = null
 ) {
     val hasCritical = alerts.any { it.severity == SnmpAlertSeverity.CRITICAL }
     val bg = if (hasCritical) AfroErrorContainer else AfroOrange.copy(alpha = 0.14f)
@@ -843,8 +843,15 @@ private fun SnmpAlertsSummaryBanner(
                 Surface(
                     shape = RoundedCornerShape(8.dp),
                     color = Color.White.copy(alpha = 0.72f),
-                    onClick = { onOpenAlertDevice(alert.host) },
-                    modifier = Modifier.fillMaxWidth()
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .then(
+                            if (onOpenAlertDevice != null) {
+                                Modifier.clickable { onOpenAlertDevice(alert.host) }
+                            } else {
+                                Modifier
+                            }
+                        )
                 ) {
                     Row(
                         modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),

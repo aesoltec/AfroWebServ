@@ -83,16 +83,12 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.aesoltec.afrowebserv.ui.theme.AfroBackground
-import com.aesoltec.afrowebserv.ui.theme.AfroGreenContainer
 import com.aesoltec.afrowebserv.ui.theme.AfroGreenPrimary
 import com.aesoltec.afrowebserv.ui.theme.AfroInfo
 import com.aesoltec.afrowebserv.ui.theme.AfroOrange
-import com.aesoltec.afrowebserv.ui.theme.AfroOutline
 import com.aesoltec.afrowebserv.ui.theme.AfroPurple
 import com.aesoltec.afrowebserv.ui.theme.AfroSuccess
-import com.aesoltec.afrowebserv.ui.theme.AfroTextInk
-import com.aesoltec.afrowebserv.ui.theme.AfroTextMuted
+import com.aesoltec.afrowebserv.ui.theme.LocalAfroPalette
 import java.util.Locale
 
 enum class ToolCategoryId(
@@ -609,10 +605,12 @@ fun OutilsScreen(
             }
     }
 
+    val palette = LocalAfroPalette.current
+
     LazyColumn(
         modifier = modifier
             .fillMaxSize()
-            .background(AfroBackground)
+            .background(palette.background)
             .statusBarsPadding()
             .testTag("outils_screen"),
         contentPadding = PaddingValues(16.dp),
@@ -623,12 +621,12 @@ fun OutilsScreen(
                 Text(
                     text = "Boîte à Outils par Catégories",
                     style = MaterialTheme.typography.headlineMedium,
-                    color = AfroTextInk
+                    color = palette.textInk
                 )
                 Text(
                     text = "${allTools.size} outils regroupés en ${ToolCategoryId.entries.size} catégories techniques",
                     style = MaterialTheme.typography.bodyMedium,
-                    color = AfroTextMuted
+                    color = palette.textMuted
                 )
             }
         }
@@ -704,8 +702,8 @@ fun OutilsScreen(
             item {
                 Card(
                     shape = RoundedCornerShape(16.dp),
-                    colors = CardDefaults.cardColors(containerColor = Color.White),
-                    border = BorderStroke(1.dp, AfroOutline),
+                    colors = CardDefaults.cardColors(containerColor = palette.surface),
+                    border = BorderStroke(palette.cardBorderWidth, palette.outline),
                     modifier = Modifier.fillMaxWidth()
                 ) {
                     Column(
@@ -713,9 +711,9 @@ fun OutilsScreen(
                         horizontalAlignment = Alignment.CenterHorizontally,
                         verticalArrangement = Arrangement.spacedBy(6.dp)
                     ) {
-                        Icon(Icons.Default.Search, contentDescription = null, tint = AfroTextMuted, modifier = Modifier.size(30.dp))
-                        Text("Aucun outil ne correspond à « $searchQuery »", fontWeight = FontWeight.Bold, color = AfroTextInk)
-                        Text("Effacez le filtre pour afficher toutes les catégories.", fontSize = 12.sp, color = AfroTextMuted)
+                        Icon(Icons.Default.Search, contentDescription = null, tint = palette.textMuted, modifier = Modifier.size(30.dp))
+                        Text("Aucun outil ne correspond à « $searchQuery »", fontWeight = FontWeight.Bold, color = palette.textInk)
+                        Text("Effacez le filtre pour afficher toutes les catégories.", fontSize = 12.sp, color = palette.textMuted)
                     }
                 }
             }
@@ -766,10 +764,11 @@ private fun CategorySectionHeaderCard(
     expanded: Boolean,
     onToggle: () -> Unit
 ) {
+    val palette = LocalAfroPalette.current
     Surface(
         shape = RoundedCornerShape(14.dp),
-        color = category.accentColor.copy(alpha = 0.09f),
-        border = BorderStroke(1.dp, category.accentColor.copy(alpha = 0.28f)),
+        color = if (palette.isAmoledSunlight) palette.surface else category.accentColor.copy(alpha = 0.09f),
+        border = BorderStroke(palette.cardBorderWidth, category.accentColor.copy(alpha = if (palette.isAmoledSunlight) 0.55f else 0.28f)),
         modifier = Modifier
             .fillMaxWidth()
             .heightIn(min = 56.dp)
@@ -799,19 +798,20 @@ private fun CategorySectionHeaderCard(
                     text = category.title,
                     fontWeight = FontWeight.Bold,
                     fontSize = 15.sp,
-                    color = AfroTextInk
+                    color = palette.textInk
                 )
                 Text(
                     text = category.subtitle,
                     fontSize = 11.sp,
-                    color = AfroTextMuted,
-                    maxLines = 1
+                    color = palette.textMuted,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
                 )
             }
             Surface(
-                color = Color.White,
+                color = palette.surface,
                 shape = RoundedCornerShape(10.dp),
-                border = BorderStroke(1.dp, category.accentColor.copy(alpha = 0.25f))
+                border = BorderStroke(1.dp, category.accentColor.copy(alpha = 0.35f))
             ) {
                 Text(
                     text = "$count",
@@ -840,11 +840,12 @@ fun ToolCard(
     testTag: String,
     onClick: () -> Unit
 ) {
+    val palette = LocalAfroPalette.current
     Card(
         shape = RoundedCornerShape(18.dp),
-        colors = CardDefaults.cardColors(containerColor = Color.White),
-        border = BorderStroke(1.dp, AfroOutline),
-        elevation = CardDefaults.cardElevation(defaultElevation = 2.dp),
+        colors = CardDefaults.cardColors(containerColor = palette.surface),
+        border = BorderStroke(palette.cardBorderWidth, palette.outline),
+        elevation = CardDefaults.cardElevation(defaultElevation = if (palette.isAmoledSunlight) 0.dp else 2.dp),
         modifier = Modifier
             .fillMaxWidth()
             .clickable(onClick = onClick)
@@ -873,20 +874,20 @@ fun ToolCard(
                     text = title,
                     fontWeight = FontWeight.Bold,
                     fontSize = 15.sp,
-                    color = AfroTextInk
+                    color = palette.textInk
                 )
                 Spacer(modifier = Modifier.height(3.dp))
                 Text(
                     text = subtitle,
                     fontSize = 12.sp,
                     lineHeight = 17.sp,
-                    color = AfroTextMuted
+                    color = palette.textMuted
                 )
             }
             Icon(
                 imageVector = Icons.Default.ChevronRight,
                 contentDescription = null,
-                tint = AfroTextMuted.copy(alpha = 0.6f)
+                tint = palette.textMuted.copy(alpha = 0.6f)
             )
         }
     }

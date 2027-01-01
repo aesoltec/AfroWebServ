@@ -67,6 +67,13 @@ class DeploymentProvisioningViewModel(application: Application) : AndroidViewMod
                 }
             }
         }
+        viewModelScope.launch {
+            SshCredentialVault.configVersionFlow.collectLatest { version ->
+                if (version > 0L) {
+                    _uiState.update { it.copy(sshConfig = sshVault.load()) }
+                }
+            }
+        }
     }
 
     fun refreshState() {

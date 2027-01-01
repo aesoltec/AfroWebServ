@@ -85,7 +85,14 @@ class ToolPluginsViewModel(application: Application) : AndroidViewModel(applicat
             ToolProfileRepository.profileVersionFlow.collectLatest { version ->
                 if (version > 0L) {
                     val loaded = profileRepository.loadToolProfiles()
-                    _uiState.update { it.copy(tools = loaded) }
+                    _uiState.update { it.copy(tools = loaded, sshConfig = sshVault.load()) }
+                }
+            }
+        }
+        viewModelScope.launch {
+            SshCredentialVault.configVersionFlow.collectLatest { version ->
+                if (version > 0L) {
+                    _uiState.update { it.copy(sshConfig = sshVault.load()) }
                 }
             }
         }
@@ -94,7 +101,7 @@ class ToolPluginsViewModel(application: Application) : AndroidViewModel(applicat
     fun refreshProfiles() {
         viewModelScope.launch {
             val loaded = profileRepository.loadToolProfiles()
-            _uiState.update { it.copy(tools = loaded) }
+            _uiState.update { it.copy(tools = loaded, sshConfig = sshVault.load()) }
         }
     }
 

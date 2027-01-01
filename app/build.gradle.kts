@@ -13,8 +13,8 @@ android {
         applicationId = "com.aistudio.afrowebserv.krpxza"
         minSdk = 26
         targetSdk = 36
-        versionCode = 53
-        versionName = "10.21"
+        versionCode = 54
+        versionName = "10.22"
     }
 
     signingConfigs {
@@ -111,14 +111,16 @@ dependencies {
     testImplementation(libs.junit)
 }
 
-val versionedApkName = "AfroWebServ-v${android.defaultConfig.versionName ?: "1.0"}.apk"
+val appVer = android.defaultConfig.versionName ?: "1.0"
+val versionedDebugApkName = "AfroWebServ-v${appVer}.apk"
+val versionedReleaseApkName = "AfroWebServ-v${appVer}-release.apk"
 val apkExportDir = rootProject.layout.projectDirectory.dir("apk")
 
 val exportVersionedDebugApk by tasks.registering(Copy::class) {
     val srcApk = layout.buildDirectory.file("outputs/apk/debug/app-debug.apk")
     from(srcApk)
     into(apkExportDir)
-    rename { versionedApkName }
+    rename { versionedDebugApkName }
     onlyIf { srcApk.get().asFile.exists() }
 }
 
@@ -126,7 +128,7 @@ val exportVersionedReleaseApk by tasks.registering(Copy::class) {
     val srcApk = layout.buildDirectory.file("outputs/apk/release/app-release.apk")
     from(srcApk)
     into(apkExportDir)
-    rename { versionedApkName }
+    rename { versionedReleaseApkName }
     onlyIf { srcApk.get().asFile.exists() }
 }
 

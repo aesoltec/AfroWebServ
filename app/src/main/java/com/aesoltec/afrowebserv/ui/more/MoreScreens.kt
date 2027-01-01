@@ -362,11 +362,12 @@ fun PlusHubScreen(
 
 @Composable
 fun SectionHeader(title: String) {
+    val palette = LocalAfroPalette.current
     Text(
         text = title,
         fontSize = 14.sp,
         fontWeight = FontWeight.Bold,
-        color = AfroGreenPrimary,
+        color = palette.primary,
         modifier = Modifier.padding(top = 10.dp, bottom = 4.dp)
     )
 }
@@ -378,10 +379,11 @@ fun InfoRowCard(
     subtitle: String,
     onClick: () -> Unit
 ) {
+    val palette = LocalAfroPalette.current
     Card(
         shape = RoundedCornerShape(16.dp),
-        colors = CardDefaults.cardColors(containerColor = Color.White),
-        border = androidx.compose.foundation.BorderStroke(1.dp, AfroOutline),
+        colors = CardDefaults.cardColors(containerColor = palette.surface),
+        border = androidx.compose.foundation.BorderStroke(palette.cardBorderWidth, palette.outline),
         modifier = Modifier
             .fillMaxWidth()
             .clickable(onClick = onClick)
@@ -393,17 +395,17 @@ fun InfoRowCard(
             Box(
                 modifier = Modifier
                     .size(44.dp)
-                    .background(AfroGreenPrimary.copy(alpha = 0.12f), RoundedCornerShape(12.dp)),
+                    .background(palette.primary.copy(alpha = 0.12f), RoundedCornerShape(12.dp)),
                 contentAlignment = Alignment.Center
             ) {
-                Icon(icon, contentDescription = null, tint = AfroGreenPrimary, modifier = Modifier.size(22.dp))
+                Icon(icon, contentDescription = null, tint = palette.primary, modifier = Modifier.size(22.dp))
             }
             Spacer(modifier = Modifier.width(14.dp))
             Column(modifier = Modifier.weight(1f)) {
-                Text(title, fontWeight = FontWeight.Bold, fontSize = 16.sp, color = AfroTextInk)
-                Text(subtitle, fontSize = 12.sp, color = AfroTextMuted)
+                Text(title, fontWeight = FontWeight.Bold, fontSize = 16.sp, color = palette.textInk)
+                Text(subtitle, fontSize = 12.sp, color = palette.textMuted)
             }
-            Icon(Icons.Default.ChevronRight, contentDescription = null, tint = AfroTextMuted.copy(alpha = 0.5f))
+            Icon(Icons.Default.ChevronRight, contentDescription = null, tint = palette.textMuted.copy(alpha = 0.5f))
         }
     }
 }
@@ -415,7 +417,9 @@ fun DetailScreenScaffold(
     onNavigateBack: () -> Unit,
     content: @Composable () -> Unit
 ) {
+    val palette = LocalAfroPalette.current
     Scaffold(
+        containerColor = palette.background,
         topBar = {
             TopAppBar(
                 title = { Text(title, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis) },
@@ -425,7 +429,7 @@ fun DetailScreenScaffold(
                     }
                 },
                 colors = TopAppBarDefaults.topAppBarColors(
-                    containerColor = AfroGreenPrimary,
+                    containerColor = if (palette.isAmoledSunlight) palette.surface else AfroGreenPrimary,
                     titleContentColor = Color.White,
                     navigationIconContentColor = Color.White
                 )
@@ -447,21 +451,23 @@ fun DetailScreenScaffold(
 // 1. À propos
 @Composable
 fun AProposScreen(onNavigateBack: () -> Unit) {
+    val palette = LocalAfroPalette.current
     DetailScreenScaffold("À propos", onNavigateBack) {
         Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
             Card(
                 shape = RoundedCornerShape(18.dp),
-                colors = CardDefaults.cardColors(containerColor = Color(0xFFE8F4EE)),
+                colors = CardDefaults.cardColors(containerColor = palette.primaryContainer),
+                border = androidx.compose.foundation.BorderStroke(palette.cardBorderWidth, palette.outline),
                 modifier = Modifier.fillMaxWidth()
             ) {
                 Column(modifier = Modifier.padding(20.dp)) {
-                    Text("AfroWebServ v${BuildConfig.VERSION_NAME}", fontSize = 24.sp, fontWeight = FontWeight.ExtraBold, color = AfroGreenPrimary)
-                    Text("Développé par AESOLTEC AFRIQUE", fontSize = 15.sp, fontWeight = FontWeight.SemiBold, color = AfroTextInk)
+                    Text("AfroWebServ v${BuildConfig.VERSION_NAME}", fontSize = 24.sp, fontWeight = FontWeight.ExtraBold, color = palette.primary)
+                    Text("Développé par AESOLTEC AFRIQUE", fontSize = 15.sp, fontWeight = FontWeight.SemiBold, color = palette.textInk)
                     Spacer(modifier = Modifier.height(8.dp))
                     Text(
                         "Application complète sur Android pour gérer vos hotspots Wi-Fi et abonnés PPPoE MikroTik, scanner vos réseaux, configurer vos antennes et imprimer vos tickets.",
                         fontSize = 13.sp,
-                        color = AfroTextMuted,
+                        color = palette.textMuted,
                         lineHeight = 19.sp
                     )
                 }
@@ -492,26 +498,30 @@ fun ServicesScreen(onNavigateBack: () -> Unit) {
         Pair("Électricité", "Installation, mise aux normes et dépannage électrique.")
     )
 
+    val palette = LocalAfroPalette.current
     DetailScreenScaffold("Nos services", onNavigateBack) {
         Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
             for ((name, desc) in services) {
                 Card(
                     shape = RoundedCornerShape(16.dp),
-                    colors = CardDefaults.cardColors(containerColor = Color.White),
-                    border = androidx.compose.foundation.BorderStroke(1.dp, AfroOutline),
+                    colors = CardDefaults.cardColors(containerColor = palette.surface),
+                    border = androidx.compose.foundation.BorderStroke(palette.cardBorderWidth, palette.outline),
                     modifier = Modifier.fillMaxWidth()
                 ) {
                     Column(modifier = Modifier.padding(16.dp)) {
-                        Text(name, fontWeight = FontWeight.Bold, fontSize = 17.sp, color = AfroGreenPrimary)
+                        Text(name, fontWeight = FontWeight.Bold, fontSize = 17.sp, color = palette.primary)
                         Spacer(modifier = Modifier.height(4.dp))
-                        Text(desc, fontSize = 13.sp, color = AfroTextMuted, lineHeight = 18.sp)
+                        Text(desc, fontSize = 13.sp, color = palette.textMuted, lineHeight = 18.sp)
                         Spacer(modifier = Modifier.height(12.dp))
                         Button(
                             onClick = {
                                 val url = "https://wa.me/22654947878?text=${Uri.encode("Bonjour AESOLTEC, je souhaite un devis pour : $name")}"
                                 safeStartActivity(context, Intent(Intent.ACTION_VIEW, Uri.parse(url)))
                             },
-                            colors = ButtonDefaults.buttonColors(containerColor = AfroGreenPrimary),
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = palette.primary,
+                                contentColor = palette.onPrimary
+                            ),
                             modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)
                         ) {
                             Text("Demander un devis (WhatsApp)")
@@ -527,6 +537,7 @@ fun ServicesScreen(onNavigateBack: () -> Unit) {
 @Composable
 fun ContactScreen(onNavigateBack: () -> Unit) {
     val context = LocalContext.current
+    val palette = LocalAfroPalette.current
 
     DetailScreenScaffold("Contact", onNavigateBack) {
         Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
@@ -537,12 +548,12 @@ fun ContactScreen(onNavigateBack: () -> Unit) {
 
             Card(
                 shape = RoundedCornerShape(16.dp),
-                colors = CardDefaults.cardColors(containerColor = Color.White),
-                border = androidx.compose.foundation.BorderStroke(1.dp, AfroOutline),
+                colors = CardDefaults.cardColors(containerColor = palette.surface),
+                border = androidx.compose.foundation.BorderStroke(palette.cardBorderWidth, palette.outline),
                 modifier = Modifier.fillMaxWidth()
             ) {
                 Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text("Appels & SMS", fontWeight = FontWeight.Bold, fontSize = 16.sp, color = AfroTextInk)
+                    Text("Appels & SMS", fontWeight = FontWeight.Bold, fontSize = 16.sp, color = palette.textInk)
                     ActionBtn("📞  Appeler Ligne 1 (+226 54 94 78 78)") { safeStartActivity(context, Intent(Intent.ACTION_VIEW, Uri.parse("tel:$TEL1"))) }
                     ActionBtn("📞  Appeler Ligne 2 (+226 78 01 05 90)") { safeStartActivity(context, Intent(Intent.ACTION_VIEW, Uri.parse("tel:$TEL2"))) }
                     ActionBtn("📞  Appeler Ligne 3 (+226 76 90 25 02)") { safeStartActivity(context, Intent(Intent.ACTION_VIEW, Uri.parse("tel:$TEL3"))) }
@@ -552,12 +563,12 @@ fun ContactScreen(onNavigateBack: () -> Unit) {
 
             Card(
                 shape = RoundedCornerShape(16.dp),
-                colors = CardDefaults.cardColors(containerColor = Color.White),
-                border = androidx.compose.foundation.BorderStroke(1.dp, AfroOutline),
+                colors = CardDefaults.cardColors(containerColor = palette.surface),
+                border = androidx.compose.foundation.BorderStroke(palette.cardBorderWidth, palette.outline),
                 modifier = Modifier.fillMaxWidth()
             ) {
                 Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text("WhatsApp, E-mail & Partage", fontWeight = FontWeight.Bold, fontSize = 16.sp, color = AfroTextInk)
+                    Text("WhatsApp, E-mail & Partage", fontWeight = FontWeight.Bold, fontSize = 16.sp, color = palette.textInk)
                     ActionBtn("WhatsApp (Ligne 1)") { safeStartActivity(context, Intent(Intent.ACTION_VIEW, Uri.parse("https://wa.me/22654947878"))) }
                     ActionBtn("WhatsApp (Ligne 2)") { safeStartActivity(context, Intent(Intent.ACTION_VIEW, Uri.parse("https://wa.me/22678010590"))) }
                     ActionBtn("WhatsApp (Ligne 3)") { safeStartActivity(context, Intent(Intent.ACTION_VIEW, Uri.parse("https://wa.me/22676902502"))) }
@@ -570,7 +581,10 @@ fun ContactScreen(onNavigateBack: () -> Unit) {
                             }
                             safeStartActivity(context, Intent.createChooser(shareIntent, "Partager la fiche entreprise"))
                         },
-                        colors = ButtonDefaults.buttonColors(containerColor = AfroGreenPrimary),
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = palette.primary,
+                            contentColor = palette.onPrimary
+                        ),
                         modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)
                     ) {
                         Icon(Icons.Default.Share, contentDescription = null, modifier = Modifier.size(18.dp))
@@ -585,17 +599,19 @@ fun ContactScreen(onNavigateBack: () -> Unit) {
 
 @Composable
 fun ActionBtn(label: String, onClick: () -> Unit) {
+    val palette = LocalAfroPalette.current
     OutlinedButton(
         onClick = onClick,
         modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)
     ) {
-        Text(label, color = AfroGreenPrimary, fontSize = 14.sp)
+        Text(label, color = palette.primary, fontSize = 14.sp)
     }
 }
 
 // 4. Aide & FAQ
 @Composable
 fun FaqScreen(onNavigateBack: () -> Unit) {
+    val palette = LocalAfroPalette.current
     DetailScreenScaffold("Aide & FAQ", onNavigateBack) {
         Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
             DocBlock(
@@ -606,12 +622,12 @@ fun FaqScreen(onNavigateBack: () -> Unit) {
             // Architecture Schemas from drawables
             Card(
                 shape = RoundedCornerShape(16.dp),
-                colors = CardDefaults.cardColors(containerColor = Color.White),
-                border = androidx.compose.foundation.BorderStroke(1.dp, AfroOutline),
+                colors = CardDefaults.cardColors(containerColor = palette.surface),
+                border = androidx.compose.foundation.BorderStroke(palette.cardBorderWidth, palette.outline),
                 modifier = Modifier.fillMaxWidth()
             ) {
                 Column(modifier = Modifier.padding(14.dp)) {
-                    Text("Schéma de câblage réseau Hotspot", fontWeight = FontWeight.Bold, color = AfroGreenPrimary)
+                    Text("Schéma de câblage réseau Hotspot", fontWeight = FontWeight.Bold, color = palette.primary)
                     Spacer(modifier = Modifier.height(10.dp))
                     Image(
                         painter = painterResource(id = R.drawable.schema),
@@ -623,12 +639,12 @@ fun FaqScreen(onNavigateBack: () -> Unit) {
 
             Card(
                 shape = RoundedCornerShape(16.dp),
-                colors = CardDefaults.cardColors(containerColor = Color.White),
-                border = androidx.compose.foundation.BorderStroke(1.dp, AfroOutline),
+                colors = CardDefaults.cardColors(containerColor = palette.surface),
+                border = androidx.compose.foundation.BorderStroke(palette.cardBorderWidth, palette.outline),
                 modifier = Modifier.fillMaxWidth()
             ) {
                 Column(modifier = Modifier.padding(14.dp)) {
-                    Text("Points de contrôle de gestion", fontWeight = FontWeight.Bold, color = AfroGreenPrimary)
+                    Text("Points de contrôle de gestion", fontWeight = FontWeight.Bold, color = palette.primary)
                     Spacer(modifier = Modifier.height(10.dp))
                     Image(
                         painter = painterResource(id = R.drawable.controle),
@@ -726,16 +742,17 @@ fun LibresScreen(onNavigateBack: () -> Unit) {
 
 @Composable
 fun DocBlock(title: String, body: String) {
+    val palette = LocalAfroPalette.current
     Card(
         shape = RoundedCornerShape(16.dp),
-        colors = CardDefaults.cardColors(containerColor = Color.White),
-        border = androidx.compose.foundation.BorderStroke(1.dp, AfroOutline),
+        colors = CardDefaults.cardColors(containerColor = palette.surface),
+        border = androidx.compose.foundation.BorderStroke(palette.cardBorderWidth, palette.outline),
         modifier = Modifier.fillMaxWidth()
     ) {
         Column(modifier = Modifier.padding(16.dp)) {
-            Text(title, fontWeight = FontWeight.Bold, fontSize = 16.sp, color = AfroGreenPrimary)
+            Text(title, fontWeight = FontWeight.Bold, fontSize = 16.sp, color = palette.primary)
             Spacer(modifier = Modifier.height(6.dp))
-            Text(body, fontSize = 13.sp, color = AfroTextInk, lineHeight = 19.sp)
+            Text(body, fontSize = 13.sp, color = palette.textInk, lineHeight = 19.sp)
         }
     }
 }

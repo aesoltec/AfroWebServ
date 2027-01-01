@@ -1381,3 +1381,15 @@ Les fonctionnalités actuelles couvrent déjà Mikhmon local, l’API RouterOS, 
   - Build debug (`./gradlew :app:assembleDebug --console=plain`) : **OK** — `apk/AfroWebServ-v10.21.apk` (**15 Mo**).
   - Build release R8 (`./gradlew :app:assembleRelease --console=plain`) : **OK** (R8 + `lintVitalRelease` validés).
 
+#### [2027-01-01] — Montée de version **`v10.22` (`versionCode = 54`)**, séparation des APK exportés & synchronisation des écrans
+- **Constat résolu** :
+  - L'APK `apk/AfroWebServ-v10.21.apk` présent auparavant datait d'une révision antérieure (sans l'onglet « Paramètres & Administration », sans « Déploiement & Provisionnement » et sans les 6 profils `assets/tools/*.json`), et `exportVersionedDebugApk` / `exportVersionedReleaseApk` écrivaient vers le même nom de fichier.
+- **Fichiers modifiés** :
+  - `app/build.gradle.kts` : montée de version `versionCode = 53 → 54` et `versionName = "10.21" → "10.22"`, séparation des exports `AfroWebServ-v10.22.apk` (debug) et `AfroWebServ-v10.22-release.apk` (release R8), suppression des anciens APK obsolètes dans `apk/`.
+  - `data/tools/SshCredentialVault.kt`, `ui/tools/ToolPluginsViewModel.kt`, `ui/tools/DeploymentProvisioningViewModel.kt`, `ui/tools/ToolPluginsCatalogScreen.kt` : synchronisation réactive de la configuration SSH (`configVersionFlow`) entre `Paramètres`, `Serveur Web`, `Déploiement` et `Profils d'Outils` ; cible tactile `48.dp` sur le bouton d'aide du volet Déploiement.
+  - `ui/more/MoreScreens.kt` & `ui/outils/OutilsScreen.kt` : intégration complète de `LocalAfroPalette` (prise en charge cohérente du mode AMOLED Plein Soleil sur l'ensemble des onglets `Outils`, `Paramètres` et écrans de détails).
+  - `ui/snmp/SnmpMonitorScreen.kt` : suppression du rappel vide sur la bannière d'alertes en vue mono-équipement et transmission du compteur Room.
+- **Vérifications exécutées** :
+  - Tests unitaires (`./gradlew :app:testDebugUnitTest --console=plain`) : **OK — 155/155 tests passés** (0 échec, 0 erreur, 0 ignoré).
+  - Build debug (`./gradlew :app:assembleDebug --console=plain`) : **OK** — `apk/AfroWebServ-v10.22.apk` (**36 Mo**, 6 profils `assets/tools/*.json` + `libphp.so` arm64/armeabi-v7a vérifiés).
+  - Build release R8 (`./gradlew :app:assembleRelease --console=plain`) : **OK** — `apk/AfroWebServ-v10.22-release.apk` (**15 Mo**, R8 + `lintVitalRelease` + 6 profils `assets/tools/*.json` + `libphp.so` vérifiés).

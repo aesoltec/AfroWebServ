@@ -2,6 +2,10 @@ package com.aesoltec.afrowebserv.data.tools
 
 import android.content.Context
 import com.aesoltec.afrowebserv.data.security.KeystorePrefsCrypto
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
 
 data class SshConnectionConfig(
     val host: String = "",
@@ -76,6 +80,7 @@ class SshCredentialVault(context: Context) {
             .putString(KEY_PASSPHRASE_ENC, encPass)
             .putString(KEY_HOST_FINGERPRINT, effectiveFingerprint)
             .apply()
+        _configVersionFlow.update { it + 1L }
     }
 
     fun updatePinnedFingerprint(host: String, port: Int, fingerprintSha256: String) {
@@ -84,10 +89,12 @@ class SshCredentialVault(context: Context) {
             .putInt(KEY_PORT, port.coerceIn(1, 65535))
             .putString(KEY_HOST_FINGERPRINT, fingerprintSha256.trim())
             .apply()
+        _configVersionFlow.update { it + 1L }
     }
 
     fun clear() {
         prefs.edit().clear().apply()
+        _configVersionFlow.update { it + 1L }
     }
 
     companion object {
@@ -98,5 +105,8 @@ class SshCredentialVault(context: Context) {
         private const val KEY_PRIV_KEY_ENC = "ssh_private_key_enc"
         private const val KEY_PASSPHRASE_ENC = "ssh_passphrase_enc"
         private const val KEY_HOST_FINGERPRINT = "ssh_host_fingerprint"
+
+        private val _configVersionFlow = MutableStateFlow(0L)
+        val configVersionFlow: StateFlow<Long> = _configVersionFlow.asStateFlow()
     }
 }
