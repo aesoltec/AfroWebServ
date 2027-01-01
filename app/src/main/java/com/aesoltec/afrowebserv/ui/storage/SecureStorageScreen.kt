@@ -5,12 +5,15 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -25,12 +28,15 @@ import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.DeleteOutline
 import androidx.compose.material.icons.filled.EnhancedEncryption
+import androidx.compose.material.icons.filled.FileOpen
 import androidx.compose.material.icons.filled.History
 import androidx.compose.material.icons.filled.Key
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.LockReset
 import androidx.compose.material.icons.filled.Radar
 import androidx.compose.material.icons.filled.Router
+import androidx.compose.material.icons.filled.Security
+import androidx.compose.material.icons.filled.Share
 import androidx.compose.material.icons.filled.Shield
 import androidx.compose.material.icons.filled.Sync
 import androidx.compose.material.icons.filled.Visibility
@@ -74,6 +80,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
+import com.aesoltec.afrowebserv.data.mikhmon.MikhmonSite
 import com.aesoltec.afrowebserv.data.routeros.RouterTlsConfig
 import com.aesoltec.afrowebserv.data.storage.CredentialVaultEntity
 import com.aesoltec.afrowebserv.data.storage.IpScanSessionWithHosts
@@ -113,6 +120,9 @@ fun SecureStorageScreen(
 
     var showAddSecretDialog by remember { mutableStateOf(false) }
     var showSealAwsDialog by remember { mutableStateOf(false) }
+    var showImportSiteDialog by remember { mutableStateOf(false) }
+    var siteForExport by remember { mutableStateOf<Pair<MikhmonSite, String>?>(null) }
+    var siteForApiSsl by remember { mutableStateOf<MikhmonSite?>(null) }
     var entryAwaitingMasterPassword by remember { mutableStateOf<CredentialVaultEntity?>(null) }
 
     Scaffold(
@@ -231,6 +241,23 @@ fun SecureStorageScreen(
                     RouterStorageList(
                         routers = routers,
                         onRevealPassword = { viewModel.revealRouterPassword(it) },
+                        onImportSiteTransfer = { showImportSiteDialog = true },
+                        onExportSiteTransfer = { r ->
+                            val site = viewModel.findMikhmonSite(r.id)
+                            if (site != null) {
+                                siteForExport = site to r.tlsPinSha256
+                            } else {
+                                viewModel.showFeedback("Synchronisez les routeurs avant d'exporter ce site.")
+                            }
+                        },
+                        onOpenApiSslWizard = { r ->
+                            val site = viewModel.findMikhmonSite(r.id)
+                            if (site != null) {
+                                siteForApiSsl = site
+                            } else {
+                                viewModel.showFeedback("Synchronisez les routeurs avant de configurer api-ssl.")
+                            }
+                        },
                         onResetTlsPin = { r ->
                             RouterTlsConfig.resetPin(r.host, r.port)
                             viewModel.syncRoutersFromMikhmon()
@@ -346,12 +373,45 @@ fun SecureStorageScreen(
             }
         )
     }
+
+    if (showImportSiteDialog) {
+        SiteImportTransferDialog(
+            onDismiss = { showImportSiteDialog = false },
+            onImportConfirmed = { payload, overridePwd ->
+                viewModel.importSiteTransfer(payload, overridePwd)
+            }
+        )
+    }
+
+    siteForExport?.let { (site, pin) ->
+        SiteExportTransferDialog(
+            site = site,
+            pinnedTlsSha256 = pin,
+            onDismiss = { siteForExport = null },
+            onFeedback = { msg -> viewModel.showFeedback(msg) }
+        )
+    }
+
+    siteForApiSsl?.let { site ->
+        ApiSslWizardDialog(
+            site = site,
+            onDismiss = { siteForApiSsl = null },
+            onProvisioned = { msg ->
+                viewModel.syncRoutersFromMikhmon()
+                viewModel.showFeedback(msg)
+            }
+        )
+    }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun RouterStorageList(
     routers: List<RouterConfigSummary>,
     onRevealPassword: (RouterConfigSummary) -> Unit,
+    onImportSiteTransfer: () -> Unit,
+    onExportSiteTransfer: (RouterConfigSummary) -> Unit,
+    onOpenApiSslWizard: (RouterConfigSummary) -> Unit,
     onResetTlsPin: (RouterConfigSummary) -> Unit,
     onDeleteRouter: (RouterConfigSummary) -> Unit,
     onSyncNow: () -> Unit
@@ -363,6 +423,19 @@ private fun RouterStorageList(
         verticalArrangement = Arrangement.spacedBy(10.dp),
         modifier = Modifier.fillMaxSize()
     ) {
+        item {
+            OutlinedButton(
+                onClick = onImportSiteTransfer,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(min = 48.dp)
+                    .testTag("btn_import_afrosite_top")
+            ) {
+                Icon(Icons.Default.FileOpen, contentDescription = null, modifier = Modifier.size(18.dp))
+                Spacer(Modifier.width(8.dp))
+                Text("Importer fiche site (.afrosite / lien)")
+            }
+        }
         if (routers.isEmpty()) {
             item {
                 EmptyStorageCard(
@@ -412,18 +485,47 @@ private fun RouterStorageList(
                                 )
                             }
                         }
-                        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+                        FlowRow(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.End,
+                            verticalArrangement = Arrangement.spacedBy(4.dp)
+                        ) {
+                            TextButton(
+                                onClick = { onOpenApiSslWizard(r) },
+                                modifier = Modifier
+                                    .heightIn(min = 48.dp)
+                                    .testTag("btn_apissl_wizard_${r.id}")
+                            ) {
+                                Icon(Icons.Default.Security, contentDescription = null, modifier = Modifier.size(16.dp), tint = AfroGreenPrimary)
+                                Spacer(Modifier.width(4.dp))
+                                Text(if (r.useTls) "Vérif TLS" else "API-SSL", color = AfroGreenPrimary)
+                            }
+                            TextButton(
+                                onClick = { onExportSiteTransfer(r) },
+                                modifier = Modifier
+                                    .heightIn(min = 48.dp)
+                                    .testTag("btn_transfer_site_${r.id}")
+                            ) {
+                                Icon(Icons.Default.Share, contentDescription = null, modifier = Modifier.size(16.dp), tint = AfroInfo)
+                                Spacer(Modifier.width(4.dp))
+                                Text("Transférer", color = AfroInfo)
+                            }
                             if (r.tlsPinSha256.isNotBlank()) {
                                 TextButton(
                                     onClick = { routerPendingTlsReset = r },
-                                    modifier = Modifier.testTag("btn_reset_tls_${r.id}")
+                                    modifier = Modifier
+                                        .heightIn(min = 48.dp)
+                                        .testTag("btn_reset_tls_${r.id}")
                                 ) {
                                     Icon(Icons.Default.LockReset, contentDescription = null, modifier = Modifier.size(16.dp), tint = AfroPurple)
                                     Spacer(Modifier.width(4.dp))
                                     Text("Reset TLS", color = AfroPurple)
                                 }
                             }
-                            TextButton(onClick = { onRevealPassword(r) }) {
+                            TextButton(
+                                onClick = { onRevealPassword(r) },
+                                modifier = Modifier.heightIn(min = 48.dp)
+                            ) {
                                 Icon(Icons.Default.Visibility, contentDescription = null, modifier = Modifier.size(16.dp))
                                 Spacer(Modifier.width(4.dp))
                                 Text("Déchiffrer")
@@ -750,35 +852,35 @@ private fun AddKeystoreSecretDialog(
                 OutlinedTextField(
                     value = title,
                     onValueChange = { title = it },
-                    label = { Text("Titre (ex: Switch Coeur Site A)") },
+                    label = { Text("Titre (ex: Switch Coeur Site A)", maxLines = 1, overflow = TextOverflow.Ellipsis) },
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth()
                 )
                 OutlinedTextField(
                     value = host,
                     onValueChange = { host = it },
-                    label = { Text("IP / Hôte / SSID") },
+                    label = { Text("IP / Hôte / SSID", maxLines = 1, overflow = TextOverflow.Ellipsis) },
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth()
                 )
                 OutlinedTextField(
                     value = username,
                     onValueChange = { username = it },
-                    label = { Text("Utilisateur / Communauté") },
+                    label = { Text("Utilisateur / Communauté", maxLines = 1, overflow = TextOverflow.Ellipsis) },
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth()
                 )
                 OutlinedTextField(
                     value = secret,
                     onValueChange = { secret = it },
-                    label = { Text("Secret / Mot de passe / Clé") },
+                    label = { Text("Secret / Mot de passe / Clé", maxLines = 1, overflow = TextOverflow.Ellipsis) },
                     visualTransformation = PasswordVisualTransformation(),
                     modifier = Modifier.fillMaxWidth()
                 )
                 OutlinedTextField(
                     value = notes,
                     onValueChange = { notes = it },
-                    label = { Text("Notes terrain (optionnel)") },
+                    label = { Text("Notes terrain (optionnel)", maxLines = 1, overflow = TextOverflow.Ellipsis) },
                     modifier = Modifier.fillMaxWidth()
                 )
             }
@@ -820,14 +922,14 @@ private fun SealAwsVaultDialog(
                 OutlinedTextField(
                     value = title,
                     onValueChange = { title = it },
-                    label = { Text("Nom du coffre") },
+                    label = { Text("Nom du coffre", maxLines = 1, overflow = TextOverflow.Ellipsis) },
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth()
                 )
                 OutlinedTextField(
                     value = masterPwd,
                     onValueChange = { masterPwd = it },
-                    label = { Text("Mot de passe maître") },
+                    label = { Text("Mot de passe maître", maxLines = 1, overflow = TextOverflow.Ellipsis) },
                     visualTransformation = PasswordVisualTransformation(),
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth()
@@ -835,7 +937,7 @@ private fun SealAwsVaultDialog(
                 OutlinedTextField(
                     value = notes,
                     onValueChange = { notes = it },
-                    label = { Text("Notes (optionnel)") },
+                    label = { Text("Notes (optionnel)", maxLines = 1, overflow = TextOverflow.Ellipsis) },
                     modifier = Modifier.fillMaxWidth()
                 )
             }
@@ -869,7 +971,7 @@ private fun AskMasterPasswordDialog(
             OutlinedTextField(
                 value = password,
                 onValueChange = { password = it },
-                label = { Text("Mot de passe maître .aws") },
+                label = { Text("Mot de passe maître .aws", maxLines = 1, overflow = TextOverflow.Ellipsis) },
                 visualTransformation = PasswordVisualTransformation(),
                 singleLine = true,
                 modifier = Modifier.fillMaxWidth()

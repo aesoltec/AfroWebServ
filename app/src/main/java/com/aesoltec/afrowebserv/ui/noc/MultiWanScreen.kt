@@ -2,6 +2,7 @@ package com.aesoltec.afrowebserv.ui.noc
 
 import android.widget.Toast
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
@@ -9,11 +10,13 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.History
+import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.Notifications
 import androidx.compose.material.icons.filled.NotificationsActive
 import androidx.compose.material.icons.filled.Radar
@@ -21,6 +24,8 @@ import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Router
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
@@ -50,6 +55,7 @@ import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
@@ -225,6 +231,8 @@ fun MultiWanScreen(
         else listOf("ether1", "ether2", "ether3", "ether4", "ether5", "sfp1", "lte1", "wlan1")
     }
 
+    var showTopBarMenu by remember { mutableStateOf(false) }
+
     Scaffold(
         containerColor = AfroBackground,
         topBar = {
@@ -232,20 +240,18 @@ fun MultiWanScreen(
                 title = {
                     Column {
                         Text(
-                            "Studio Multi-WAN & Failover",
+                            "Studio Multi-WAN",
                             style = MaterialTheme.typography.titleLarge,
-                            color = Color.White
-                        )
+                            color = Color.White, maxLines = 1, overflow = TextOverflow.Ellipsis)
                         Text(
                             text = if (activeSite.ip.isNotBlank()) {
                                 "${activeSite.name} (${activeSite.ip}) · ${if (plan.isRosV7) "ROS v7" else "ROS v6"}"
                             } else {
-                                "Mode hors-ligne (.rsc prêt) · ROS ${if (plan.isRosV7) "v7" else "v6"}"
+                                "Hors-ligne (.rsc) · ROS ${if (plan.isRosV7) "v7" else "v6"}"
                             },
                             fontFamily = JetBrainsMonoFontFamily,
                             fontSize = 11.sp,
-                            color = Color.White.copy(alpha = 0.85f)
-                        )
+                            color = Color.White.copy(alpha = 0.85f), maxLines = 1, overflow = TextOverflow.Ellipsis)
                     }
                 },
                 navigationIcon = {
@@ -254,24 +260,58 @@ fun MultiWanScreen(
                     }
                 },
                 actions = {
-                    IconButton(onClick = onOpenFailoverLog, modifier = Modifier.testTag("btn_multiwan_top_logs")) {
-                        Icon(Icons.Default.History, contentDescription = "Journal des bascules failover", tint = Color.White)
-                    }
-                    IconButton(onClick = onOpenProbeConfig, modifier = Modifier.testTag("btn_multiwan_top_probes")) {
-                        Icon(Icons.Default.Radar, contentDescription = "Sondes ICMP et DNS", tint = Color.White)
-                    }
-                    IconButton(onClick = onOpenAlertRules, modifier = Modifier.testTag("btn_multiwan_top_alerts")) {
-                        Icon(
-                            imageVector = if (unreadAlertsCount > 0) Icons.Default.NotificationsActive else Icons.Default.Notifications,
-                            contentDescription = "Règles d'alerte failover",
-                            tint = Color.White
-                        )
-                    }
-                    IconButton(onClick = { showSitePickerDialog = true }, modifier = Modifier.testTag("btn_multiwan_pick_router")) {
-                        Icon(Icons.Default.Router, contentDescription = "Choisir routeur cible", tint = Color.White)
-                    }
                     IconButton(onClick = { refreshLive(withProbes = true) }, modifier = Modifier.testTag("btn_multiwan_refresh")) {
                         Icon(Icons.Default.Refresh, contentDescription = "Actualiser état Multi-WAN", tint = Color.White)
+                    }
+                    Box {
+                        IconButton(
+                            onClick = { showTopBarMenu = true },
+                            modifier = Modifier.testTag("btn_multiwan_more_menu")
+                        ) {
+                            Icon(Icons.Default.MoreVert, contentDescription = "Plus d'actions", tint = Color.White)
+                        }
+                        DropdownMenu(
+                            expanded = showTopBarMenu,
+                            onDismissRequest = { showTopBarMenu = false }
+                        ) {
+                            DropdownMenuItem(
+                                text = { Text("Choisir routeur cible") },
+                                leadingIcon = { Icon(Icons.Default.Router, contentDescription = null) },
+                                onClick = {
+                                    showTopBarMenu = false
+                                    showSitePickerDialog = true
+                                }
+                            )
+                            DropdownMenuItem(
+                                text = { Text("Journal des bascules") },
+                                leadingIcon = { Icon(Icons.Default.History, contentDescription = null) },
+                                onClick = {
+                                    showTopBarMenu = false
+                                    onOpenFailoverLog()
+                                }
+                            )
+                            DropdownMenuItem(
+                                text = { Text("Sondes ICMP & DNS") },
+                                leadingIcon = { Icon(Icons.Default.Radar, contentDescription = null) },
+                                onClick = {
+                                    showTopBarMenu = false
+                                    onOpenProbeConfig()
+                                }
+                            )
+                            DropdownMenuItem(
+                                text = { Text(if (unreadAlertsCount > 0) "Règles d'alerte ($unreadAlertsCount)" else "Règles d'alerte") },
+                                leadingIcon = {
+                                    Icon(
+                                        imageVector = if (unreadAlertsCount > 0) Icons.Default.NotificationsActive else Icons.Default.Notifications,
+                                        contentDescription = null
+                                    )
+                                },
+                                onClick = {
+                                    showTopBarMenu = false
+                                    onOpenAlertRules()
+                                }
+                            )
+                        }
                     }
                 },
                 colors = TopAppBarDefaults.topAppBarColors(
@@ -406,19 +446,19 @@ fun MultiWanScreen(
                             }
                         }
                     }
-                    OutlinedTextField(value = customIp, onValueChange = { customIp = it }, label = { Text("Adresse IP MikroTik") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                    OutlinedTextField(value = customIp, onValueChange = { customIp = it }, label = { Text("Adresse IP MikroTik", maxLines = 1, overflow = TextOverflow.Ellipsis) }, singleLine = true, modifier = Modifier.fillMaxWidth())
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         OutlinedTextField(
                             value = customPort,
                             onValueChange = { customPort = it },
-                            label = { Text("Port API") },
+                            label = { Text("Port API", maxLines = 1, overflow = TextOverflow.Ellipsis) },
                             singleLine = true,
                             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                             modifier = Modifier.weight(0.9f)
                         )
-                        OutlinedTextField(value = customUser, onValueChange = { customUser = it }, label = { Text("Utilisateur") }, singleLine = true, modifier = Modifier.weight(1.1f))
+                        OutlinedTextField(value = customUser, onValueChange = { customUser = it }, label = { Text("Utilisateur", maxLines = 1, overflow = TextOverflow.Ellipsis) }, singleLine = true, modifier = Modifier.weight(1.1f))
                     }
-                    OutlinedTextField(value = customPass, onValueChange = { customPass = it }, label = { Text("Mot de passe API") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                    OutlinedTextField(value = customPass, onValueChange = { customPass = it }, label = { Text("Mot de passe API", maxLines = 1, overflow = TextOverflow.Ellipsis) }, singleLine = true, modifier = Modifier.fillMaxWidth())
                 }
             },
             confirmButton = {
@@ -433,7 +473,7 @@ fun MultiWanScreen(
                         showSitePickerDialog = false
                         refreshLive(withProbes = false)
                     },
-                    modifier = Modifier.height(48.dp)
+                    modifier = Modifier.heightIn(min = 48.dp)
                 ) { Text("Valider") }
             },
             dismissButton = { TextButton(onClick = { showSitePickerDialog = false }) { Text("Annuler") } }
@@ -453,11 +493,11 @@ fun MultiWanScreen(
             title = { Text("Exception PBR (Routage Ciblé)", style = MaterialTheme.typography.titleLarge) },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    OutlinedTextField(value = label, onValueChange = { label = it }, label = { Text("Nom de la règle") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                    OutlinedTextField(value = label, onValueChange = { label = it }, label = { Text("Nom de la règle", maxLines = 1, overflow = TextOverflow.Ellipsis) }, singleLine = true, modifier = Modifier.fillMaxWidth())
                     OutlinedTextField(
                         value = srcCidr,
                         onValueChange = { srcCidr = it },
-                        label = { Text("IP Source ou CIDR LAN/VLAN") },
+                        label = { Text("IP Source ou CIDR LAN/VLAN", maxLines = 1, overflow = TextOverflow.Ellipsis) },
                         singleLine = true,
                         textStyle = TextStyle(fontFamily = JetBrainsMonoFontFamily),
                         modifier = Modifier.fillMaxWidth()
@@ -469,8 +509,8 @@ fun MultiWanScreen(
                         }
                     }
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        OutlinedTextField(value = protocol, onValueChange = { protocol = it }, label = { Text("Protocole (opt: tcp/udp)") }, singleLine = true, modifier = Modifier.weight(1f))
-                        OutlinedTextField(value = dstPort, onValueChange = { dstPort = it }, label = { Text("Port (opt: 5060)") }, singleLine = true, modifier = Modifier.weight(1f))
+                        OutlinedTextField(value = protocol, onValueChange = { protocol = it }, label = { Text("Protocole (opt: tcp/udp)", maxLines = 1, overflow = TextOverflow.Ellipsis) }, singleLine = true, modifier = Modifier.weight(1f))
+                        OutlinedTextField(value = dstPort, onValueChange = { dstPort = it }, label = { Text("Port (opt: 5060)", maxLines = 1, overflow = TextOverflow.Ellipsis) }, singleLine = true, modifier = Modifier.weight(1f))
                     }
                 }
             },
@@ -490,7 +530,7 @@ fun MultiWanScreen(
                         }
                         showAddPbrDialog = false
                     },
-                    modifier = Modifier.height(48.dp)
+                    modifier = Modifier.heightIn(min = 48.dp)
                 ) { Text("Ajouter") }
             },
             dismissButton = { TextButton(onClick = { showAddPbrDialog = false }) { Text("Annuler") } }

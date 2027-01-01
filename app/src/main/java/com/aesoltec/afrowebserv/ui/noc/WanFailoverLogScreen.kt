@@ -12,6 +12,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -57,6 +58,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.aesoltec.afrowebserv.data.mikhmon.MikhmonSite
@@ -115,14 +117,13 @@ fun WanFailoverLogScreen(
             TopAppBar(
                 title = {
                     Column {
-                        Text("Journal Bascules & Failover", style = MaterialTheme.typography.titleLarge, color = Color.White)
+                        Text("Journal Bascules & Failover", style = MaterialTheme.typography.titleLarge, color = Color.White, maxLines = 1, overflow = TextOverflow.Ellipsis)
                         Text(
                             text = if (site.ip.isNotBlank()) "${site.name} (${site.ip}) · ${incidents.size} incident(s)"
                             else "Historique bascules WAN & rétablissements",
                             fontFamily = JetBrainsMonoFontFamily,
                             fontSize = 11.sp,
-                            color = Color.White.copy(alpha = 0.85f)
-                        )
+                            color = Color.White.copy(alpha = 0.85f), maxLines = 1, overflow = TextOverflow.Ellipsis)
                     }
                 },
                 navigationIcon = {
@@ -244,7 +245,7 @@ fun WanFailoverLogScreen(
                                 shape = RoundedCornerShape(12.dp),
                                 modifier = Modifier
                                     .weight(1f)
-                                    .height(48.dp)
+                                    .heightIn(min = 48.dp)
                                     .testTag("btn_simulate_failover_event")
                             ) {
                                 Icon(Icons.Default.PlayArrow, contentDescription = null, modifier = Modifier.size(18.dp))
@@ -267,7 +268,7 @@ fun WanFailoverLogScreen(
                                 shape = RoundedCornerShape(12.dp),
                                 modifier = Modifier
                                     .weight(1f)
-                                    .height(48.dp)
+                                    .heightIn(min = 48.dp)
                                     .testTag("btn_export_failover_csv")
                             ) {
                                 Icon(Icons.Default.Download, contentDescription = null, modifier = Modifier.size(18.dp))

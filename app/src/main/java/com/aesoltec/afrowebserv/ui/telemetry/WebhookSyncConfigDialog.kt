@@ -39,6 +39,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import com.aesoltec.afrowebserv.data.telemetry.FieldTelemetryHmacSigner
@@ -155,8 +156,8 @@ fun WebhookSyncConfigDialog(
                         urlText = it
                         validationError = null
                     },
-                    label = { Text("URL HTTPS du serveur NOC") },
-                    placeholder = { Text("https://noc.exemple.org/api/telemetry") },
+                    label = { Text("URL HTTPS du serveur NOC", maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                    placeholder = { Text("https://noc.exemple.org/api/telemetry", maxLines = 1, overflow = TextOverflow.Ellipsis) },
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth().testTag("input_webhook_url")
                 )
@@ -167,7 +168,7 @@ fun WebhookSyncConfigDialog(
                         secretText = it
                         validationError = null
                     },
-                    label = { Text("Secret de signature HMAC-SHA256") },
+                    label = { Text("Secret de signature HMAC-SHA256", maxLines = 1, overflow = TextOverflow.Ellipsis) },
                     singleLine = true,
                     visualTransformation = PasswordVisualTransformation(),
                     modifier = Modifier.fillMaxWidth().testTag("input_webhook_hmac_secret")
@@ -176,7 +177,7 @@ fun WebhookSyncConfigDialog(
                 OutlinedTextField(
                     value = bearerText,
                     onValueChange = { bearerText = it },
-                    label = { Text("Jeton Bearer (optionnel)") },
+                    label = { Text("Jeton Bearer (optionnel)", maxLines = 1, overflow = TextOverflow.Ellipsis) },
                     singleLine = true,
                     visualTransformation = PasswordVisualTransformation(),
                     modifier = Modifier.fillMaxWidth().testTag("input_webhook_bearer")

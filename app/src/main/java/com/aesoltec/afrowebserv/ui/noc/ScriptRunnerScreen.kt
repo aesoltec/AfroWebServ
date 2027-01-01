@@ -14,6 +14,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -66,6 +67,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -288,8 +290,8 @@ fun ScriptRunnerScreen(
             TopAppBar(
                 title = {
                     Column {
-                        Text("Scripts MikroTik (.rsc)", color = Color.White, style = MaterialTheme.typography.titleMedium)
-                        Text("${site.name} · ${site.ip}", color = Color.White.copy(alpha = 0.85f), fontFamily = JetBrainsMonoFontFamily, fontSize = 11.sp)
+                        Text("Scripts MikroTik (.rsc)", color = Color.White, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        Text("${site.name} · ${site.ip}", color = Color.White.copy(alpha = 0.85f), fontFamily = JetBrainsMonoFontFamily, fontSize = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     }
                 },
                 navigationIcon = {
@@ -339,7 +341,7 @@ fun ScriptRunnerScreen(
                                             },
                                             colors = ButtonDefaults.buttonColors(containerColor = AfroGreenPrimary),
                                             shape = RoundedCornerShape(10.dp),
-                                            modifier = Modifier.weight(1f).height(48.dp).testTag("btn_import_rsc_file")
+                                            modifier = Modifier.weight(1f).heightIn(min = 48.dp).testTag("btn_import_rsc_file")
                                         ) {
                                             Icon(Icons.Default.FileOpen, contentDescription = null, modifier = Modifier.size(18.dp))
                                             Spacer(modifier = Modifier.width(6.dp))
@@ -358,7 +360,7 @@ fun ScriptRunnerScreen(
                                                 statusBanner = "✓ Script sauvegardé dans votre coffre local."
                                             },
                                             shape = RoundedCornerShape(10.dp),
-                                            modifier = Modifier.height(48.dp)
+                                            modifier = Modifier.heightIn(min = 48.dp)
                                         ) {
                                             Icon(Icons.Default.BookmarkAdd, contentDescription = "Sauvegarder", modifier = Modifier.size(18.dp))
                                         }
@@ -368,7 +370,7 @@ fun ScriptRunnerScreen(
                                                 onExportScript(scriptText, "$safe.rsc")
                                             },
                                             shape = RoundedCornerShape(10.dp),
-                                            modifier = Modifier.height(48.dp)
+                                            modifier = Modifier.heightIn(min = 48.dp)
                                         ) {
                                             Icon(Icons.Default.Download, contentDescription = "Exporter", modifier = Modifier.size(18.dp))
                                         }
@@ -377,7 +379,7 @@ fun ScriptRunnerScreen(
                                     OutlinedTextField(
                                         value = scriptName,
                                         onValueChange = { scriptName = it },
-                                        label = { Text("Nom du script") },
+                                        label = { Text("Nom du script", maxLines = 1, overflow = TextOverflow.Ellipsis) },
                                         singleLine = true,
                                         modifier = Modifier.fillMaxWidth()
                                     )
@@ -385,7 +387,7 @@ fun ScriptRunnerScreen(
                                     OutlinedTextField(
                                         value = scriptText,
                                         onValueChange = { scriptText = it },
-                                        label = { Text("Contenu RouterOS (.rsc)") },
+                                        label = { Text("Contenu RouterOS (.rsc)", maxLines = 1, overflow = TextOverflow.Ellipsis) },
                                         textStyle = TextStyle(fontFamily = JetBrainsMonoFontFamily, fontSize = 11.sp, lineHeight = 16.sp),
                                         minLines = 6,
                                         maxLines = 14,
@@ -510,7 +512,7 @@ fun ScriptRunnerScreen(
                                         OutlinedTextField(
                                             value = ftpPortText,
                                             onValueChange = { ftpPortText = it.filter { c -> c.isDigit() } },
-                                            label = { Text("Port FTP du routeur (défaut 21)") },
+                                            label = { Text("Port FTP du routeur (défaut 21)", maxLines = 1, overflow = TextOverflow.Ellipsis) },
                                             singleLine = true,
                                             modifier = Modifier.fillMaxWidth()
                                         )
@@ -575,7 +577,7 @@ fun ScriptRunnerScreen(
                                             containerColor = if (analysis.riskLevel == ScriptRiskLevel.HIGH && !dryRun) AfroError else AfroGreenPrimary
                                         ),
                                         shape = RoundedCornerShape(12.dp),
-                                        modifier = Modifier.fillMaxWidth().height(48.dp).testTag("btn_execute_script")
+                                        modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("btn_execute_script")
                                     ) {
                                         if (isRunning) {
                                             CircularProgressIndicator(color = Color.White, modifier = Modifier.size(18.dp), strokeWidth = 2.dp)
@@ -633,7 +635,7 @@ fun ScriptRunnerScreen(
                                             },
                                             enabled = !isDisarmingRollback,
                                             colors = ButtonDefaults.buttonColors(containerColor = AfroGreenPrimary),
-                                            modifier = Modifier.fillMaxWidth().height(48.dp).testTag("btn_disarm_rollback")
+                                            modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("btn_disarm_rollback")
                                         ) {
                                             Text(
                                                 text = if (isDisarmingRollback) "Annulation en cours…" else "Confirmer & annuler l'auto-rollback",
@@ -735,7 +737,7 @@ fun ScriptRunnerScreen(
                                         auditEntries = emptyList()
                                     },
                                     shape = RoundedCornerShape(10.dp),
-                                    modifier = Modifier.fillMaxWidth().height(48.dp)
+                                    modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)
                                 ) {
                                     Text("Effacer l'historique d'audit")
                                 }
@@ -828,7 +830,7 @@ private fun ScriptTemplateCard(
             OutlinedButton(
                 onClick = onLoad,
                 shape = RoundedCornerShape(8.dp),
-                modifier = Modifier.fillMaxWidth().height(48.dp)
+                modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)
             ) {
                 Text("Charger dans l'éditeur", fontSize = 12.sp, fontWeight = FontWeight.Bold)
             }

@@ -19,6 +19,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
@@ -58,6 +59,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.aesoltec.afrowebserv.R
@@ -340,7 +342,7 @@ fun DetailScreenScaffold(
     Scaffold(
         topBar = {
             TopAppBar(
-                title = { Text(title, fontWeight = FontWeight.Bold) },
+                title = { Text(title, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis) },
                 navigationIcon = {
                     IconButton(onClick = onNavigateBack) {
                         Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Retour")
@@ -434,7 +436,7 @@ fun ServicesScreen(onNavigateBack: () -> Unit) {
                                 safeStartActivity(context, Intent(Intent.ACTION_VIEW, Uri.parse(url)))
                             },
                             colors = ButtonDefaults.buttonColors(containerColor = AfroGreenPrimary),
-                            modifier = Modifier.fillMaxWidth().height(48.dp)
+                            modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)
                         ) {
                             Text("Demander un devis (WhatsApp)")
                         }
@@ -493,7 +495,7 @@ fun ContactScreen(onNavigateBack: () -> Unit) {
                             safeStartActivity(context, Intent.createChooser(shareIntent, "Partager la fiche entreprise"))
                         },
                         colors = ButtonDefaults.buttonColors(containerColor = AfroGreenPrimary),
-                        modifier = Modifier.fillMaxWidth().height(48.dp)
+                        modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)
                     ) {
                         Icon(Icons.Default.Share, contentDescription = null, modifier = Modifier.size(18.dp))
                         Spacer(modifier = Modifier.width(8.dp))
@@ -509,7 +511,7 @@ fun ContactScreen(onNavigateBack: () -> Unit) {
 fun ActionBtn(label: String, onClick: () -> Unit) {
     OutlinedButton(
         onClick = onClick,
-        modifier = Modifier.fillMaxWidth().height(48.dp)
+        modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)
     ) {
         Text(label, color = AfroGreenPrimary, fontSize = 14.sp)
     }
@@ -638,7 +640,7 @@ fun LibresScreen(onNavigateBack: () -> Unit) {
                     safeStartActivity(context, Intent(Intent.ACTION_VIEW, Uri.parse("https://github.com/laksa19/mikhmonv3")))
                 },
                 colors = ButtonDefaults.buttonColors(containerColor = AfroGreenPrimary),
-                modifier = Modifier.fillMaxWidth().height(48.dp)
+                modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)
             ) {
                 Text("Voir Mikhmon sur GitHub")
             }

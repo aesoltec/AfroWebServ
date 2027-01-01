@@ -9,6 +9,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -44,6 +45,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
@@ -120,7 +122,7 @@ fun AppLockOverlay(
                             errorMsg = null
                         }
                     },
-                    label = { Text("Code PIN") },
+                    label = { Text("Code PIN", maxLines = 1, overflow = TextOverflow.Ellipsis) },
                     visualTransformation = PasswordVisualTransformation(),
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.NumberPassword),
                     singleLine = true,
@@ -166,7 +168,7 @@ fun AppLockOverlay(
                     enabled = lockoutSec <= 0L && pinInput.length >= 4 && !isVerifying,
                     colors = ButtonDefaults.buttonColors(containerColor = AfroGreenPrimary),
                     shape = RoundedCornerShape(12.dp),
-                    modifier = Modifier.fillMaxWidth().height(48.dp).testTag("applock_unlock_button")
+                    modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("applock_unlock_button")
                 ) {
                     if (isVerifying) {
                         CircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.dp, color = Color.White)
@@ -190,7 +192,7 @@ fun AppLockOverlay(
                             )
                         },
                         shape = RoundedCornerShape(12.dp),
-                        modifier = Modifier.fillMaxWidth().height(48.dp).testTag("applock_bio_button")
+                        modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("applock_bio_button")
                     ) {
                         Icon(Icons.Default.Fingerprint, contentDescription = null, modifier = Modifier.size(20.dp))
                         Spacer(modifier = Modifier.width(6.dp))
@@ -238,7 +240,7 @@ fun SecurityLockSettingsDialog(
                 OutlinedTextField(
                     value = newPin,
                     onValueChange = { if (it.length <= 6) newPin = it.filter { c -> c.isDigit() } },
-                    label = { Text(if (enabled) "Nouveau PIN (optionnel)" else "Choisir un code PIN (4-6 chiffres)") },
+                    label = { Text(if (enabled) "Nouveau PIN (optionnel)" else "Choisir un code PIN (4-6 chiffres)", maxLines = 1, overflow = TextOverflow.Ellipsis) },
                     visualTransformation = PasswordVisualTransformation(),
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.NumberPassword),
                     singleLine = true,

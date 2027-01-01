@@ -65,6 +65,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -169,8 +170,8 @@ fun BackupsTerminalScreen(
             TopAppBar(
                 title = {
                     Column {
-                        Text("Backups, Terminal & Watchdog", color = Color.White, style = MaterialTheme.typography.titleMedium)
-                        Text("${site.name} · ${site.ip}", color = Color.White.copy(alpha = 0.85f), fontFamily = JetBrainsMonoFontFamily, fontSize = 11.sp)
+                        Text("Backups, Terminal & Watchdog", color = Color.White, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        Text("${site.name} · ${site.ip}", color = Color.White.copy(alpha = 0.85f), fontFamily = JetBrainsMonoFontFamily, fontSize = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     }
                 },
                 navigationIcon = {
@@ -228,7 +229,7 @@ fun BackupsTerminalScreen(
                                 enabled = !isBackingUp,
                                 colors = ButtonDefaults.buttonColors(containerColor = AfroGreenPrimary),
                                 shape = RoundedCornerShape(12.dp),
-                                modifier = Modifier.fillMaxWidth().height(48.dp).testTag("btn_capture_snapshot")
+                                modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("btn_capture_snapshot")
                             ) {
                                 if (isBackingUp) {
                                     CircularProgressIndicator(color = Color.White, modifier = Modifier.size(18.dp), strokeWidth = 2.dp)
@@ -308,7 +309,7 @@ fun BackupsTerminalScreen(
                                             enabled = !isGeneratingReport,
                                             colors = ButtonDefaults.buttonColors(containerColor = AfroGreenPrimary),
                                             shape = RoundedCornerShape(10.dp),
-                                            modifier = Modifier.weight(1f).height(48.dp).testTag("btn_export_report_json")
+                                            modifier = Modifier.weight(1f).heightIn(min = 48.dp).testTag("btn_export_report_json")
                                         ) {
                                             if (isGeneratingReport) {
                                                 CircularProgressIndicator(color = Color.White, modifier = Modifier.size(16.dp), strokeWidth = 2.dp)
@@ -349,7 +350,7 @@ fun BackupsTerminalScreen(
                                             },
                                             enabled = !isGeneratingReport,
                                             shape = RoundedCornerShape(10.dp),
-                                            modifier = Modifier.weight(1f).height(48.dp).testTag("btn_export_report_csv")
+                                            modifier = Modifier.weight(1f).heightIn(min = 48.dp).testTag("btn_export_report_csv")
                                         ) {
                                             Icon(Icons.Default.TableChart, contentDescription = null, modifier = Modifier.size(18.dp))
                                             Spacer(modifier = Modifier.width(6.dp))
@@ -437,7 +438,7 @@ fun BackupsTerminalScreen(
                                         showDiffDialog = true
                                     },
                                     shape = RoundedCornerShape(12.dp),
-                                    modifier = Modifier.fillMaxWidth().height(48.dp)
+                                    modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)
                                 ) {
                                     Icon(Icons.AutoMirrored.Filled.CompareArrows, contentDescription = null, modifier = Modifier.size(18.dp))
                                     Spacer(modifier = Modifier.width(8.dp))
@@ -479,7 +480,7 @@ fun BackupsTerminalScreen(
                                                     onExportJson(json, "$baseName.json")
                                                 },
                                                 shape = RoundedCornerShape(8.dp),
-                                                modifier = Modifier.weight(1f).height(48.dp)
+                                                modifier = Modifier.weight(1f).heightIn(min = 48.dp)
                                             ) {
                                                 Icon(Icons.Default.DataObject, contentDescription = null, modifier = Modifier.size(16.dp))
                                                 Spacer(modifier = Modifier.width(4.dp))
@@ -491,7 +492,7 @@ fun BackupsTerminalScreen(
                                                     onExportCsv(csv, "$baseName.csv")
                                                 },
                                                 shape = RoundedCornerShape(8.dp),
-                                                modifier = Modifier.weight(1f).height(48.dp)
+                                                modifier = Modifier.weight(1f).heightIn(min = 48.dp)
                                             ) {
                                                 Icon(Icons.Default.TableChart, contentDescription = null, modifier = Modifier.size(16.dp))
                                                 Spacer(modifier = Modifier.width(4.dp))
@@ -530,7 +531,7 @@ fun BackupsTerminalScreen(
                             OutlinedTextField(
                                 value = cmdInput,
                                 onValueChange = { cmdInput = it },
-                                label = { Text("Commande API RouterOS (ex: /ip/address/print)") },
+                                label = { Text("Commande API RouterOS (ex: /ip/address/print)", maxLines = 1, overflow = TextOverflow.Ellipsis) },
                                 textStyle = TextStyle(fontFamily = JetBrainsMonoFontFamily, fontSize = 13.sp),
                                 singleLine = true,
                                 modifier = Modifier.fillMaxWidth()
@@ -544,7 +545,7 @@ fun BackupsTerminalScreen(
                                 enabled = !isRunningCmd,
                                 colors = ButtonDefaults.buttonColors(containerColor = AfroGreenPrimary),
                                 shape = RoundedCornerShape(12.dp),
-                                modifier = Modifier.fillMaxWidth().height(48.dp)
+                                modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)
                             ) {
                                 Icon(Icons.Default.Terminal, contentDescription = null, modifier = Modifier.size(18.dp))
                                 Spacer(modifier = Modifier.width(6.dp))
@@ -588,21 +589,21 @@ fun BackupsTerminalScreen(
                                         OutlinedTextField(
                                             value = cpuLimit,
                                             onValueChange = { cpuLimit = it },
-                                            label = { Text("Seuil CPU %") },
+                                            label = { Text("Seuil CPU %", maxLines = 1, overflow = TextOverflow.Ellipsis) },
                                             singleLine = true,
                                             modifier = Modifier.weight(1f)
                                         )
                                         OutlinedTextField(
                                             value = ramLimit,
                                             onValueChange = { ramLimit = it },
-                                            label = { Text("Seuil RAM %") },
+                                            label = { Text("Seuil RAM %", maxLines = 1, overflow = TextOverflow.Ellipsis) },
                                             singleLine = true,
                                             modifier = Modifier.weight(1f)
                                         )
                                         OutlinedTextField(
                                             value = intervalSec,
                                             onValueChange = { intervalSec = it },
-                                            label = { Text("Cycle (s)") },
+                                            label = { Text("Cycle (s)", maxLines = 1, overflow = TextOverflow.Ellipsis) },
                                             singleLine = true,
                                             modifier = Modifier.weight(1f)
                                         )
@@ -626,7 +627,7 @@ fun BackupsTerminalScreen(
                                             },
                                             colors = ButtonDefaults.buttonColors(containerColor = if (wdActive) AfroError else AfroGreenPrimary),
                                             shape = RoundedCornerShape(12.dp),
-                                            modifier = Modifier.weight(1f).height(48.dp)
+                                            modifier = Modifier.weight(1f).heightIn(min = 48.dp)
                                         ) {
                                             Icon(if (wdActive) Icons.Default.Stop else Icons.Default.PlayArrow, contentDescription = null)
                                             Spacer(modifier = Modifier.width(6.dp))
@@ -638,7 +639,7 @@ fun BackupsTerminalScreen(
                                                 alerts = emptyList()
                                             },
                                             shape = RoundedCornerShape(12.dp),
-                                            modifier = Modifier.height(48.dp)
+                                            modifier = Modifier.heightIn(min = 48.dp)
                                         ) {
                                             Text("Vider")
                                         }

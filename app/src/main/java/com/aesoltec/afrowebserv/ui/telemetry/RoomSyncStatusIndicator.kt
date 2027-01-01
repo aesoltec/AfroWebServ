@@ -27,6 +27,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -434,7 +435,7 @@ fun RoomSyncStatusCard(
                     shape = RoundedCornerShape(12.dp),
                     modifier = Modifier
                         .weight(1.2f)
-                        .height(48.dp)
+                        .heightIn(min = 48.dp)
                         .testTag("btn_room_sync_now")
                 ) {
                     if (isExporting) {
@@ -463,7 +464,7 @@ fun RoomSyncStatusCard(
                     shape = RoundedCornerShape(12.dp),
                     modifier = Modifier
                         .weight(1f)
-                        .height(48.dp)
+                        .heightIn(min = 48.dp)
                         .testTag("btn_room_sync_view_log")
                 ) {
                     Icon(Icons.AutoMirrored.Filled.OpenInNew, contentDescription = null, modifier = Modifier.size(16.dp))
@@ -481,7 +482,7 @@ fun RoomSyncStatusCard(
                 shape = RoundedCornerShape(12.dp),
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(48.dp)
+                    .heightIn(min = 48.dp)
                     .testTag("btn_room_sync_webhook")
             ) {
                 Icon(Icons.Default.CloudUpload, contentDescription = null, modifier = Modifier.size(16.dp))

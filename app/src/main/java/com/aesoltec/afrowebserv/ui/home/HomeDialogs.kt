@@ -37,6 +37,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -115,7 +116,7 @@ internal fun BackupVaultDialog(
                 OutlinedTextField(
                     value = backupPassword,
                     onValueChange = { backupPassword = it },
-                    label = { Text("Mot de passe") },
+                    label = { Text("Mot de passe", maxLines = 1, overflow = TextOverflow.Ellipsis) },
                     visualTransformation = PasswordVisualTransformation(),
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth().testTag("input_backup_password")
@@ -160,7 +161,7 @@ internal fun RestoreVaultDialog(
                 OutlinedTextField(
                     value = restorePassword,
                     onValueChange = { restorePassword = it },
-                    label = { Text("Mot de passe") },
+                    label = { Text("Mot de passe", maxLines = 1, overflow = TextOverflow.Ellipsis) },
                     visualTransformation = PasswordVisualTransformation(),
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth().testTag("input_restore_password")
@@ -204,17 +205,17 @@ internal fun EditRouterDialog(
         title = { Text(if (isNew) "Ajouter un routeur MikroTik" else "Configurer ${initialSite.name}") },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                OutlinedTextField(value = name, onValueChange = { name = it }, label = { Text("Nom du site") }, singleLine = true)
+                OutlinedTextField(value = name, onValueChange = { name = it }, label = { Text("Nom du site", maxLines = 1, overflow = TextOverflow.Ellipsis) }, singleLine = true)
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     OutlinedTextField(
                         value = ip,
                         onValueChange = { ip = it },
-                        label = { Text("IP / Hôte libre") },
-                        placeholder = { Text("ex: 10.0.3.1 ou hôte") },
+                        label = { Text("IP / Hôte libre", maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                        placeholder = { Text("ex: 10.0.3.1 ou hôte", maxLines = 1, overflow = TextOverflow.Ellipsis) },
                         singleLine = true,
                         modifier = Modifier.weight(2f)
                     )
-                    OutlinedTextField(value = port, onValueChange = { port = it.filter { c -> c.isDigit() } }, label = { Text("Port API") }, singleLine = true, modifier = Modifier.weight(1f))
+                    OutlinedTextField(value = port, onValueChange = { port = it.filter { c -> c.isDigit() } }, label = { Text("Port API", maxLines = 1, overflow = TextOverflow.Ellipsis) }, singleLine = true, modifier = Modifier.weight(1f))
                 }
                 FilterChip(
                     selected = useTls,
@@ -234,20 +235,20 @@ internal fun EditRouterDialog(
                     )
                 }
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    OutlinedTextField(value = user, onValueChange = { user = it }, label = { Text("Utilisateur API") }, singleLine = true, modifier = Modifier.weight(1f))
+                    OutlinedTextField(value = user, onValueChange = { user = it }, label = { Text("Utilisateur API", maxLines = 1, overflow = TextOverflow.Ellipsis) }, singleLine = true, modifier = Modifier.weight(1f))
                     OutlinedTextField(
                         value = pass,
                         onValueChange = { pass = it },
-                        label = { Text("Mot de passe") },
+                        label = { Text("Mot de passe", maxLines = 1, overflow = TextOverflow.Ellipsis) },
                         visualTransformation = PasswordVisualTransformation(),
                         singleLine = true,
                         modifier = Modifier.weight(1f)
                     )
                 }
-                OutlinedTextField(value = hotspotName, onValueChange = { hotspotName = it }, label = { Text("Nom du Hotspot") }, singleLine = true)
+                OutlinedTextField(value = hotspotName, onValueChange = { hotspotName = it }, label = { Text("Nom du Hotspot", maxLines = 1, overflow = TextOverflow.Ellipsis) }, singleLine = true)
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    OutlinedTextField(value = dnsName, onValueChange = { dnsName = it }, label = { Text("DNS Portail") }, singleLine = true, modifier = Modifier.weight(2f))
-                    OutlinedTextField(value = currency, onValueChange = { currency = it }, label = { Text("Devise") }, singleLine = true, modifier = Modifier.weight(1f))
+                    OutlinedTextField(value = dnsName, onValueChange = { dnsName = it }, label = { Text("DNS Portail", maxLines = 1, overflow = TextOverflow.Ellipsis) }, singleLine = true, modifier = Modifier.weight(2f))
+                    OutlinedTextField(value = currency, onValueChange = { currency = it }, label = { Text("Devise", maxLines = 1, overflow = TextOverflow.Ellipsis) }, singleLine = true, modifier = Modifier.weight(1f))
                 }
             }
         },
@@ -322,14 +323,14 @@ internal fun VoucherPrintDialog(
                     }
                 }
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    OutlinedTextField(value = prefix, onValueChange = { prefix = it }, label = { Text("Préfixe") }, singleLine = true, modifier = Modifier.weight(1f))
-                    OutlinedTextField(value = countText, onValueChange = { countText = it }, label = { Text("Quantité") }, singleLine = true, modifier = Modifier.weight(1f))
+                    OutlinedTextField(value = prefix, onValueChange = { prefix = it }, label = { Text("Préfixe", maxLines = 1, overflow = TextOverflow.Ellipsis) }, singleLine = true, modifier = Modifier.weight(1f))
+                    OutlinedTextField(value = countText, onValueChange = { countText = it }, label = { Text("Quantité", maxLines = 1, overflow = TextOverflow.Ellipsis) }, singleLine = true, modifier = Modifier.weight(1f))
                 }
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    OutlinedTextField(value = uptime, onValueChange = { uptime = it }, label = { Text("Validité") }, singleLine = true, modifier = Modifier.weight(1f))
-                    OutlinedTextField(value = priceLabel, onValueChange = { priceLabel = it }, label = { Text("Tarif affiché") }, singleLine = true, modifier = Modifier.weight(1f))
+                    OutlinedTextField(value = uptime, onValueChange = { uptime = it }, label = { Text("Validité", maxLines = 1, overflow = TextOverflow.Ellipsis) }, singleLine = true, modifier = Modifier.weight(1f))
+                    OutlinedTextField(value = priceLabel, onValueChange = { priceLabel = it }, label = { Text("Tarif affiché", maxLines = 1, overflow = TextOverflow.Ellipsis) }, singleLine = true, modifier = Modifier.weight(1f))
                 }
-                OutlinedTextField(value = profile, onValueChange = { profile = it }, label = { Text("Profil Hotspot") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                OutlinedTextField(value = profile, onValueChange = { profile = it }, label = { Text("Profil Hotspot", maxLines = 1, overflow = TextOverflow.Ellipsis) }, singleLine = true, modifier = Modifier.fillMaxWidth())
 
                 Text("Format d'impression :", style = MaterialTheme.typography.labelMedium, color = AfroTextMuted)
                 Row(

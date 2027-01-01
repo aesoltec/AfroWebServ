@@ -11,6 +11,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -40,6 +41,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.aesoltec.afrowebserv.data.security.assessment.HashStrengthRating
@@ -97,7 +99,7 @@ internal fun DefensiveBatchOneTab(
                     OutlinedTextField(
                         value = uiState.passiveDomainInput,
                         onValueChange = onPassiveDomainChange,
-                        label = { Text("Domaine autorisé (ex: example.org)") },
+                        label = { Text("Domaine autorisé (ex: example.org)", maxLines = 1, overflow = TextOverflow.Ellipsis) },
                         singleLine = true,
                         modifier = Modifier
                             .fillMaxWidth()
@@ -110,7 +112,7 @@ internal fun DefensiveBatchOneTab(
                         colors = ButtonDefaults.buttonColors(containerColor = AfroGreenPrimary),
                         modifier = Modifier
                             .fillMaxWidth()
-                            .height(48.dp)
+                            .heightIn(min = 48.dp)
                             .testTag("def10_discover_btn")
                     ) {
                         if (uiState.isPassiveReconRunning) {
@@ -185,7 +187,7 @@ internal fun DefensiveBatchOneTab(
                     OutlinedTextField(
                         value = uiState.hygieneUrlInput,
                         onValueChange = onHygieneUrlChange,
-                        label = { Text("URL autorisée (ex: https://192.168.1.1)") },
+                        label = { Text("URL autorisée (ex: https://192.168.1.1)", maxLines = 1, overflow = TextOverflow.Ellipsis) },
                         singleLine = true,
                         modifier = Modifier
                             .fillMaxWidth()
@@ -198,7 +200,7 @@ internal fun DefensiveBatchOneTab(
                         colors = ButtonDefaults.buttonColors(containerColor = AfroInfo),
                         modifier = Modifier
                             .fillMaxWidth()
-                            .height(48.dp)
+                            .heightIn(min = 48.dp)
                             .testTag("def11_audit_btn")
                     ) {
                         if (uiState.isHygieneAuditRunning) {
@@ -292,7 +294,7 @@ internal fun DefensiveBatchOneTab(
                     OutlinedTextField(
                         value = uiState.hardeningConfigInput,
                         onValueChange = onHardeningInputChange,
-                        label = { Text("Coller un export de configuration (analyse 100% locale)") },
+                        label = { Text("Coller un export de configuration (analyse 100% locale)", maxLines = 1, overflow = TextOverflow.Ellipsis) },
                         minLines = 3,
                         maxLines = 6,
                         modifier = Modifier
@@ -305,7 +307,7 @@ internal fun DefensiveBatchOneTab(
                             onClick = onImportHardeningFile,
                             modifier = Modifier
                                 .weight(1f)
-                                .height(48.dp)
+                                .heightIn(min = 48.dp)
                                 .testTag("def12_import_btn")
                         ) {
                             Icon(Icons.Default.FileOpen, contentDescription = "Importer fichier config", modifier = Modifier.size(18.dp))
@@ -317,7 +319,7 @@ internal fun DefensiveBatchOneTab(
                             colors = ButtonDefaults.buttonColors(containerColor = AfroGreenPrimary),
                             modifier = Modifier
                                 .weight(1f)
-                                .height(48.dp)
+                                .heightIn(min = 48.dp)
                                 .testTag("def12_analyze_btn")
                         ) {
                             Icon(Icons.Default.Security, contentDescription = "Analyser durcissement", modifier = Modifier.size(18.dp))
@@ -396,7 +398,7 @@ internal fun DefensiveBatchOneTab(
                     OutlinedTextField(
                         value = uiState.hashAuditInput,
                         onValueChange = onHashInputChange,
-                        label = { Text("Coller un hash ou préfixe (\$argon2id\$, \$2y\$, MD5, SHA-1...)") },
+                        label = { Text("Coller un hash ou préfixe (\$argon2id\$, \$2y\$, MD5, SHA-1...)", maxLines = 1, overflow = TextOverflow.Ellipsis) },
                         singleLine = true,
                         modifier = Modifier
                             .fillMaxWidth()
@@ -407,7 +409,7 @@ internal fun DefensiveBatchOneTab(
                         onClick = onInspectHash,
                         modifier = Modifier
                             .fillMaxWidth()
-                            .height(48.dp)
+                            .heightIn(min = 48.dp)
                             .testTag("def13_inspect_btn")
                     ) {
                         Text("Vérifier la conformité")

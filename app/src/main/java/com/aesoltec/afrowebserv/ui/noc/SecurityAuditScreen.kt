@@ -11,6 +11,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -56,6 +57,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.aesoltec.afrowebserv.data.mikhmon.MikhmonSite
@@ -151,8 +153,8 @@ fun SecurityAuditScreen(
             TopAppBar(
                 title = {
                     Column {
-                        Text("Sécurité & Dépannage", color = Color.White, style = MaterialTheme.typography.titleLarge)
-                        Text("${site.name} · ${site.ip}", color = Color.White.copy(alpha = 0.85f), fontFamily = JetBrainsMonoFontFamily, fontSize = 11.sp)
+                        Text("Sécurité & Dépannage", color = Color.White, style = MaterialTheme.typography.titleLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        Text("${site.name} · ${site.ip}", color = Color.White.copy(alpha = 0.85f), fontFamily = JetBrainsMonoFontFamily, fontSize = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     }
                 },
                 navigationIcon = {
@@ -203,7 +205,7 @@ fun SecurityAuditScreen(
                                 enabled = !isBusy,
                                 colors = ButtonDefaults.buttonColors(containerColor = AfroGreenPrimary),
                                 shape = RoundedCornerShape(12.dp),
-                                modifier = Modifier.fillMaxWidth().height(48.dp)
+                                modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)
                             ) {
                                 if (isBusy) {
                                     CircularProgressIndicator(color = Color.White, modifier = Modifier.size(18.dp), strokeWidth = 2.dp)
@@ -300,7 +302,7 @@ fun SecurityAuditScreen(
                                                     onClick = { applyQuickFix(check.fixCommand, check.fixLabel) { runAudit() } },
                                                     enabled = !isBusy,
                                                     shape = RoundedCornerShape(10.dp),
-                                                    modifier = Modifier.height(48.dp)
+                                                    modifier = Modifier.heightIn(min = 48.dp)
                                                 ) {
                                                     Icon(Icons.Default.Build, contentDescription = null, modifier = Modifier.size(16.dp))
                                                     Spacer(modifier = Modifier.width(6.dp))
@@ -321,7 +323,7 @@ fun SecurityAuditScreen(
                                 enabled = !isBusy,
                                 colors = ButtonDefaults.buttonColors(containerColor = AfroGreenPrimary),
                                 shape = RoundedCornerShape(12.dp),
-                                modifier = Modifier.fillMaxWidth().height(48.dp)
+                                modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)
                             ) {
                                 if (isBusy) {
                                     CircularProgressIndicator(color = Color.White, modifier = Modifier.size(18.dp), strokeWidth = 2.dp)
@@ -370,7 +372,7 @@ fun SecurityAuditScreen(
                                                 enabled = !isBusy,
                                                 colors = ButtonDefaults.buttonColors(containerColor = AfroGreenPrimary),
                                                 shape = RoundedCornerShape(10.dp),
-                                                modifier = Modifier.height(48.dp)
+                                                modifier = Modifier.heightIn(min = 48.dp)
                                             ) {
                                                 Text(st.fixLabel, fontSize = 12.sp)
                                             }
@@ -388,7 +390,7 @@ fun SecurityAuditScreen(
                                 enabled = !isBusy,
                                 colors = ButtonDefaults.buttonColors(containerColor = AfroGreenPrimary),
                                 shape = RoundedCornerShape(12.dp),
-                                modifier = Modifier.fillMaxWidth().height(48.dp)
+                                modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)
                             ) {
                                 if (isBusy) {
                                     CircularProgressIndicator(color = Color.White, modifier = Modifier.size(18.dp), strokeWidth = 2.dp)
@@ -430,7 +432,7 @@ fun SecurityAuditScreen(
                                                 onClick = { applyQuickFix(item.actionCommand, item.actionLabel) { runAnomalies() } },
                                                 enabled = !isBusy,
                                                 shape = RoundedCornerShape(10.dp),
-                                                modifier = Modifier.height(48.dp)
+                                                modifier = Modifier.heightIn(min = 48.dp)
                                             ) {
                                                 Text(item.actionLabel, fontSize = 12.sp)
                                             }

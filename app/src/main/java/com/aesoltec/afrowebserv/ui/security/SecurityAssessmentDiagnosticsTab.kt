@@ -9,6 +9,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -41,6 +42,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.aesoltec.afrowebserv.data.security.assessment.PcapInspectorEngine
@@ -95,14 +97,14 @@ internal fun SocketsAndPcapTab(
                         OutlinedTextField(
                             value = uiState.socketHost,
                             onValueChange = { onSocketFieldsChange(it, uiState.socketPort, uiState.socketProto, uiState.socketPayload, uiState.socketHexMode) },
-                            label = { Text("IP / Hôte") },
+                            label = { Text("IP / Hôte", maxLines = 1, overflow = TextOverflow.Ellipsis) },
                             singleLine = true,
                             modifier = Modifier.weight(1f).testTag("diag_socket_host")
                         )
                         OutlinedTextField(
                             value = uiState.socketPort,
                             onValueChange = { onSocketFieldsChange(uiState.socketHost, it, uiState.socketProto, uiState.socketPayload, uiState.socketHexMode) },
-                            label = { Text("Port") },
+                            label = { Text("Port", maxLines = 1, overflow = TextOverflow.Ellipsis) },
                             singleLine = true,
                             modifier = Modifier.width(96.dp).testTag("diag_socket_port")
                         )
@@ -125,7 +127,7 @@ internal fun SocketsAndPcapTab(
                     OutlinedTextField(
                         value = uiState.socketPayload,
                         onValueChange = { onSocketFieldsChange(uiState.socketHost, uiState.socketPort, uiState.socketProto, it, uiState.socketHexMode) },
-                        label = { Text(if (uiState.socketHexMode) "Octets hex (ex: 00 01 00 00)" else "Charge diagnostique (ex: HEAD / HTTP/1.0\\r\\n\\r\\n)") },
+                        label = { Text(if (uiState.socketHexMode) "Octets hex (ex: 00 01 00 00)" else "Charge diagnostique (ex: HEAD / HTTP/1.0\\r\\n\\r\\n)", maxLines = 1, overflow = TextOverflow.Ellipsis) },
                         maxLines = 3,
                         modifier = Modifier.fillMaxWidth().testTag("diag_socket_payload")
                     )
@@ -133,7 +135,7 @@ internal fun SocketsAndPcapTab(
                         onClick = onRunSocketExchange,
                         enabled = !uiState.isProbingSocket && uiState.socketHost.isNotBlank(),
                         colors = ButtonDefaults.buttonColors(containerColor = AfroGreenPrimary),
-                        modifier = Modifier.fillMaxWidth().height(48.dp).testTag("btn_run_socket_exchange")
+                        modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("btn_run_socket_exchange")
                     ) {
                         if (uiState.isProbingSocket) {
                             CircularProgressIndicator(modifier = Modifier.size(18.dp), color = Color.White, strokeWidth = 2.dp)
@@ -166,10 +168,10 @@ internal fun SocketsAndPcapTab(
                                         Text("HEX: ${res.responseHex}", fontFamily = JetBrainsMonoFontFamily, fontSize = 10.sp, color = AfroTextMuted)
                                     }
                                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                        OutlinedButton(onClick = onInspectSocketAsPcap, modifier = Modifier.weight(1f).height(48.dp)) {
+                                        OutlinedButton(onClick = onInspectSocketAsPcap, modifier = Modifier.weight(1f).heightIn(min = 48.dp)) {
                                             Text("Disséquer PCAP", fontSize = 11.sp)
                                         }
-                                        OutlinedButton(onClick = onExportSocketPcap, modifier = Modifier.weight(1f).height(48.dp)) {
+                                        OutlinedButton(onClick = onExportSocketPcap, modifier = Modifier.weight(1f).heightIn(min = 48.dp)) {
                                             Icon(Icons.Default.Save, contentDescription = null, modifier = Modifier.size(14.dp))
                                             Spacer(Modifier.width(4.dp))
                                             Text("Sauver .pcap", fontSize = 11.sp)
@@ -186,14 +188,14 @@ internal fun SocketsAndPcapTab(
                         OutlinedTextField(
                             value = uiState.tcpListenPort,
                             onValueChange = onListenPortChange,
-                            label = { Text("Port local") },
+                            label = { Text("Port local", maxLines = 1, overflow = TextOverflow.Ellipsis) },
                             singleLine = true,
                             modifier = Modifier.width(120.dp)
                         )
                         OutlinedButton(
                             onClick = onStartTcpListener,
                             enabled = !uiState.isListeningTcp,
-                            modifier = Modifier.weight(1f).height(48.dp).testTag("btn_start_tcp_listener")
+                            modifier = Modifier.weight(1f).heightIn(min = 48.dp).testTag("btn_start_tcp_listener")
                         ) {
                             Text(if (uiState.isListeningTcp) "En écoute (15s)..." else "Écouter 1 connexion")
                         }
@@ -230,7 +232,7 @@ internal fun SocketsAndPcapTab(
                             onClick = onImportPcapFile,
                             enabled = !uiState.isParsingPcap,
                             colors = ButtonDefaults.buttonColors(containerColor = AfroInfo),
-                            modifier = Modifier.weight(1f).height(48.dp).testTag("btn_import_pcap")
+                            modifier = Modifier.weight(1f).heightIn(min = 48.dp).testTag("btn_import_pcap")
                         ) {
                             Icon(Icons.Default.FileOpen, contentDescription = null, modifier = Modifier.size(18.dp))
                             Spacer(Modifier.width(6.dp))
@@ -239,7 +241,7 @@ internal fun SocketsAndPcapTab(
                         if (uiState.lastCapturedPcapBytes.isNotEmpty()) {
                             OutlinedButton(
                                 onClick = onExportSocketPcap,
-                                modifier = Modifier.weight(1f).height(48.dp).testTag("btn_save_active_pcap")
+                                modifier = Modifier.weight(1f).heightIn(min = 48.dp).testTag("btn_save_active_pcap")
                             ) {
                                 Icon(Icons.Default.Save, contentDescription = null, modifier = Modifier.size(16.dp))
                                 Spacer(Modifier.width(6.dp))
@@ -289,7 +291,7 @@ internal fun SocketsAndPcapTab(
                         OutlinedTextField(
                             value = uiState.pcapQueryFilter,
                             onValueChange = { onPcapFilterChange(uiState.pcapProtocolFilter, it) },
-                            label = { Text("Filtrer par IP, port ou mot-clé HTTP/DNS") },
+                            label = { Text("Filtrer par IP, port ou mot-clé HTTP/DNS", maxLines = 1, overflow = TextOverflow.Ellipsis) },
                             singleLine = true,
                             modifier = Modifier.fillMaxWidth().testTag("pcap_query_filter")
                         )
@@ -301,7 +303,7 @@ internal fun SocketsAndPcapTab(
                         }
                         OutlinedButton(
                             onClick = onExportPcapCsv,
-                            modifier = Modifier.fillMaxWidth().height(48.dp).testTag("btn_export_pcap_csv")
+                            modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("btn_export_pcap_csv")
                         ) {
                             Icon(Icons.Default.Download, contentDescription = null, modifier = Modifier.size(16.dp))
                             Spacer(Modifier.width(6.dp))

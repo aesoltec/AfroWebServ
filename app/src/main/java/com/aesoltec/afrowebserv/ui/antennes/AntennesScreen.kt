@@ -10,6 +10,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -54,6 +55,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.aesoltec.afrowebserv.data.mikhmon.MikhmonRepository
@@ -103,7 +105,7 @@ fun AntennesScreen(
     Scaffold(
         topBar = {
             TopAppBar(
-                title = { Text("Antennes & Points d'accès", fontWeight = FontWeight.Bold) },
+                title = { Text("Antennes & Points d'accès", fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis) },
                 navigationIcon = {
                     IconButton(onClick = onNavigateBack, modifier = Modifier.testTag("btn_antennes_back")) {
                         Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Retour")
@@ -138,7 +140,7 @@ fun AntennesScreen(
                     },
                     colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF1565C0)),
                     shape = RoundedCornerShape(16.dp),
-                    modifier = Modifier.fillMaxWidth().height(56.dp).testTag("btn_detect_antennas")
+                    modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp).testTag("btn_detect_antennas")
                 ) {
                     if (isDetecting) {
                         CircularProgressIndicator(color = Color.White, modifier = Modifier.size(22.dp), strokeWidth = 2.dp)
@@ -165,7 +167,7 @@ fun AntennesScreen(
                     },
                     colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF6A1B9A)),
                     shape = RoundedCornerShape(16.dp),
-                    modifier = Modifier.fillMaxWidth().height(56.dp).testTag("btn_fleet_antennas")
+                    modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp).testTag("btn_fleet_antennas")
                 ) {
                     if (isCheckingFleet) {
                         CircularProgressIndicator(color = Color.White, modifier = Modifier.size(22.dp), strokeWidth = 2.dp)
@@ -246,7 +248,7 @@ fun AntennesScreen(
                     },
                     colors = ButtonDefaults.buttonColors(containerColor = AfroGreenPrimary),
                     shape = RoundedCornerShape(16.dp),
-                    modifier = Modifier.fillMaxWidth().height(56.dp).testTag("btn_radio_align_monitor")
+                    modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp).testTag("btn_radio_align_monitor")
                 ) {
                     if (isReadingRadio) {
                         CircularProgressIndicator(color = Color.White, modifier = Modifier.size(22.dp), strokeWidth = 2.dp)
@@ -266,7 +268,7 @@ fun AntennesScreen(
                     onClick = onOpenAlignmentDiagnostics,
                     colors = ButtonDefaults.buttonColors(containerColor = AfroGoldSecondary),
                     shape = RoundedCornerShape(16.dp),
-                    modifier = Modifier.fillMaxWidth().height(56.dp).testTag("btn_open_alignment_diagnostics")
+                    modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp).testTag("btn_open_alignment_diagnostics")
                 ) {
                     Icon(Icons.Default.GraphicEq, contentDescription = null, modifier = Modifier.size(20.dp))
                     Spacer(modifier = Modifier.width(8.dp))
@@ -332,7 +334,7 @@ fun AntennesScreen(
                                 },
                                 shape = RoundedCornerShape(10.dp),
                                 colors = ButtonDefaults.buttonColors(containerColor = AfroGreenPrimary),
-                                modifier = Modifier.weight(1f).height(48.dp)
+                                modifier = Modifier.weight(1f).heightIn(min = 48.dp)
                             ) {
                                 Text("Ouvrir", fontSize = 13.sp)
                             }
@@ -342,7 +344,7 @@ fun AntennesScreen(
                                     engine.saveToFleet(brand.defaultIp, brand.name)
                                 },
                                 shape = RoundedCornerShape(10.dp),
-                                modifier = Modifier.weight(1f).height(48.dp)
+                                modifier = Modifier.weight(1f).heightIn(min = 48.dp)
                             ) {
                                 Text("+ Parc", fontSize = 13.sp)
                             }
@@ -354,7 +356,7 @@ fun AntennesScreen(
                                 onClick = { showMikrotikApDialog = true },
                                 shape = RoundedCornerShape(10.dp),
                                 colors = ButtonDefaults.buttonColors(containerColor = AfroGoldSecondary),
-                                modifier = Modifier.fillMaxWidth().height(48.dp)
+                                modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)
                             ) {
                                 Icon(Icons.Default.Router, contentDescription = null, modifier = Modifier.size(18.dp))
                                 Spacer(modifier = Modifier.width(6.dp))
@@ -499,11 +501,11 @@ fun AntennesScreen(
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     Text("Générer la configuration transparente pour relier ce MikroTik à votre routeur principal :", fontSize = 13.sp)
-                    OutlinedTextField(value = apName, onValueChange = { apName = it }, label = { Text("Nom de l'antenne") }, singleLine = true)
-                    OutlinedTextField(value = apSsid, onValueChange = { apSsid = it }, label = { Text("SSID Wi-Fi") }, singleLine = true)
-                    OutlinedTextField(value = apKey, onValueChange = { apKey = it }, label = { Text("Clé Wi-Fi (vide = ouvert)") }, singleLine = true)
-                    OutlinedTextField(value = apFixedIp, onValueChange = { apFixedIp = it }, label = { Text("IP fixe sur le pont") }, singleLine = true)
-                    OutlinedTextField(value = apGateway, onValueChange = { apGateway = it }, label = { Text("Passerelle") }, singleLine = true)
+                    OutlinedTextField(value = apName, onValueChange = { apName = it }, label = { Text("Nom de l'antenne", maxLines = 1, overflow = TextOverflow.Ellipsis) }, singleLine = true)
+                    OutlinedTextField(value = apSsid, onValueChange = { apSsid = it }, label = { Text("SSID Wi-Fi", maxLines = 1, overflow = TextOverflow.Ellipsis) }, singleLine = true)
+                    OutlinedTextField(value = apKey, onValueChange = { apKey = it }, label = { Text("Clé Wi-Fi (vide = ouvert)", maxLines = 1, overflow = TextOverflow.Ellipsis) }, singleLine = true)
+                    OutlinedTextField(value = apFixedIp, onValueChange = { apFixedIp = it }, label = { Text("IP fixe sur le pont", maxLines = 1, overflow = TextOverflow.Ellipsis) }, singleLine = true)
+                    OutlinedTextField(value = apGateway, onValueChange = { apGateway = it }, label = { Text("Passerelle", maxLines = 1, overflow = TextOverflow.Ellipsis) }, singleLine = true)
                 }
             },
             confirmButton = {

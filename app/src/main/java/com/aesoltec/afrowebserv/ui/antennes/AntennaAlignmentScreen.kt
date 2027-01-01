@@ -16,6 +16,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -33,6 +34,7 @@ import androidx.compose.material.icons.filled.GraphicEq
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.material.icons.filled.Contrast
+import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.PictureAsPdf
 import androidx.compose.material.icons.filled.PlayArrow
@@ -48,6 +50,8 @@ import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.Checkbox
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
@@ -102,6 +106,8 @@ import com.aesoltec.afrowebserv.data.network.AntennaAlignmentEngine
 import com.aesoltec.afrowebserv.data.network.AntennaInstallationPdfGenerator
 import com.aesoltec.afrowebserv.data.network.AntennaReportInput
 import com.aesoltec.afrowebserv.data.network.AntennaReportSummary
+import com.aesoltec.afrowebserv.data.network.NetsUtil
+import com.aesoltec.afrowebserv.data.network.PingHeatmapEngine
 import com.aesoltec.afrowebserv.data.network.PtPLinkResult
 import com.aesoltec.afrowebserv.data.network.RadioLinkReading
 import com.aesoltec.afrowebserv.data.network.SignalSampleSnapshot
@@ -433,11 +439,23 @@ fun AntennaAlignmentScreen(
                     while (signalHistory.size > 40) {
                         signalHistory.removeAt(0)
                     }
+                    val probeTarget = when (sourceMode) {
+                        SignalSourceMode.MIKROTIK_RADIO -> selectedSite?.ip?.trim().orEmpty()
+                        SignalSourceMode.SNMP_CPE -> snmpHost.trim()
+                        SignalSourceMode.DEVICE_WIFI -> NetsUtil.getSuggestedRouterIp().orEmpty()
+                    }
+                    val probeSample = if (probeTarget.isNotBlank()) {
+                        PingHeatmapEngine.probeHostOnce(probeTarget)
+                    } else {
+                        null
+                    }
                     sampleHistory.add(
                         RadioSamplePoint(
                             rssiDbm = nextReading.rssiDbm,
                             snrDb = nextReading.snrDb,
-                            ccqPercent = nextReading.effectiveCcq
+                            ccqPercent = nextReading.effectiveCcq,
+                            rttMs = probeSample?.latencyMs,
+                            packetLost = probeSample != null && !probeSample.reachable
                         )
                     )
                     while (sampleHistory.size > 60) {
@@ -466,6 +484,8 @@ fun AntennaAlignmentScreen(
 
     val palette = LocalAfroPalette.current
 
+    var showTopBarMenu by remember { mutableStateOf(false) }
+
     Scaffold(
         containerColor = palette.background,
         topBar = {
@@ -473,15 +493,18 @@ fun AntennaAlignmentScreen(
                 title = {
                     Column {
                         Text(
-                            text = "Alignement & Signal Radio",
+                            text = "Alignement Radio",
                             color = Color.White,
                             style = MaterialTheme.typography.titleLarge,
-                            maxLines = 1
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
                         )
                         Text(
-                            text = if (isLive) "Mesure temps réel · Bip acoustique & journal" else "Mesure en pause",
+                            text = if (isLive) "Temps réel · Bip & journal" else "Mesure en pause",
                             color = if (palette.isAmoledSunlight) palette.textMuted else Color.White.copy(alpha = 0.85f),
-                            style = MaterialTheme.typography.labelMedium
+                            style = MaterialTheme.typography.labelMedium,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
                         )
                     }
                 },
@@ -491,23 +514,6 @@ fun AntennaAlignmentScreen(
                     }
                 },
                 actions = {
-                    IconButton(
-                        onClick = {
-                            val next = ThemeController.toggleAmoledSunlight(context)
-                            Toast.makeText(
-                                context,
-                                if (next.name == "AMOLED_SUNLIGHT") "Mode AMOLED Plein Soleil activé" else "Thème clair restauré",
-                                Toast.LENGTH_SHORT
-                            ).show()
-                        },
-                        modifier = Modifier.testTag("btn_topbar_amoled_toggle")
-                    ) {
-                        Icon(
-                            imageVector = Icons.Default.Contrast,
-                            contentDescription = if (palette.isAmoledSunlight) "Désactiver AMOLED plein soleil" else "Activer AMOLED plein soleil",
-                            tint = if (palette.isAmoledSunlight) palette.secondary else Color.White
-                        )
-                    }
                     IconButton(
                         onClick = { isAudioEnabled = !isAudioEnabled },
                         modifier = Modifier.testTag("btn_topbar_audio_toggle")
@@ -528,22 +534,48 @@ fun AntennaAlignmentScreen(
                             tint = Color.White
                         )
                     }
-                    IconButton(
-                        onClick = { openPdfDialog() },
-                        enabled = canExportPdf,
-                        modifier = Modifier.testTag("btn_topbar_export_pdf")
-                    ) {
-                        Icon(
-                            imageVector = Icons.Default.PictureAsPdf,
-                            contentDescription = "Générer le rapport PDF client",
-                            tint = if (canExportPdf) Color.White else Color.White.copy(alpha = 0.45f)
-                        )
-                    }
-                    IconButton(
-                        onClick = { refreshNonce++ },
-                        modifier = Modifier.testTag("btn_topbar_refresh_signal")
-                    ) {
-                        Icon(Icons.Default.Refresh, contentDescription = "Rafraîchir", tint = Color.White)
+                    Box {
+                        IconButton(
+                            onClick = { showTopBarMenu = true },
+                            modifier = Modifier.testTag("btn_topbar_more_alignment")
+                        ) {
+                            Icon(Icons.Default.MoreVert, contentDescription = "Plus d'actions", tint = Color.White)
+                        }
+                        DropdownMenu(
+                            expanded = showTopBarMenu,
+                            onDismissRequest = { showTopBarMenu = false }
+                        ) {
+                            DropdownMenuItem(
+                                text = { Text("Rafraîchir le signal") },
+                                leadingIcon = { Icon(Icons.Default.Refresh, contentDescription = null) },
+                                onClick = {
+                                    showTopBarMenu = false
+                                    refreshNonce++
+                                }
+                            )
+                            DropdownMenuItem(
+                                text = { Text(if (palette.isAmoledSunlight) "Thème clair" else "AMOLED plein soleil") },
+                                leadingIcon = { Icon(Icons.Default.Contrast, contentDescription = null) },
+                                onClick = {
+                                    showTopBarMenu = false
+                                    val next = ThemeController.toggleAmoledSunlight(context)
+                                    Toast.makeText(
+                                        context,
+                                        if (next.name == "AMOLED_SUNLIGHT") "Mode AMOLED Plein Soleil activé" else "Thème clair restauré",
+                                        Toast.LENGTH_SHORT
+                                    ).show()
+                                }
+                            )
+                            DropdownMenuItem(
+                                text = { Text("Rapport PDF client") },
+                                leadingIcon = { Icon(Icons.Default.PictureAsPdf, contentDescription = null) },
+                                enabled = canExportPdf,
+                                onClick = {
+                                    showTopBarMenu = false
+                                    openPdfDialog()
+                                }
+                            )
+                        }
                     }
                 },
                 colors = TopAppBarDefaults.topAppBarColors(containerColor = palette.topBarContainer)
@@ -656,15 +688,15 @@ fun AntennaAlignmentScreen(
                                 OutlinedTextField(
                                     value = snmpHost,
                                     onValueChange = { snmpHost = it },
-                                    label = { Text("IP Antenne / CPE / AP") },
-                                    placeholder = { Text("Ubiquiti, Cambium, TP-Link…") },
+                                    label = { Text("IP Antenne / CPE / AP", maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                                    placeholder = { Text("Ubiquiti, Cambium, TP-Link…", maxLines = 1, overflow = TextOverflow.Ellipsis) },
                                     singleLine = true,
                                     modifier = Modifier.weight(1.4f).testTag("input_align_snmp_host")
                                 )
                                 OutlinedTextField(
                                     value = snmpCommunity,
                                     onValueChange = { snmpCommunity = it },
-                                    label = { Text("SNMP") },
+                                    label = { Text("SNMP", maxLines = 1, overflow = TextOverflow.Ellipsis) },
                                     singleLine = true,
                                     modifier = Modifier.weight(0.75f).testTag("input_align_snmp_comm")
                                 )
@@ -777,10 +809,17 @@ fun AntennaAlignmentScreen(
 
             // 2b. Dedicated Real-Time Canvas Signal Strength Chart
             item {
+                val activeProbeHost = when (sourceMode) {
+                    SignalSourceMode.MIKROTIK_RADIO -> selectedSite?.ip?.trim().orEmpty()
+                    SignalSourceMode.SNMP_CPE -> snmpHost.trim()
+                    SignalSourceMode.DEVICE_WIFI -> NetsUtil.getSuggestedRouterIp().orEmpty()
+                }
                 RealTimeSignalStrengthChart(
                     samples = sampleHistory,
                     targetThresholdDbm = targetThresholdDbm,
-                    peakRssiDbm = peakRssiDbm
+                    peakRssiDbm = peakRssiDbm,
+                    targetLabel = currentReading?.targetName ?: selectedSite?.name ?: "Liaison Radio",
+                    probeHost = activeProbeHost
                 )
             }
 
@@ -932,23 +971,24 @@ fun AntennaAlignmentScreen(
 
                         Row(
                             modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalAlignment = Alignment.Top
                         ) {
                             OutlinedTextField(
                                 value = azimuthText,
                                 onValueChange = { azimuthText = it },
-                                label = { Text("Azimut / Secteur") },
-                                placeholder = { Text("ex: 135° SE") },
+                                label = { Text("Azimut", maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                                placeholder = { Text("135° SE", maxLines = 1, overflow = TextOverflow.Ellipsis) },
                                 singleLine = true,
-                                modifier = Modifier.weight(0.9f).testTag("input_alignment_azimuth")
+                                modifier = Modifier.weight(1f).testTag("input_alignment_azimuth")
                             )
                             OutlinedTextField(
                                 value = noteText,
                                 onValueChange = { noteText = it },
-                                label = { Text("Note technicien") },
-                                placeholder = { Text("Mât 12m, tilt +1°") },
+                                label = { Text("Note technicien", maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                                placeholder = { Text("Mât 12m, tilt +1°", maxLines = 1, overflow = TextOverflow.Ellipsis) },
                                 singleLine = true,
-                                modifier = Modifier.weight(1.2f).testTag("input_alignment_note")
+                                modifier = Modifier.weight(1.3f).testTag("input_alignment_note")
                             )
                         }
 
@@ -963,8 +1003,38 @@ fun AntennaAlignmentScreen(
                             Text(
                                 text = "Journaliser automatiquement chaque nouveau record de signal",
                                 style = MaterialTheme.typography.bodySmall,
-                                color = AfroTextInk,
+                                color = palette.textInk,
                                 modifier = Modifier.weight(1f)
+                            )
+                        }
+
+                        Button(
+                            onClick = {
+                                val r = currentReading
+                                if (r != null) {
+                                    recordMeasurement(r)
+                                    Toast.makeText(
+                                        context,
+                                        "Point enregistré (${r.rssiDbm} dBm)",
+                                        Toast.LENGTH_SHORT
+                                    ).show()
+                                }
+                            },
+                            enabled = currentReading != null,
+                            colors = ButtonDefaults.buttonColors(containerColor = palette.primary),
+                            shape = RoundedCornerShape(12.dp),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .heightIn(min = 48.dp)
+                                .testTag("btn_save_alignment_point")
+                        ) {
+                            Icon(Icons.Default.Save, contentDescription = null, modifier = Modifier.size(18.dp))
+                            Spacer(modifier = Modifier.width(8.dp))
+                            Text(
+                                text = "Enregistrer le point",
+                                fontWeight = FontWeight.Bold,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
                             )
                         }
 
@@ -972,28 +1042,6 @@ fun AntennaAlignmentScreen(
                             modifier = Modifier.fillMaxWidth(),
                             horizontalArrangement = Arrangement.spacedBy(10.dp)
                         ) {
-                            Button(
-                                onClick = {
-                                    val r = currentReading
-                                    if (r != null) {
-                                        recordMeasurement(r)
-                                        Toast.makeText(
-                                            context,
-                                            "Point enregistré (${r.rssiDbm} dBm)",
-                                            Toast.LENGTH_SHORT
-                                        ).show()
-                                    }
-                                },
-                                enabled = currentReading != null,
-                                colors = ButtonDefaults.buttonColors(containerColor = AfroGreenPrimary),
-                                shape = RoundedCornerShape(14.dp),
-                                modifier = Modifier.weight(1f).height(48.dp).testTag("btn_save_alignment_point")
-                            ) {
-                                Icon(Icons.Default.Save, contentDescription = null, modifier = Modifier.size(18.dp))
-                                Spacer(modifier = Modifier.width(6.dp))
-                                Text("Enregistrer point", fontWeight = FontWeight.Bold)
-                            }
-
                             OutlinedButton(
                                 onClick = {
                                     onExportCsv(
@@ -1002,12 +1050,15 @@ fun AntennaAlignmentScreen(
                                     )
                                 },
                                 enabled = logs.isNotEmpty(),
-                                shape = RoundedCornerShape(14.dp),
-                                modifier = Modifier.height(48.dp).testTag("btn_export_alignment_csv")
+                                shape = RoundedCornerShape(12.dp),
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .heightIn(min = 48.dp)
+                                    .testTag("btn_export_alignment_csv")
                             ) {
                                 Icon(Icons.Default.Download, contentDescription = null, modifier = Modifier.size(18.dp))
-                                Spacer(modifier = Modifier.width(4.dp))
-                                Text("CSV")
+                                Spacer(modifier = Modifier.width(6.dp))
+                                Text("Export CSV", maxLines = 1, overflow = TextOverflow.Ellipsis)
                             }
 
                             OutlinedButton(
@@ -1018,10 +1069,13 @@ fun AntennaAlignmentScreen(
                                     )
                                 },
                                 enabled = logs.isNotEmpty(),
-                                shape = RoundedCornerShape(14.dp),
-                                modifier = Modifier.height(48.dp).testTag("btn_export_alignment_json")
+                                shape = RoundedCornerShape(12.dp),
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .heightIn(min = 48.dp)
+                                    .testTag("btn_export_alignment_json")
                             ) {
-                                Text("JSON")
+                                Text("Export JSON", maxLines = 1, overflow = TextOverflow.Ellipsis)
                             }
                         }
 
@@ -1029,15 +1083,20 @@ fun AntennaAlignmentScreen(
                             onClick = { openPdfDialog() },
                             enabled = canExportPdf,
                             colors = ButtonDefaults.buttonColors(containerColor = AfroGoldDark),
-                            shape = RoundedCornerShape(14.dp),
+                            shape = RoundedCornerShape(12.dp),
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .height(48.dp)
+                                .heightIn(min = 48.dp)
                                 .testTag("btn_export_alignment_pdf")
                         ) {
                             Icon(Icons.Default.PictureAsPdf, contentDescription = null, modifier = Modifier.size(18.dp))
                             Spacer(modifier = Modifier.width(8.dp))
-                            Text("Générer rapport PDF client (graphique + azimut)", fontWeight = FontWeight.Bold)
+                            Text(
+                                text = "Rapport PDF client",
+                                fontWeight = FontWeight.Bold,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
                         }
                     }
                 }
@@ -1111,25 +1170,14 @@ fun AntennaAlignmentScreen(
     }
 
     if (showClearConfirm) {
-        AlertDialog(
-            onDismissRequest = { showClearConfirm = false },
-            title = { Text("Effacer le journal ?") },
-            text = { Text("Toutes les mesures d'alignement enregistrées (${logs.size}) seront supprimées de cet appareil.") },
-            confirmButton = {
-                Button(
-                    onClick = {
-                        AlignmentLogStore.clear(context)
-                        logs = emptyList()
-                        showClearConfirm = false
-                    },
-                    colors = ButtonDefaults.buttonColors(containerColor = AfroError)
-                ) {
-                    Text("Effacer")
-                }
+        ClearAlignmentLogsDialog(
+            logCount = logs.size,
+            onConfirm = {
+                AlignmentLogStore.clear(context)
+                logs = emptyList()
+                showClearConfirm = false
             },
-            dismissButton = {
-                TextButton(onClick = { showClearConfirm = false }) { Text("Annuler") }
-            }
+            onDismiss = { showClearConfirm = false }
         )
     }
 
@@ -1139,589 +1187,42 @@ fun AntennaAlignmentScreen(
         ) {
             AntennaReportSummary.compute(buildCurrentPdfInput())
         }
-        AlertDialog(
-            onDismissRequest = { if (!isGeneratingPdf) showPdfReportDialog = false },
-            title = {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    Icon(Icons.Default.PictureAsPdf, contentDescription = null, tint = AfroGreenPrimary)
-                    Text("Rapport PDF client", fontWeight = FontWeight.Bold)
-                }
-            },
-            text = {
-                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Surface(
-                        color = if (previewSummary.isThresholdMet) AfroSuccessContainer else AfroGoldContainer,
-                        shape = RoundedCornerShape(10.dp),
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        Text(
-                            text = buildString {
-                                append("Statut : ${previewSummary.validationLabel}")
-                                previewSummary.bestRssiDbm?.let { append(" · Pic $it dBm") }
-                                append(" · ${previewSummary.sampleCount} éch. / ${previewSummary.logCount} pt(s)")
-                                if (latestPtpResult != null) append(" · Fresnel inclus")
-                            },
-                            style = MaterialTheme.typography.bodySmall,
-                            fontWeight = FontWeight.SemiBold,
-                            color = if (previewSummary.isThresholdMet) AfroSuccess else AfroGoldDark,
-                            modifier = Modifier.padding(10.dp)
+        AntennaPdfReportDialog(
+            previewSummary = previewSummary,
+            hasFresnel = latestPtpResult != null,
+            reportClientName = reportClientName,
+            onClientNameChange = { reportClientName = it },
+            reportTechName = reportTechName,
+            onTechNameChange = { reportTechName = it },
+            reportNote = reportNote,
+            onNoteChange = { reportNote = it },
+            isGeneratingPdf = isGeneratingPdf,
+            onSharePdf = {
+                isGeneratingPdf = true
+                scope.launch {
+                    val result = runCatching {
+                        AntennaInstallationPdfGenerator.generateToCacheAndGetShareIntent(
+                            context = context,
+                            input = buildCurrentPdfInput()
                         )
                     }
-                    OutlinedTextField(
-                        value = reportClientName,
-                        onValueChange = { reportClientName = it },
-                        label = { Text("Client / Nom du site") },
-                        singleLine = true,
-                        modifier = Modifier.fillMaxWidth().testTag("input_pdf_client_name")
-                    )
-                    OutlinedTextField(
-                        value = reportTechName,
-                        onValueChange = { reportTechName = it },
-                        label = { Text("Technicien installateur") },
-                        singleLine = true,
-                        modifier = Modifier.fillMaxWidth().testTag("input_pdf_tech_name")
-                    )
-                    OutlinedTextField(
-                        value = reportNote,
-                        onValueChange = { reportNote = it },
-                        label = { Text("Observations de recette") },
-                        maxLines = 2,
-                        modifier = Modifier.fillMaxWidth().testTag("input_pdf_notes")
-                    )
-                    Text(
-                        text = "Le PDF A4 inclut le graphique RSSI/CCQ, la boussole d'azimut, le profil Fresnel (si calculé), les relevés validés et le bloc signature.",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = AfroTextMuted
-                    )
-                }
-            },
-            confirmButton = {
-                Button(
-                    onClick = {
-                        isGeneratingPdf = true
-                        scope.launch {
-                            val result = runCatching {
-                                AntennaInstallationPdfGenerator.generateToCacheAndGetShareIntent(
-                                    context = context,
-                                    input = buildCurrentPdfInput()
-                                )
-                            }
-                            isGeneratingPdf = false
-                            showPdfReportDialog = false
-                            result.onSuccess { shareIntent ->
-                                context.startActivity(
-                                    android.content.Intent.createChooser(shareIntent, "Partager le rapport PDF")
-                                )
-                            }.onFailure { e ->
-                                Toast.makeText(context, "Erreur PDF : ${e.message}", Toast.LENGTH_LONG).show()
-                            }
-                        }
-                    },
-                    enabled = !isGeneratingPdf,
-                    colors = ButtonDefaults.buttonColors(containerColor = AfroGreenPrimary),
-                    modifier = Modifier.testTag("btn_pdf_share")
-                ) {
-                    Icon(Icons.Default.Share, contentDescription = null, modifier = Modifier.size(16.dp))
-                    Spacer(modifier = Modifier.width(6.dp))
-                    Text(if (isGeneratingPdf) "Génération…" else "Partager PDF")
-                }
-            },
-            dismissButton = {
-                Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                    TextButton(
-                        onClick = {
-                            val suggested = AntennaInstallationPdfGenerator.buildSuggestedFilename(reportClientName)
-                            savePdfLauncher.launch(suggested)
-                        },
-                        enabled = !isGeneratingPdf,
-                        modifier = Modifier.testTag("btn_pdf_save_saf")
-                    ) {
-                        Text("Enregistrer")
-                    }
-                    TextButton(
-                        onClick = { showPdfReportDialog = false },
-                        enabled = !isGeneratingPdf
-                    ) {
-                        Text("Fermer")
+                    isGeneratingPdf = false
+                    showPdfReportDialog = false
+                    result.onSuccess { shareIntent ->
+                        context.startActivity(
+                            android.content.Intent.createChooser(shareIntent, "Partager le rapport PDF")
+                        )
+                    }.onFailure { e ->
+                        Toast.makeText(context, "Erreur PDF : ${e.message}", Toast.LENGTH_LONG).show()
                     }
                 }
-            }
+            },
+            onSavePdf = {
+                val suggested = AntennaInstallationPdfGenerator.buildSuggestedFilename(reportClientName)
+                savePdfLauncher.launch(suggested)
+            },
+            onDismiss = { showPdfReportDialog = false }
         )
     }
 }
 
-@Composable
-private fun SignalGaugeHeroCard(
-    reading: RadioLinkReading?,
-    peakRssiDbm: Int?,
-    targetThresholdDbm: Int,
-    history: List<Int>,
-    onResetPeak: () -> Unit
-) {
-    val rssi = reading?.rssiDbm
-    val normalizedTarget = remember(rssi) {
-        if (rssi != null) ((rssi + 100f) / 65f).coerceIn(0f, 1f) else 0f
-    }
-    val animatedFraction by animateFloatAsState(
-        targetValue = normalizedTarget,
-        animationSpec = tween(durationMillis = 320),
-        label = "rssiGauge"
-    )
-
-    val signalColor = when {
-        rssi == null -> Color(0xFF94A3B8)
-        rssi >= -55 -> Color(0xFF00E676)
-        rssi >= -65 -> Color(0xFF69F0AE)
-        rssi >= -75 -> Color(0xFFFFD54F)
-        rssi >= -85 -> Color(0xFFFF9800)
-        else -> Color(0xFFFF5252)
-    }
-
-    val avgDbm = remember(history.size, history.lastOrNull()) {
-        if (history.isEmpty()) null else history.average().roundToInt()
-    }
-    val deltaFromPeak = if (rssi != null && peakRssiDbm != null) rssi - peakRssiDbm else null
-
-    Card(
-        shape = RoundedCornerShape(22.dp),
-        elevation = CardDefaults.cardElevation(defaultElevation = 4.dp),
-        modifier = Modifier.fillMaxWidth().testTag("rf_signal_hero_card")
-    ) {
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .background(
-                    Brush.verticalGradient(
-                        listOf(Color(0xFF0B231B), Color(0xFF123629))
-                    )
-                )
-                .padding(16.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp)
-        ) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Column(modifier = Modifier.weight(1f)) {
-                    Text(
-                        text = reading?.targetName ?: "En attente de télémétrie RF",
-                        color = Color.White,
-                        fontWeight = FontWeight.Bold,
-                        fontSize = 16.sp,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                    Text(
-                        text = if (reading != null) {
-                            "${reading.macOrBssid} · ${reading.channelInfo}"
-                        } else {
-                            "Sélectionnez un routeur MikroTik ou le Wi-Fi appareil"
-                        },
-                        color = Color.White.copy(alpha = 0.72f),
-                        fontFamily = JetBrainsMonoFontFamily,
-                        fontSize = 11.sp,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                }
-
-                IconButton(
-                    onClick = onResetPeak,
-                    modifier = Modifier.testTag("btn_reset_peak_rssi")
-                ) {
-                    Icon(
-                        imageVector = Icons.Default.RestartAlt,
-                        contentDescription = "Réinitialiser le pic",
-                        tint = Color(0xFFFFE082)
-                    )
-                }
-            }
-
-            // Radial Gauge + Peak Stats
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Box(
-                    modifier = Modifier.size(164.dp),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Canvas(modifier = Modifier.fillMaxSize().padding(8.dp)) {
-                        val strokePx = 15.dp.toPx()
-                        val startAngle = 140f
-                        val sweepMax = 260f
-
-                        // Background track
-                        drawArc(
-                            color = Color.White.copy(alpha = 0.14f),
-                            startAngle = startAngle,
-                            sweepAngle = sweepMax,
-                            useCenter = false,
-                            style = Stroke(width = strokePx, cap = StrokeCap.Round)
-                        )
-
-                        // Active arc
-                        if (rssi != null) {
-                            drawArc(
-                                color = signalColor,
-                                startAngle = startAngle,
-                                sweepAngle = sweepMax * animatedFraction,
-                                useCenter = false,
-                                style = Stroke(width = strokePx, cap = StrokeCap.Round)
-                            )
-                        }
-
-                        // Target threshold marker tick
-                        val targetNorm = ((targetThresholdDbm + 100f) / 65f).coerceIn(0f, 1f)
-                        val targetRad = (startAngle + sweepMax * targetNorm) * (PI / 180.0)
-                        val radius = size.minDimension / 2f
-                        val cx = size.width / 2f
-                        val cy = size.height / 2f
-                        drawCircle(
-                            color = Color.White,
-                            radius = 4.dp.toPx(),
-                            center = Offset(
-                                x = cx + (radius * cos(targetRad)).toFloat(),
-                                y = cy + (radius * sin(targetRad)).toFloat()
-                            )
-                        )
-
-                        // Peak marker tick (gold)
-                        if (peakRssiDbm != null) {
-                            val peakNorm = ((peakRssiDbm + 100f) / 65f).coerceIn(0f, 1f)
-                            val peakRad = (startAngle + sweepMax * peakNorm) * (PI / 180.0)
-                            drawCircle(
-                                color = Color(0xFFFFD54F),
-                                radius = 5.5.dp.toPx(),
-                                center = Offset(
-                                    x = cx + (radius * cos(peakRad)).toFloat(),
-                                    y = cy + (radius * sin(peakRad)).toFloat()
-                                )
-                            )
-                        }
-                    }
-
-                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                        Text(
-                            text = if (rssi != null) "$rssi" else "--",
-                            fontFamily = JetBrainsMonoFontFamily,
-                            fontWeight = FontWeight.ExtraBold,
-                            fontSize = 34.sp,
-                            color = signalColor,
-                            modifier = Modifier.testTag("rf_rssi_value")
-                        )
-                        Text(
-                            text = "dBm",
-                            fontSize = 12.sp,
-                            color = Color.White.copy(alpha = 0.78f)
-                        )
-                        Spacer(modifier = Modifier.height(4.dp))
-                        Surface(
-                            color = signalColor.copy(alpha = 0.20f),
-                            shape = RoundedCornerShape(8.dp)
-                        ) {
-                            Text(
-                                text = reading?.quality?.label ?: "Hors ligne",
-                                fontSize = 11.sp,
-                                fontWeight = FontWeight.Bold,
-                                color = signalColor,
-                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp)
-                            )
-                        }
-                    }
-                }
-
-                Spacer(modifier = Modifier.width(12.dp))
-
-                Column(
-                    modifier = Modifier.weight(1f),
-                    verticalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    HeroMetricPill(
-                        label = "Pic session",
-                        value = peakRssiDbm?.let { "$it dBm" } ?: "—",
-                        accent = Color(0xFFFFD54F)
-                    )
-                    HeroMetricPill(
-                        label = "Écart au pic",
-                        value = deltaFromPeak?.let { if (it == 0) "AU PIC" else "$it dB" } ?: "—",
-                        accent = if (deltaFromPeak == 0) Color(0xFF00E676) else Color.White
-                    )
-                    HeroMetricPill(
-                        label = "Moyenne (${history.size})",
-                        value = avgDbm?.let { "$it dBm" } ?: "—",
-                        accent = Color(0xFF80CBC4)
-                    )
-                }
-            }
-
-            // Secondary RF metrics row (SNR / CCQ / TX-RX)
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                SubMetricTile(
-                    label = "SNR",
-                    value = reading?.snrDb?.let { "$it dB" } ?: "—",
-                    modifier = Modifier.weight(1f)
-                )
-                SubMetricTile(
-                    label = "CCQ",
-                    value = reading?.effectiveCcq?.let { "$it %" } ?: "—",
-                    modifier = Modifier.weight(1f)
-                )
-                SubMetricTile(
-                    label = "TX / RX",
-                    value = if (reading != null) "${reading.txRate}" else "—",
-                    modifier = Modifier.weight(1.3f)
-                )
-            }
-
-            // Rolling Signal Waveform (40 samples)
-            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween
-                ) {
-                    Text(
-                        text = "Tendance RSSI (40 derniers échantillons)",
-                        fontSize = 11.sp,
-                        color = Color.White.copy(alpha = 0.72f)
-                    )
-                    Text(
-                        text = "Cible $targetThresholdDbm dBm",
-                        fontSize = 11.sp,
-                        fontFamily = JetBrainsMonoFontFamily,
-                        color = Color(0xFFFFE082)
-                    )
-                }
-
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(78.dp)
-                        .clip(RoundedCornerShape(12.dp))
-                        .background(Color.Black.copy(alpha = 0.28f))
-                        .padding(horizontal = 8.dp, vertical = 6.dp)
-                ) {
-                    Canvas(modifier = Modifier.fillMaxSize()) {
-                        val minDbm = -95f
-                        val maxDbm = -30f
-                        fun yFor(dbm: Float): Float {
-                            val norm = ((dbm - minDbm) / (maxDbm - minDbm)).coerceIn(0f, 1f)
-                            return size.height * (1f - norm)
-                        }
-
-                        // Target threshold dashed line
-                        val ty = yFor(targetThresholdDbm.toFloat())
-                        drawLine(
-                            color = Color(0xFFFFE082).copy(alpha = 0.65f),
-                            start = Offset(0f, ty),
-                            end = Offset(size.width, ty),
-                            strokeWidth = 1.5.dp.toPx(),
-                            pathEffect = PathEffect.dashPathEffect(floatArrayOf(10f, 8f))
-                        )
-
-                        if (history.size >= 2) {
-                            val stepX = size.width / (history.size - 1).coerceAtLeast(1)
-                            val linePath = Path()
-                            val fillPath = Path()
-
-                            history.forEachIndexed { index, value ->
-                                val x = index * stepX
-                                val y = yFor(value.toFloat())
-                                if (index == 0) {
-                                    linePath.moveTo(x, y)
-                                    fillPath.moveTo(x, size.height)
-                                    fillPath.lineTo(x, y)
-                                } else {
-                                    linePath.lineTo(x, y)
-                                    fillPath.lineTo(x, y)
-                                }
-                            }
-                            fillPath.lineTo((history.size - 1) * stepX, size.height)
-                            fillPath.close()
-
-                            drawPath(
-                                path = fillPath,
-                                brush = Brush.verticalGradient(
-                                    listOf(signalColor.copy(alpha = 0.35f), Color.Transparent)
-                                )
-                            )
-                            drawPath(
-                                path = linePath,
-                                color = signalColor,
-                                style = Stroke(width = 2.4.dp.toPx(), cap = StrokeCap.Round)
-                            )
-                        }
-                    }
-                }
-            }
-        }
-    }
-}
-
-@Composable
-private fun HeroMetricPill(label: String, value: String, accent: Color) {
-    Surface(
-        color = Color.White.copy(alpha = 0.08f),
-        shape = RoundedCornerShape(10.dp),
-        modifier = Modifier.fillMaxWidth()
-    ) {
-        Row(
-            modifier = Modifier.padding(horizontal = 10.dp, vertical = 7.dp),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Text(label, fontSize = 11.sp, color = Color.White.copy(alpha = 0.72f))
-            Text(
-                value,
-                fontFamily = JetBrainsMonoFontFamily,
-                fontWeight = FontWeight.Bold,
-                fontSize = 12.sp,
-                color = accent
-            )
-        }
-    }
-}
-
-@Composable
-private fun SubMetricTile(label: String, value: String, modifier: Modifier = Modifier) {
-    Surface(
-        color = Color.White.copy(alpha = 0.08f),
-        shape = RoundedCornerShape(10.dp),
-        modifier = modifier
-    ) {
-        Column(modifier = Modifier.padding(horizontal = 10.dp, vertical = 7.dp)) {
-            Text(label, fontSize = 10.sp, color = Color.White.copy(alpha = 0.68f))
-            Text(
-                value,
-                fontFamily = JetBrainsMonoFontFamily,
-                fontWeight = FontWeight.Bold,
-                fontSize = 12.sp,
-                color = Color.White,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
-            )
-        }
-    }
-}
-
-@Composable
-private fun AlignmentLogCard(
-    entry: AlignmentLogEntry,
-    onDelete: () -> Unit
-) {
-    val palette = LocalAfroPalette.current
-    val badgeBg = when {
-        entry.rssiDbm >= -55 -> palette.successContainer
-        entry.rssiDbm >= -68 -> palette.primaryContainer
-        entry.rssiDbm >= -78 -> palette.secondaryContainer
-        else -> palette.errorContainer
-    }
-    val badgeFg = when {
-        entry.rssiDbm >= -55 -> palette.success
-        entry.rssiDbm >= -68 -> palette.primary
-        entry.rssiDbm >= -78 -> palette.secondary
-        else -> palette.error
-    }
-
-    Card(
-        shape = RoundedCornerShape(16.dp),
-        colors = CardDefaults.cardColors(containerColor = palette.surface),
-        border = BorderStroke(palette.cardBorderWidth, palette.outline),
-        modifier = Modifier.fillMaxWidth()
-    ) {
-        Row(
-            modifier = Modifier.padding(start = 14.dp, end = 4.dp, top = 12.dp, bottom = 12.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Surface(
-                color = badgeBg,
-                shape = RoundedCornerShape(10.dp)
-            ) {
-                Column(
-                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
-                    horizontalAlignment = Alignment.CenterHorizontally
-                ) {
-                    Text(
-                        text = "${entry.rssiDbm}",
-                        fontFamily = JetBrainsMonoFontFamily,
-                        fontWeight = FontWeight.ExtraBold,
-                        fontSize = 16.sp,
-                        color = badgeFg
-                    )
-                    Text(
-                        text = "dBm",
-                        fontSize = 10.sp,
-                        color = badgeFg
-                    )
-                }
-            }
-
-            Spacer(modifier = Modifier.width(12.dp))
-
-            Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                Row(
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Text(
-                        text = entry.targetName.ifBlank { entry.sourceLabel },
-                        fontWeight = FontWeight.Bold,
-                        fontSize = 14.sp,
-                        color = AfroTextInk,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                    if (entry.azimuthLabel.isNotBlank()) {
-                        Surface(color = AfroInfoContainer, shape = RoundedCornerShape(6.dp)) {
-                            Text(
-                                text = entry.azimuthLabel,
-                                fontSize = 10.sp,
-                                fontWeight = FontWeight.Bold,
-                                color = AfroInfo,
-                                modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
-                            )
-                        }
-                    }
-                }
-
-                val metaParts = buildList {
-                    add(entry.formattedTime())
-                    entry.snrDb?.let { add("SNR ${it}dB") }
-                    entry.ccqPercent?.let { add("CCQ $it%") }
-                    add("Pic ${entry.peakRssiDbm} dBm")
-                }
-                Text(
-                    text = metaParts.joinToString(" · "),
-                    fontSize = 11.sp,
-                    fontFamily = JetBrainsMonoFontFamily,
-                    color = AfroTextMuted,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
-
-                if (entry.note.isNotBlank()) {
-                    Text(
-                        text = entry.note,
-                        fontSize = 12.sp,
-                        color = AfroTextInk
-                    )
-                }
-            }
-
-            IconButton(onClick = onDelete) {
-                Icon(
-                    imageVector = Icons.Default.DeleteOutline,
-                    contentDescription = "Supprimer cette mesure",
-                    tint = AfroTextMuted
-                )
-            }
-        }
-    }
-}

@@ -4,6 +4,9 @@ import android.app.Application
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.aesoltec.afrowebserv.data.mikhmon.MikhmonRepository
+import com.aesoltec.afrowebserv.data.mikhmon.MikhmonSite
+import com.aesoltec.afrowebserv.data.mikhmon.SiteTransferBundle
+import com.aesoltec.afrowebserv.data.mikhmon.SiteTransferPayload
 import com.aesoltec.afrowebserv.data.routeros.RouterTlsConfig
 import com.aesoltec.afrowebserv.data.storage.CredentialVaultEntity
 import com.aesoltec.afrowebserv.data.storage.IpScanSessionWithHosts
@@ -201,6 +204,41 @@ class SecureStorageViewModel(application: Application) : AndroidViewModel(applic
 
     fun dismissRevealedSecret() {
         _uiState.update { it.copy(revealedTitle = null, revealedSecret = null) }
+    }
+
+    fun findMikhmonSite(id: String): MikhmonSite? =
+        mikhmonRepo.getSites().firstOrNull { it.id == id }
+
+    fun importSiteTransfer(payload: SiteTransferPayload, overridePassword: String?) {
+        viewModelScope.launch {
+            _uiState.update { it.copy(isBusy = true) }
+            val ok = SiteTransferBundle.importIntoRepository(
+                repository = mikhmonRepo,
+                payload = payload,
+                overridePassword = overridePassword
+            )
+            if (ok) {
+                val sites = mikhmonRepo.getSites()
+                storageRepo.syncRouterSites(sites) { ip, port ->
+                    RouterTlsConfig.getPinnedFingerprint(ip, port).orEmpty()
+                }
+            }
+            _uiState.update {
+                it.copy(
+                    isBusy = false,
+                    feedbackMessage = if (ok) {
+                        val pinNote = if (payload.hasValidTlsPin) " · empreinte TLS pré-épinglée" else ""
+                        "Site « ${payload.name} » importé$pinNote."
+                    } else {
+                        "Échec de l'enregistrement du site importé (Keystore indisponible)."
+                    }
+                )
+            }
+        }
+    }
+
+    fun showFeedback(message: String) {
+        _uiState.update { it.copy(feedbackMessage = message) }
     }
 
     fun clearFeedback() {

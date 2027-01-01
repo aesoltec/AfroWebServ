@@ -14,6 +14,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
@@ -140,13 +141,12 @@ fun ServerManagerScreen(
             TopAppBar(
                 title = {
                     Column {
-                        Text("Serveur Web (AWebServer)", fontWeight = FontWeight.Bold, fontSize = 18.sp)
+                        Text("Serveur Web (AWebServer)", fontWeight = FontWeight.Bold, fontSize = 18.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
                         Text(
                             text = "${status.baseUrl} · ${if (status.isRunning) "Actif" else "Arrêté"}",
                             fontFamily = JetBrainsMonoFontFamily,
                             fontSize = 11.sp,
-                            color = Color.White.copy(alpha = 0.85f)
-                        )
+                            color = Color.White.copy(alpha = 0.85f), maxLines = 1, overflow = TextOverflow.Ellipsis)
                     }
                 },
                 navigationIcon = {
@@ -277,7 +277,7 @@ fun ServerManagerScreen(
                             OutlinedTextField(
                                 value = portInput,
                                 onValueChange = { if (it.length <= 5) portInput = it.filter { c -> c.isDigit() } },
-                                label = { Text("Port HTTP") },
+                                label = { Text("Port HTTP", maxLines = 1, overflow = TextOverflow.Ellipsis) },
                                 singleLine = true,
                                 modifier = Modifier.weight(1f)
                             )
@@ -287,7 +287,7 @@ fun ServerManagerScreen(
                                     LocalMikhmonServer.restart(context, preferredPort = p)
                                     try { LocalServerService.startService(context) } catch (_: Exception) { }
                                 },
-                                modifier = Modifier.height(52.dp)
+                                modifier = Modifier.heightIn(min = 52.dp)
                             ) {
                                 Text("Appliquer")
                             }
@@ -325,7 +325,7 @@ fun ServerManagerScreen(
                                     containerColor = if (status.isRunning) AfroError else AfroGreenPrimary
                                 ),
                                 shape = RoundedCornerShape(12.dp),
-                                modifier = Modifier.weight(1f).height(48.dp)
+                                modifier = Modifier.weight(1f).heightIn(min = 48.dp)
                             ) {
                                 Icon(
                                     if (status.isRunning) Icons.Default.Stop else Icons.Default.PlayArrow,
@@ -338,7 +338,7 @@ fun ServerManagerScreen(
                                 onClick = { onOpenUrl(status.baseUrl) },
                                 enabled = status.isRunning,
                                 shape = RoundedCornerShape(12.dp),
-                                modifier = Modifier.weight(1f).height(48.dp)
+                                modifier = Modifier.weight(1f).heightIn(min = 48.dp)
                             ) {
                                 Icon(Icons.Default.OpenInBrowser, contentDescription = null)
                                 Spacer(modifier = Modifier.width(6.dp))
@@ -575,7 +575,7 @@ fun ServerManagerScreen(
                 OutlinedTextField(
                     value = fileName,
                     onValueChange = { fileName = it },
-                    label = { Text("Nom (ex: index.html, style.css)") },
+                    label = { Text("Nom (ex: index.html, style.css)", maxLines = 1, overflow = TextOverflow.Ellipsis) },
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth()
                 )

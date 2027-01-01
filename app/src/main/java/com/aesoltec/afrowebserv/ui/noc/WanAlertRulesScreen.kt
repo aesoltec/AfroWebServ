@@ -17,6 +17,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -69,6 +70,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
@@ -143,13 +145,12 @@ fun WanAlertRulesScreen(
             TopAppBar(
                 title = {
                     Column {
-                        Text("Règles d'Alerte & Failover", style = MaterialTheme.typography.titleLarge, color = Color.White)
+                        Text("Règles d'Alerte & Failover", style = MaterialTheme.typography.titleLarge, color = Color.White, maxLines = 1, overflow = TextOverflow.Ellipsis)
                         Text(
                             text = if (site.ip.isNotBlank()) "${site.name} (${site.ip})" else "Notifications automatiques Multi-WAN",
                             fontFamily = JetBrainsMonoFontFamily,
                             fontSize = 11.sp,
-                            color = Color.White.copy(alpha = 0.85f)
-                        )
+                            color = Color.White.copy(alpha = 0.85f), maxLines = 1, overflow = TextOverflow.Ellipsis)
                     }
                 },
                 navigationIcon = {
@@ -246,7 +247,7 @@ fun WanAlertRulesScreen(
                                     Button(
                                         onClick = { permissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS) },
                                         colors = ButtonDefaults.buttonColors(containerColor = AfroWarningText),
-                                        modifier = Modifier.height(48.dp)
+                                        modifier = Modifier.heightIn(min = 48.dp)
                                     ) {
                                         Text("Autoriser")
                                     }
@@ -300,7 +301,7 @@ fun WanAlertRulesScreen(
                                         shape = RoundedCornerShape(12.dp),
                                         modifier = Modifier
                                             .weight(1f)
-                                            .height(48.dp)
+                                            .heightIn(min = 48.dp)
                                             .testTag("btn_test_failover_notif")
                                     ) {
                                         Icon(Icons.Default.Notifications, contentDescription = null, modifier = Modifier.size(18.dp))
@@ -316,7 +317,7 @@ fun WanAlertRulesScreen(
                                         shape = RoundedCornerShape(12.dp),
                                         modifier = Modifier
                                             .weight(1f)
-                                            .height(48.dp)
+                                            .heightIn(min = 48.dp)
                                             .testTag("btn_new_alert_rule")
                                     ) {
                                         Icon(Icons.Default.Add, contentDescription = null, modifier = Modifier.size(18.dp))
@@ -364,7 +365,7 @@ fun WanAlertRulesScreen(
                                 enabled = events.any { !it.acknowledged },
                                 modifier = Modifier
                                     .weight(1f)
-                                    .height(48.dp)
+                                    .heightIn(min = 48.dp)
                                     .testTag("btn_ack_all_alerts")
                             ) {
                                 Icon(Icons.Default.DoneAll, contentDescription = null, modifier = Modifier.size(18.dp))
@@ -379,7 +380,7 @@ fun WanAlertRulesScreen(
                                 enabled = events.isNotEmpty(),
                                 modifier = Modifier
                                     .weight(1f)
-                                    .height(48.dp)
+                                    .heightIn(min = 48.dp)
                                     .testTag("btn_clear_all_alerts")
                             ) {
                                 Icon(Icons.Default.Delete, contentDescription = null, modifier = Modifier.size(18.dp), tint = AfroError)
@@ -599,7 +600,7 @@ private fun RuleEditorDialog(
                 OutlinedTextField(
                     value = name,
                     onValueChange = { name = it },
-                    label = { Text("Nom de la règle") },
+                    label = { Text("Nom de la règle", maxLines = 1, overflow = TextOverflow.Ellipsis) },
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth()
                 )
@@ -640,7 +641,7 @@ private fun RuleEditorDialog(
                     OutlinedTextField(
                         value = thresholdStr,
                         onValueChange = { thresholdStr = it },
-                        label = { Text("Seuil (${triggerType.unit})") },
+                        label = { Text("Seuil (${triggerType.unit})", maxLines = 1, overflow = TextOverflow.Ellipsis) },
                         singleLine = true,
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                         modifier = Modifier.weight(1f)
@@ -648,7 +649,7 @@ private fun RuleEditorDialog(
                     OutlinedTextField(
                         value = cooldownStr,
                         onValueChange = { cooldownStr = it },
-                        label = { Text("Cooldown (s)") },
+                        label = { Text("Cooldown (s)", maxLines = 1, overflow = TextOverflow.Ellipsis) },
                         singleLine = true,
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                         modifier = Modifier.weight(1f)
@@ -693,7 +694,7 @@ private fun RuleEditorDialog(
                     OutlinedTextField(
                         value = webhookUrl,
                         onValueChange = { webhookUrl = it },
-                        label = { Text("URL Webhook HTTPS") },
+                        label = { Text("URL Webhook HTTPS", maxLines = 1, overflow = TextOverflow.Ellipsis) },
                         singleLine = true,
                         textStyle = TextStyle(fontFamily = JetBrainsMonoFontFamily, fontSize = 11.sp),
                         modifier = Modifier.fillMaxWidth()
@@ -720,7 +721,7 @@ private fun RuleEditorDialog(
                     )
                     onSave(saved)
                 },
-                modifier = Modifier.height(48.dp)
+                modifier = Modifier.heightIn(min = 48.dp)
             ) {
                 Text("Enregistrer")
             }

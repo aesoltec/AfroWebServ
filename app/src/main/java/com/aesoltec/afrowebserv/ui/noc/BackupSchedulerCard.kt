@@ -9,6 +9,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -42,6 +43,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.aesoltec.afrowebserv.data.routeros.BackupSchedulerEngine
@@ -231,21 +233,21 @@ fun BackupSchedulerCard(
                 OutlinedTextField(
                     value = maxCountText,
                     onValueChange = { maxCountText = it.filter { c -> c.isDigit() } },
-                    label = { Text("Max/routeur", fontSize = 11.sp) },
+                    label = { Text("Max/routeur", fontSize = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis) },
                     singleLine = true,
                     modifier = Modifier.weight(1f)
                 )
                 OutlinedTextField(
                     value = maxAgeText,
                     onValueChange = { maxAgeText = it.filter { c -> c.isDigit() } },
-                    label = { Text("Âge (j)", fontSize = 11.sp) },
+                    label = { Text("Âge (j)", fontSize = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis) },
                     singleLine = true,
                     modifier = Modifier.weight(1f)
                 )
                 OutlinedTextField(
                     value = maxMbText,
                     onValueChange = { maxMbText = it.filter { c -> c.isDigit() } },
-                    label = { Text("Quota Mo", fontSize = 11.sp) },
+                    label = { Text("Quota Mo", fontSize = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis) },
                     singleLine = true,
                     modifier = Modifier.weight(1f)
                 )
@@ -261,7 +263,7 @@ fun BackupSchedulerCard(
                     },
                     colors = ButtonDefaults.buttonColors(containerColor = AfroGreenPrimary),
                     shape = RoundedCornerShape(10.dp),
-                    modifier = Modifier.weight(1f).height(48.dp).testTag("btn_run_scheduled_backup_now")
+                    modifier = Modifier.weight(1f).heightIn(min = 48.dp).testTag("btn_run_scheduled_backup_now")
                 ) {
                     Icon(Icons.Default.PlayArrow, contentDescription = null, modifier = Modifier.size(16.dp))
                     Spacer(modifier = Modifier.width(4.dp))
@@ -283,7 +285,7 @@ fun BackupSchedulerCard(
                         statusMsg = "Rétention appliquée : ${res.prunedCount} supprimé(s), ${BackupSchedulerEngine.formatBytesShort(res.freedBytes)} libérés."
                     },
                     shape = RoundedCornerShape(10.dp),
-                    modifier = Modifier.weight(1f).height(48.dp).testTag("btn_apply_retention_now")
+                    modifier = Modifier.weight(1f).heightIn(min = 48.dp).testTag("btn_apply_retention_now")
                 ) {
                     Icon(Icons.Default.AutoDelete, contentDescription = null, modifier = Modifier.size(16.dp))
                     Spacer(modifier = Modifier.width(4.dp))

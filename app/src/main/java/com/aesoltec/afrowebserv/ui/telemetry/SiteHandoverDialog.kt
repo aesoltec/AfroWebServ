@@ -7,6 +7,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
@@ -37,6 +38,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.aesoltec.afrowebserv.data.report.SiteHandoverInput
@@ -137,28 +139,28 @@ fun SiteHandoverDialog(
                 OutlinedTextField(
                     value = clientName,
                     onValueChange = { clientName = it },
-                    label = { Text("Client final") },
+                    label = { Text("Client final", maxLines = 1, overflow = TextOverflow.Ellipsis) },
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth().testTag("input_handover_client")
                 )
                 OutlinedTextField(
                     value = technicianName,
                     onValueChange = { technicianName = it },
-                    label = { Text("Technicien installateur") },
+                    label = { Text("Technicien installateur", maxLines = 1, overflow = TextOverflow.Ellipsis) },
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth().testTag("input_handover_tech")
                 )
                 OutlinedTextField(
                     value = equipmentLabel,
                     onValueChange = { equipmentLabel = it },
-                    label = { Text("Équipement / Site cible") },
+                    label = { Text("Équipement / Site cible", maxLines = 1, overflow = TextOverflow.Ellipsis) },
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth().testTag("input_handover_equipment")
                 )
                 OutlinedTextField(
                     value = remarks,
                     onValueChange = { remarks = it },
-                    label = { Text("Observations (optionnel)") },
+                    label = { Text("Observations (optionnel)", maxLines = 1, overflow = TextOverflow.Ellipsis) },
                     maxLines = 3,
                     modifier = Modifier.fillMaxWidth().testTag("input_handover_remarks")
                 )
@@ -197,7 +199,7 @@ fun SiteHandoverDialog(
                     ),
                     modifier = Modifier
                         .fillMaxWidth()
-                        .height(48.dp)
+                        .heightIn(min = 48.dp)
                         .testTag("btn_handover_print_pdf")
                 ) {
                     Icon(Icons.Default.PictureAsPdf, contentDescription = null, modifier = Modifier.size(18.dp))
@@ -235,7 +237,7 @@ fun SiteHandoverDialog(
                     enabled = !isBuildingZip,
                     modifier = Modifier
                         .fillMaxWidth()
-                        .height(48.dp)
+                        .heightIn(min = 48.dp)
                         .testTag("btn_handover_share_zip")
                 ) {
                     if (isBuildingZip) {

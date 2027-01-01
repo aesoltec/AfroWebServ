@@ -16,6 +16,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -117,13 +118,11 @@ fun FieldLogScreen(
                             text = "Journal Terrain (Room Sync)",
                             color = Color.White,
                             style = MaterialTheme.typography.titleMedium,
-                            maxLines = 1
-                        )
+                            maxLines = 1, overflow = TextOverflow.Ellipsis)
                         Text(
                             text = "Base locale hors-ligne · ${uiState.pendingCount} en attente de synchro",
                             color = Color.White.copy(alpha = 0.85f),
-                            style = MaterialTheme.typography.labelSmall
-                        )
+                            style = MaterialTheme.typography.labelSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     }
                 },
                 navigationIcon = {
@@ -261,7 +260,7 @@ fun FieldLogScreen(
                                 shape = RoundedCornerShape(12.dp),
                                 modifier = Modifier
                                     .weight(1f)
-                                    .height(48.dp)
+                                    .heightIn(min = 48.dp)
                                     .testTag("btn_export_sync_bundle")
                             ) {
                                 Icon(Icons.Default.Code, contentDescription = null, modifier = Modifier.size(18.dp))
@@ -288,7 +287,7 @@ fun FieldLogScreen(
                                 shape = RoundedCornerShape(12.dp),
                                 modifier = Modifier
                                     .weight(1f)
-                                    .height(48.dp)
+                                    .heightIn(min = 48.dp)
                                     .testTag("btn_mark_all_synced")
                             ) {
                                 Icon(Icons.Default.DoneAll, contentDescription = null, modifier = Modifier.size(18.dp))
@@ -307,7 +306,7 @@ fun FieldLogScreen(
                             shape = RoundedCornerShape(12.dp),
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .height(48.dp)
+                                .heightIn(min = 48.dp)
                                 .testTag("btn_field_log_handover_pv")
                         ) {
                             Icon(Icons.Default.Description, contentDescription = null, modifier = Modifier.size(18.dp))

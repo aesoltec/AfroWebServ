@@ -9,6 +9,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -58,6 +59,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
@@ -107,7 +109,7 @@ internal fun ExposureAndInfraTab(
                     OutlinedTextField(
                         value = uiState.targetHost,
                         onValueChange = onHostChange,
-                        label = { Text("IP ou nom d'hôte cible (validé par le périmètre)") },
+                        label = { Text("IP ou nom d'hôte cible (validé par le périmètre)", maxLines = 1, overflow = TextOverflow.Ellipsis) },
                         singleLine = true,
                         modifier = Modifier.fillMaxWidth().testTag("sec_exposure_host_input")
                     )
@@ -115,7 +117,7 @@ internal fun ExposureAndInfraTab(
                         onClick = onRunExposure,
                         enabled = !uiState.isAssessingExposure && uiState.targetHost.isNotBlank(),
                         colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFB71C1C)),
-                        modifier = Modifier.fillMaxWidth().height(48.dp).testTag("btn_sec_run_exposure")
+                        modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("btn_sec_run_exposure")
                     ) {
                         if (uiState.isAssessingExposure) {
                             CircularProgressIndicator(modifier = Modifier.size(18.dp), color = Color.White, strokeWidth = 2.dp)
@@ -128,7 +130,7 @@ internal fun ExposureAndInfraTab(
                     if (uiState.hasLastPortScanSnapshot) {
                         OutlinedButton(
                             onClick = onAnalyzeSnapshot,
-                            modifier = Modifier.fillMaxWidth().height(48.dp).testTag("btn_sec_import_snapshot")
+                            modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("btn_sec_import_snapshot")
                         ) {
                             Text("Analyser le dernier scan de ports LAN")
                         }
@@ -139,7 +141,7 @@ internal fun ExposureAndInfraTab(
                         OutlinedTextField(
                             value = uiState.tlsPortInput,
                             onValueChange = { onInfraOptionsChange(it, uiState.checkDnsRecursion, uiState.checkSnmpDefaults) },
-                            label = { Text("Port TLS") },
+                            label = { Text("Port TLS", maxLines = 1, overflow = TextOverflow.Ellipsis) },
                             singleLine = true,
                             modifier = Modifier.width(105.dp)
                         )
@@ -164,7 +166,7 @@ internal fun ExposureAndInfraTab(
                         onClick = onRunInfraAudit,
                         enabled = !uiState.isAuditingInfra && uiState.targetHost.isNotBlank(),
                         colors = ButtonDefaults.buttonColors(containerColor = AfroInfo),
-                        modifier = Modifier.fillMaxWidth().height(48.dp).testTag("btn_sec_run_infra")
+                        modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("btn_sec_run_infra")
                     ) {
                         if (uiState.isAuditingInfra) {
                             CircularProgressIndicator(modifier = Modifier.size(18.dp), color = Color.White, strokeWidth = 2.dp)
@@ -295,7 +297,7 @@ internal fun HttpAndPasswordTab(
                     OutlinedTextField(
                         value = uiState.targetUrl,
                         onValueChange = onUrlChange,
-                        label = { Text("URL cible (ex: https://portail.local)") },
+                        label = { Text("URL cible (ex: https://portail.local)", maxLines = 1, overflow = TextOverflow.Ellipsis) },
                         singleLine = true,
                         modifier = Modifier.fillMaxWidth().testTag("sec_http_url_input")
                     )
@@ -303,7 +305,7 @@ internal fun HttpAndPasswordTab(
                         onClick = onRunHttpAudit,
                         enabled = !uiState.isAuditingHttp && uiState.targetUrl.isNotBlank(),
                         colors = ButtonDefaults.buttonColors(containerColor = AfroInfo),
-                        modifier = Modifier.fillMaxWidth().height(48.dp).testTag("btn_sec_run_http")
+                        modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("btn_sec_run_http")
                     ) {
                         if (uiState.isAuditingHttp) {
                             CircularProgressIndicator(modifier = Modifier.size(18.dp), color = Color.White, strokeWidth = 2.dp)
@@ -365,7 +367,7 @@ internal fun HttpAndPasswordTab(
                     OutlinedTextField(
                         value = uiState.passwordInput,
                         onValueChange = onPasswordChange,
-                        label = { Text("Tester un mot de passe") },
+                        label = { Text("Tester un mot de passe", maxLines = 1, overflow = TextOverflow.Ellipsis) },
                         singleLine = true,
                         visualTransformation = if (showPassword) VisualTransformation.None else PasswordVisualTransformation(),
                         trailingIcon = {
@@ -395,12 +397,12 @@ internal fun HttpAndPasswordTab(
                         Switch(checked = uiState.genSymbols, onCheckedChange = { onGeneratorOptionsChange(uiState.genLength, it) }, colors = SwitchDefaults.colors(checkedTrackColor = AfroGreenPrimary))
                     }
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        OutlinedButton(onClick = onRegeneratePassword, modifier = Modifier.weight(1f).height(48.dp)) {
+                        OutlinedButton(onClick = onRegeneratePassword, modifier = Modifier.weight(1f).heightIn(min = 48.dp)) {
                             Icon(Icons.Default.Refresh, contentDescription = null, modifier = Modifier.size(16.dp))
                             Spacer(Modifier.width(6.dp))
                             Text("Générer")
                         }
-                        Button(onClick = { clipboard.setText(AnnotatedString(uiState.generatedPassword)) }, colors = ButtonDefaults.buttonColors(containerColor = AfroGreenPrimary), modifier = Modifier.weight(1f).height(48.dp).testTag("btn_copy_generated_pwd")) {
+                        Button(onClick = { clipboard.setText(AnnotatedString(uiState.generatedPassword)) }, colors = ButtonDefaults.buttonColors(containerColor = AfroGreenPrimary), modifier = Modifier.weight(1f).heightIn(min = 48.dp).testTag("btn_copy_generated_pwd")) {
                             Icon(Icons.Default.ContentCopy, contentDescription = null, modifier = Modifier.size(16.dp))
                             Spacer(Modifier.width(6.dp))
                             Text("Copier")
@@ -467,21 +469,21 @@ internal fun FindingsAndComplianceTab(
                             }
                         }
                         Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                            Button(onClick = onExportSarif, colors = ButtonDefaults.buttonColors(containerColor = AfroInfo), modifier = Modifier.weight(1f).height(48.dp).testTag("btn_export_sarif")) {
+                            Button(onClick = onExportSarif, colors = ButtonDefaults.buttonColors(containerColor = AfroInfo), modifier = Modifier.weight(1f).heightIn(min = 48.dp).testTag("btn_export_sarif")) {
                                 Text("SARIF", fontSize = 11.sp)
                             }
-                            Button(onClick = onExportMarkdown, colors = ButtonDefaults.buttonColors(containerColor = AfroGreenPrimary), modifier = Modifier.weight(1f).height(48.dp).testTag("btn_export_markdown")) {
+                            Button(onClick = onExportMarkdown, colors = ButtonDefaults.buttonColors(containerColor = AfroGreenPrimary), modifier = Modifier.weight(1f).heightIn(min = 48.dp).testTag("btn_export_markdown")) {
                                 Text("Markdown", fontSize = 11.sp)
                             }
-                            OutlinedButton(onClick = onExportFindingsCsv, modifier = Modifier.weight(1f).height(48.dp).testTag("btn_export_findings_csv")) {
+                            OutlinedButton(onClick = onExportFindingsCsv, modifier = Modifier.weight(1f).heightIn(min = 48.dp).testTag("btn_export_findings_csv")) {
                                 Text("CSV", fontSize = 11.sp)
                             }
                         }
                         Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                            Button(onClick = onExportPdf, colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFB71C1C)), modifier = Modifier.weight(1f).height(48.dp).testTag("btn_export_audit_pdf")) {
+                            Button(onClick = onExportPdf, colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFB71C1C)), modifier = Modifier.weight(1f).heightIn(min = 48.dp).testTag("btn_export_audit_pdf")) {
                                 Text("Enregistrer PDF A4", fontSize = 11.sp)
                             }
-                            OutlinedButton(onClick = onSharePdf, modifier = Modifier.weight(1f).height(48.dp).testTag("btn_share_audit_pdf")) {
+                            OutlinedButton(onClick = onSharePdf, modifier = Modifier.weight(1f).heightIn(min = 48.dp).testTag("btn_share_audit_pdf")) {
                                 Text("Partager PDF", fontSize = 11.sp)
                             }
                         }
@@ -548,15 +550,15 @@ internal fun FindingsAndComplianceTab(
                             }
                             TextButton(onClick = onResetChecklist) { Text("Reset") }
                         }
-                        OutlinedTextField(value = uiState.scopeLabel, onValueChange = { onUpdateMetadata(it, uiState.auditorName) }, label = { Text("Site / VLAN") }, singleLine = true, modifier = Modifier.fillMaxWidth())
-                        OutlinedTextField(value = uiState.auditorName, onValueChange = { onUpdateMetadata(uiState.scopeLabel, it) }, label = { Text("Auditeur") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                        OutlinedTextField(value = uiState.scopeLabel, onValueChange = { onUpdateMetadata(it, uiState.auditorName) }, label = { Text("Site / VLAN", maxLines = 1, overflow = TextOverflow.Ellipsis) }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                        OutlinedTextField(value = uiState.auditorName, onValueChange = { onUpdateMetadata(uiState.scopeLabel, it) }, label = { Text("Auditeur", maxLines = 1, overflow = TextOverflow.Ellipsis) }, singleLine = true, modifier = Modifier.fillMaxWidth())
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            Button(onClick = onExportComplianceCsv, colors = ButtonDefaults.buttonColors(containerColor = AfroGreenPrimary), modifier = Modifier.weight(1f).height(48.dp).testTag("btn_export_compliance_csv")) {
+                            Button(onClick = onExportComplianceCsv, colors = ButtonDefaults.buttonColors(containerColor = AfroGreenPrimary), modifier = Modifier.weight(1f).heightIn(min = 48.dp).testTag("btn_export_compliance_csv")) {
                                 Icon(Icons.Default.Download, contentDescription = null, modifier = Modifier.size(16.dp))
                                 Spacer(Modifier.width(6.dp))
                                 Text("Export CSV")
                             }
-                            OutlinedButton(onClick = onExportComplianceTxt, modifier = Modifier.weight(1f).height(48.dp).testTag("btn_export_compliance_txt")) {
+                            OutlinedButton(onClick = onExportComplianceTxt, modifier = Modifier.weight(1f).heightIn(min = 48.dp).testTag("btn_export_compliance_txt")) {
                                 Icon(Icons.Default.Download, contentDescription = null, modifier = Modifier.size(16.dp))
                                 Spacer(Modifier.width(6.dp))
                                 Text("Rapport TXT")
@@ -600,7 +602,7 @@ internal fun FindingsAndComplianceTab(
                                 )
                             }
                         }
-                        OutlinedTextField(value = item.note, onValueChange = { onUpdateCheckNote(item.id, it) }, label = { Text("Note terrain") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                        OutlinedTextField(value = item.note, onValueChange = { onUpdateCheckNote(item.id, it) }, label = { Text("Note terrain", maxLines = 1, overflow = TextOverflow.Ellipsis) }, singleLine = true, modifier = Modifier.fillMaxWidth())
                     }
                 }
             }

@@ -14,6 +14,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -299,13 +300,11 @@ fun SubnetPortScannerScreen(
                             text = "Scanner Ports TCP & Services",
                             color = Color.White,
                             style = MaterialTheme.typography.titleLarge,
-                            maxLines = 1
-                        )
+                            maxLines = 1, overflow = TextOverflow.Ellipsis)
                         Text(
                             text = "${discoveredHosts.size} hôte(s) · $totalOpenPorts port(s) ouvert(s)",
                             color = Color.White.copy(alpha = 0.85f),
-                            style = MaterialTheme.typography.labelMedium
-                        )
+                            style = MaterialTheme.typography.labelMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     }
                 },
                 navigationIcon = {
@@ -458,8 +457,8 @@ fun SubnetPortScannerScreen(
                                 mikrotikImportedTargets = null
                                 targetInput = it
                             },
-                            label = { Text("Sous-réseau CIDR, plage IP ou hôte") },
-                            placeholder = { Text("CIDR, plage IP ou hôte libre") },
+                            label = { Text("Sous-réseau CIDR, plage IP ou hôte", maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                            placeholder = { Text("CIDR, plage IP ou hôte libre", maxLines = 1, overflow = TextOverflow.Ellipsis) },
                             singleLine = true,
                             textStyle = TextStyle(fontFamily = JetBrainsMonoFontFamily, fontSize = 14.sp),
                             modifier = Modifier.fillMaxWidth().testTag("input_port_scan_target")
@@ -504,8 +503,8 @@ fun SubnetPortScannerScreen(
                             OutlinedTextField(
                                 value = customPortsText,
                                 onValueChange = { customPortsText = it },
-                                label = { Text("Ports ou plages TCP (max 512)") },
-                                placeholder = { Text("22,80,443,8000-8090,8291,8728") },
+                                label = { Text("Ports ou plages TCP (max 512)", maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                                placeholder = { Text("22,80,443,8000-8090,8291,8728", maxLines = 1, overflow = TextOverflow.Ellipsis) },
                                 singleLine = true,
                                 textStyle = TextStyle(fontFamily = JetBrainsMonoFontFamily, fontSize = 13.sp),
                                 modifier = Modifier.fillMaxWidth().testTag("input_custom_ports")
@@ -559,7 +558,7 @@ fun SubnetPortScannerScreen(
                                     containerColor = if (isScanning) AfroError else AfroGreenPrimary
                                 ),
                                 shape = RoundedCornerShape(12.dp),
-                                modifier = Modifier.weight(1f).height(48.dp).testTag("btn_toggle_port_scan")
+                                modifier = Modifier.weight(1f).heightIn(min = 48.dp).testTag("btn_toggle_port_scan")
                             ) {
                                 Icon(
                                     imageVector = if (isScanning) Icons.Default.Stop else Icons.Default.PlayArrow,
@@ -582,7 +581,7 @@ fun SubnetPortScannerScreen(
                                 },
                                 enabled = discoveredHosts.isNotEmpty(),
                                 shape = RoundedCornerShape(12.dp),
-                                modifier = Modifier.height(48.dp).testTag("btn_port_scanner_export_json")
+                                modifier = Modifier.heightIn(min = 48.dp).testTag("btn_port_scanner_export_json")
                             ) {
                                 Text("JSON")
                             }
@@ -642,7 +641,7 @@ fun SubnetPortScannerScreen(
                         OutlinedTextField(
                             value = searchQuery,
                             onValueChange = { searchQuery = it },
-                            placeholder = { Text("Filtrer par IP, port (8291), service ou bannière…") },
+                            placeholder = { Text("Filtrer par IP, port (8291), service ou bannière…", maxLines = 1, overflow = TextOverflow.Ellipsis) },
                             leadingIcon = { Icon(Icons.Default.Search, contentDescription = null) },
                             singleLine = true,
                             modifier = Modifier.fillMaxWidth().testTag("input_port_scan_filter")

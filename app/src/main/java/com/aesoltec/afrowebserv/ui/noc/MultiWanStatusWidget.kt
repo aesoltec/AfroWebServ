@@ -17,6 +17,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -215,14 +216,14 @@ fun MultiWanLinkStatusWidget(
                             if (onOpenStudio != null) {
                                 OutlinedButton(
                                     onClick = onOpenStudio,
-                                    modifier = Modifier.weight(1f).height(48.dp)
+                                    modifier = Modifier.weight(1f).heightIn(min = 48.dp)
                                 ) {
                                     Text("Studio Multi-WAN", fontSize = 12.sp)
                                 }
                             } else {
                                 OutlinedButton(
                                     onClick = onOpenProbes,
-                                    modifier = Modifier.weight(1f).height(48.dp)
+                                    modifier = Modifier.weight(1f).heightIn(min = 48.dp)
                                 ) {
                                     Icon(Icons.Default.Radar, contentDescription = null, modifier = Modifier.size(16.dp))
                                     Spacer(modifier = Modifier.width(4.dp))
@@ -231,7 +232,7 @@ fun MultiWanLinkStatusWidget(
                             }
                             OutlinedButton(
                                 onClick = onOpenFailoverLog,
-                                modifier = Modifier.weight(1f).height(48.dp)
+                                modifier = Modifier.weight(1f).heightIn(min = 48.dp)
                             ) {
                                 Icon(Icons.Default.History, contentDescription = null, modifier = Modifier.size(16.dp))
                                 Spacer(modifier = Modifier.width(4.dp))
@@ -348,7 +349,7 @@ fun MultiWanLinkStatusWidget(
                     OutlinedButton(
                         onClick = onOpenProbes,
                         shape = RoundedCornerShape(10.dp),
-                        modifier = Modifier.height(48.dp)
+                        modifier = Modifier.heightIn(min = 48.dp)
                     ) {
                         Icon(Icons.Default.Radar, contentDescription = null, modifier = Modifier.size(16.dp))
                         Spacer(modifier = Modifier.width(4.dp))
@@ -357,7 +358,7 @@ fun MultiWanLinkStatusWidget(
                     OutlinedButton(
                         onClick = onOpenFailoverLog,
                         shape = RoundedCornerShape(10.dp),
-                        modifier = Modifier.height(48.dp)
+                        modifier = Modifier.heightIn(min = 48.dp)
                     ) {
                         Icon(Icons.Default.History, contentDescription = null, modifier = Modifier.size(16.dp))
                         Spacer(modifier = Modifier.width(4.dp))

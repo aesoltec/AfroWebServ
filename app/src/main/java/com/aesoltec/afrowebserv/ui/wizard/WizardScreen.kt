@@ -222,8 +222,7 @@ fun WizardScreen(
                                 else -> "Étape 3/3 · Déploiement & Export"
                             },
                             style = MaterialTheme.typography.labelMedium,
-                            color = Color.White.copy(alpha = 0.85f)
-                        )
+                            color = Color.White.copy(alpha = 0.85f), maxLines = 1, overflow = TextOverflow.Ellipsis)
                     }
                 },
                 navigationIcon = {
@@ -392,7 +391,7 @@ fun WizardScreen(
                             onClick = { currentStep = 2 },
                             colors = ButtonDefaults.buttonColors(containerColor = AfroGreenPrimary),
                             shape = RoundedCornerShape(12.dp),
-                            modifier = Modifier.fillMaxWidth().height(50.dp).testTag("btn_wizard_to_deploy")
+                            modifier = Modifier.fillMaxWidth().heightIn(min = 50.dp).testTag("btn_wizard_to_deploy")
                         ) {
                             Text("Vérifier & Déployer", fontWeight = FontWeight.Bold, fontSize = 15.sp)
                             Spacer(modifier = Modifier.width(6.dp))
@@ -456,7 +455,7 @@ fun WizardScreen(
                                     enabled = !isApplying,
                                     colors = ButtonDefaults.buttonColors(containerColor = AfroGreenPrimary),
                                     shape = RoundedCornerShape(12.dp),
-                                    modifier = Modifier.fillMaxWidth().height(50.dp).testTag("btn_wizard_apply_live")
+                                    modifier = Modifier.fillMaxWidth().heightIn(min = 50.dp).testTag("btn_wizard_apply_live")
                                 ) {
                                     if (isApplying) {
                                         CircularProgressIndicator(color = Color.White, modifier = Modifier.size(18.dp), strokeWidth = 2.dp)
@@ -476,7 +475,7 @@ fun WizardScreen(
                                     OutlinedButton(
                                         onClick = { generatedScriptText = RouterOsWizardEngine.generateScript(config) },
                                         shape = RoundedCornerShape(12.dp),
-                                        modifier = Modifier.weight(1f).height(48.dp).testTag("btn_wizard_view_rsc")
+                                        modifier = Modifier.weight(1f).heightIn(min = 48.dp).testTag("btn_wizard_view_rsc")
                                     ) {
                                         Icon(Icons.Default.Code, contentDescription = null, modifier = Modifier.size(18.dp))
                                         Spacer(modifier = Modifier.width(6.dp))
@@ -488,7 +487,7 @@ fun WizardScreen(
                                             onExportScriptRsc(script)
                                         },
                                         shape = RoundedCornerShape(12.dp),
-                                        modifier = Modifier.weight(1f).height(48.dp).testTag("btn_wizard_export_rsc")
+                                        modifier = Modifier.weight(1f).heightIn(min = 48.dp).testTag("btn_wizard_export_rsc")
                                     ) {
                                         Icon(Icons.Default.Download, contentDescription = null, modifier = Modifier.size(18.dp))
                                         Spacer(modifier = Modifier.width(6.dp))
@@ -502,7 +501,7 @@ fun WizardScreen(
                                         onExportPortalZip(zipBytes)
                                     },
                                     shape = RoundedCornerShape(12.dp),
-                                    modifier = Modifier.fillMaxWidth().height(48.dp).testTag("btn_wizard_export_zip")
+                                    modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("btn_wizard_export_zip")
                                 ) {
                                     Icon(Icons.Default.Download, contentDescription = null, modifier = Modifier.size(18.dp))
                                     Spacer(modifier = Modifier.width(6.dp))
@@ -530,7 +529,7 @@ fun WizardScreen(
                                     enabled = !isUploadingFtp && config.ip.isNotBlank(),
                                     colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF0E7490)),
                                     shape = RoundedCornerShape(12.dp),
-                                    modifier = Modifier.fillMaxWidth().height(48.dp).testTag("btn_wizard_ftp_deploy")
+                                    modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("btn_wizard_ftp_deploy")
                                 ) {
                                     if (isUploadingFtp) {
                                         CircularProgressIndicator(color = Color.White, modifier = Modifier.size(16.dp), strokeWidth = 2.dp)

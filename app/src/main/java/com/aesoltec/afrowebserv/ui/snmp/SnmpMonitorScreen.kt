@@ -32,6 +32,7 @@ import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.Hub
 import androidx.compose.material.icons.filled.Memory
+import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Print
@@ -48,6 +49,8 @@ import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
@@ -177,6 +180,8 @@ fun SnmpMonitorScreen(
         state.devices.firstOrNull { it.host == state.selectedHost } ?: state.devices.firstOrNull()
     }
 
+    var showTopBarMenu by remember { mutableStateOf(false) }
+
     Scaffold(
         containerColor = AfroBackground,
         topBar = {
@@ -186,14 +191,12 @@ fun SnmpMonitorScreen(
                         Text(
                             text = "Supervision SNMP",
                             color = Color.White,
-                            style = MaterialTheme.typography.titleMedium
-                        )
+                            style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
                         Text(
                             text = "${state.onlineCount}/${state.devices.size} en ligne · Cycle ${state.pollIntervalSec}s",
                             color = Color.White.copy(alpha = 0.85f),
                             fontFamily = JetBrainsMonoFontFamily,
-                            fontSize = 11.sp
-                        )
+                            fontSize = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     }
                 },
                 navigationIcon = {
@@ -202,12 +205,6 @@ fun SnmpMonitorScreen(
                     }
                 },
                 actions = {
-                    IconButton(
-                        onClick = { showDiscoverDialog = true },
-                        modifier = Modifier.testTag("btn_snmp_discover")
-                    ) {
-                        Icon(Icons.Default.Radar, contentDescription = "Découvrir SNMP", tint = Color.White)
-                    }
                     IconButton(
                         onClick = { viewModel.toggleLivePolling() },
                         modifier = Modifier.testTag("btn_snmp_fleet_live")
@@ -229,20 +226,41 @@ fun SnmpMonitorScreen(
                             Icon(Icons.Default.Refresh, contentDescription = "Rafraîchir tout", tint = Color.White)
                         }
                     }
-                    IconButton(
-                        onClick = {
-                            if (state.devices.isEmpty()) {
-                                Toast.makeText(context, "Aucun équipement à exporter", Toast.LENGTH_SHORT).show()
-                            } else {
-                                onExportCsv(
-                                    SnmpMonitorStore.exportCsv(state.devices, state.snapshots),
-                                    "supervision-snmp.csv"
-                                )
-                            }
-                        },
-                        modifier = Modifier.testTag("btn_snmp_export_csv")
-                    ) {
-                        Icon(Icons.Default.Download, contentDescription = "Exporter CSV", tint = Color.White)
+                    Box {
+                        IconButton(
+                            onClick = { showTopBarMenu = true },
+                            modifier = Modifier.testTag("btn_snmp_more_menu")
+                        ) {
+                            Icon(Icons.Default.MoreVert, contentDescription = "Plus d'actions", tint = Color.White)
+                        }
+                        DropdownMenu(
+                            expanded = showTopBarMenu,
+                            onDismissRequest = { showTopBarMenu = false }
+                        ) {
+                            DropdownMenuItem(
+                                text = { Text("Découvrir équipements SNMP") },
+                                leadingIcon = { Icon(Icons.Default.Radar, contentDescription = null) },
+                                onClick = {
+                                    showTopBarMenu = false
+                                    showDiscoverDialog = true
+                                }
+                            )
+                            DropdownMenuItem(
+                                text = { Text("Exporter en CSV") },
+                                leadingIcon = { Icon(Icons.Default.Download, contentDescription = null) },
+                                onClick = {
+                                    showTopBarMenu = false
+                                    if (state.devices.isEmpty()) {
+                                        Toast.makeText(context, "Aucun équipement à exporter", Toast.LENGTH_SHORT).show()
+                                    } else {
+                                        onExportCsv(
+                                            SnmpMonitorStore.exportCsv(state.devices, state.snapshots),
+                                            "supervision-snmp.csv"
+                                        )
+                                    }
+                                }
+                            )
+                        }
                     }
                 },
                 colors = TopAppBarDefaults.topAppBarColors(containerColor = AfroGreenPrimary)
@@ -1142,11 +1160,11 @@ private fun SnmpDeviceEditorDialog(
         title = { Text(if (initial == null) "Ajouter équipement SNMP" else "Modifier équipement") },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                OutlinedTextField(value = label, onValueChange = { label = it }, label = { Text("Nom / libellé") }, singleLine = true, modifier = Modifier.fillMaxWidth())
-                OutlinedTextField(value = host, onValueChange = { host = it }, label = { Text("Adresse IP / hôte") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                OutlinedTextField(value = label, onValueChange = { label = it }, label = { Text("Nom / libellé", maxLines = 1, overflow = TextOverflow.Ellipsis) }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                OutlinedTextField(value = host, onValueChange = { host = it }, label = { Text("Adresse IP / hôte", maxLines = 1, overflow = TextOverflow.Ellipsis) }, singleLine = true, modifier = Modifier.fillMaxWidth())
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    OutlinedTextField(value = community, onValueChange = { community = it }, label = { Text("Communauté") }, singleLine = true, modifier = Modifier.weight(1.4f))
-                    OutlinedTextField(value = port, onValueChange = { port = it.filter(Char::isDigit) }, label = { Text("Port") }, singleLine = true, modifier = Modifier.weight(0.8f))
+                    OutlinedTextField(value = community, onValueChange = { community = it }, label = { Text("Communauté", maxLines = 1, overflow = TextOverflow.Ellipsis) }, singleLine = true, modifier = Modifier.weight(1.4f))
+                    OutlinedTextField(value = port, onValueChange = { port = it.filter(Char::isDigit) }, label = { Text("Port", maxLines = 1, overflow = TextOverflow.Ellipsis) }, singleLine = true, modifier = Modifier.weight(0.8f))
                 }
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     SnmpVersion.entries.forEach { v ->
@@ -1202,7 +1220,7 @@ private fun SnmpDiscoverDialog(
         title = { Text("Découverte SNMP réseau") },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                OutlinedTextField(value = community, onValueChange = { community = it }, label = { Text("Communauté (RO)") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                OutlinedTextField(value = community, onValueChange = { community = it }, label = { Text("Communauté (RO)", maxLines = 1, overflow = TextOverflow.Ellipsis) }, singleLine = true, modifier = Modifier.fillMaxWidth())
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     SnmpVersion.entries.forEach { v ->
                         FilterChip(selected = version == v, onClick = { version = v }, label = { Text(v.label) })

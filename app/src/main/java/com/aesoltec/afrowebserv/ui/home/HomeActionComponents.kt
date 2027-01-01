@@ -406,7 +406,7 @@ fun MikhmonCard(
                 OutlinedTextField(
                     value = renameText,
                     onValueChange = { renameText = it },
-                    label = { Text("Nouveau nom") },
+                    label = { Text("Nouveau nom", maxLines = 1, overflow = TextOverflow.Ellipsis) },
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth()
                 )

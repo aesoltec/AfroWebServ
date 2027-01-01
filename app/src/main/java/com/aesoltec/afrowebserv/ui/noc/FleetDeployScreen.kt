@@ -12,6 +12,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -52,6 +53,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -101,8 +103,8 @@ fun FleetDeployScreen(
             TopAppBar(
                 title = {
                     Column {
-                        Text("Déploiement Flotte", color = Color.White, style = MaterialTheme.typography.titleLarge)
-                        Text("Multi-routeurs · Action simultanée", color = Color.White.copy(alpha = 0.85f), fontSize = 11.sp)
+                        Text("Déploiement Flotte", color = Color.White, style = MaterialTheme.typography.titleLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        Text("Multi-routeurs · Action simultanée", color = Color.White.copy(alpha = 0.85f), fontSize = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     }
                 },
                 navigationIcon = {
@@ -148,7 +150,7 @@ fun FleetDeployScreen(
                         OutlinedTextField(
                             value = paramText,
                             onValueChange = { paramText = it },
-                            label = { Text(selectedTask.hint) },
+                            label = { Text(selectedTask.hint, maxLines = 1, overflow = TextOverflow.Ellipsis) },
                             textStyle = TextStyle(fontFamily = JetBrainsMonoFontFamily, fontSize = 13.sp),
                             singleLine = true,
                             modifier = Modifier.fillMaxWidth()
@@ -185,7 +187,7 @@ fun FleetDeployScreen(
                             enabled = !isDeploying && sites.any { selectedIds[it.id] == true },
                             colors = ButtonDefaults.buttonColors(containerColor = AfroGreenPrimary),
                             shape = RoundedCornerShape(12.dp),
-                            modifier = Modifier.fillMaxWidth().height(48.dp)
+                            modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)
                         ) {
                             if (isDeploying) {
                                 CircularProgressIndicator(color = Color.White, modifier = Modifier.size(18.dp), strokeWidth = 2.dp)

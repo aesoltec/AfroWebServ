@@ -31,6 +31,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
@@ -106,7 +107,7 @@ internal fun WanMemberEditorCard(
                     OutlinedTextField(
                         value = wan.interfaceName,
                         onValueChange = { onChange(wan.copy(interfaceName = it)) },
-                        label = { Text("Nom interface") },
+                        label = { Text("Nom interface", maxLines = 1, overflow = TextOverflow.Ellipsis) },
                         singleLine = true,
                         textStyle = TextStyle(fontFamily = JetBrainsMonoFontFamily, fontSize = 13.sp),
                         modifier = Modifier.weight(1f)
@@ -114,7 +115,7 @@ internal fun WanMemberEditorCard(
                     OutlinedTextField(
                         value = wan.checkHost,
                         onValueChange = { onChange(wan.copy(checkHost = it)) },
-                        label = { Text("IP Sonde Ping") },
+                        label = { Text("IP Sonde Ping", maxLines = 1, overflow = TextOverflow.Ellipsis) },
                         singleLine = true,
                         textStyle = TextStyle(fontFamily = JetBrainsMonoFontFamily, fontSize = 13.sp),
                         modifier = Modifier.weight(1f)
@@ -145,7 +146,7 @@ internal fun WanMemberEditorCard(
                         OutlinedTextField(
                             value = wan.gatewayIp,
                             onValueChange = { onChange(wan.copy(gatewayIp = it)) },
-                            label = { Text("Passerelle FAI (optionnel : auto via script DHCP)") },
+                            label = { Text("Passerelle FAI (optionnel : auto via script DHCP)", maxLines = 1, overflow = TextOverflow.Ellipsis) },
                             singleLine = true,
                             textStyle = TextStyle(fontFamily = JetBrainsMonoFontFamily, fontSize = 13.sp),
                             modifier = Modifier.fillMaxWidth()
@@ -156,7 +157,7 @@ internal fun WanMemberEditorCard(
                             OutlinedTextField(
                                 value = wan.staticIpCidr,
                                 onValueChange = { onChange(wan.copy(staticIpCidr = it)) },
-                                label = { Text("IP / CIDR (ex: 192.168.10.2/24)") },
+                                label = { Text("IP / CIDR (ex: 192.168.10.2/24)", maxLines = 1, overflow = TextOverflow.Ellipsis) },
                                 singleLine = true,
                                 textStyle = TextStyle(fontFamily = JetBrainsMonoFontFamily, fontSize = 12.sp),
                                 modifier = Modifier.weight(1f)
@@ -164,7 +165,7 @@ internal fun WanMemberEditorCard(
                             OutlinedTextField(
                                 value = wan.gatewayIp,
                                 onValueChange = { onChange(wan.copy(gatewayIp = it)) },
-                                label = { Text("Passerelle") },
+                                label = { Text("Passerelle", maxLines = 1, overflow = TextOverflow.Ellipsis) },
                                 singleLine = true,
                                 textStyle = TextStyle(fontFamily = JetBrainsMonoFontFamily, fontSize = 12.sp),
                                 modifier = Modifier.weight(1f)
@@ -176,14 +177,14 @@ internal fun WanMemberEditorCard(
                             OutlinedTextField(
                                 value = wan.pppoeUser,
                                 onValueChange = { onChange(wan.copy(pppoeUser = it)) },
-                                label = { Text("Identifiant PPPoE") },
+                                label = { Text("Identifiant PPPoE", maxLines = 1, overflow = TextOverflow.Ellipsis) },
                                 singleLine = true,
                                 modifier = Modifier.weight(1f)
                             )
                             OutlinedTextField(
                                 value = wan.pppoePass,
                                 onValueChange = { onChange(wan.copy(pppoePass = it)) },
-                                label = { Text("Mot de passe") },
+                                label = { Text("Mot de passe", maxLines = 1, overflow = TextOverflow.Ellipsis) },
                                 singleLine = true,
                                 modifier = Modifier.weight(1f)
                             )
@@ -215,7 +216,7 @@ internal fun WanMemberEditorCard(
                             onValueChange = { txt ->
                                 onChange(wan.copy(estimatedMbps = txt.toIntOrNull()?.coerceIn(1, 10000) ?: 10))
                             },
-                            label = { Text("Débit FAI (Mbps)") },
+                            label = { Text("Débit FAI (Mbps)", maxLines = 1, overflow = TextOverflow.Ellipsis) },
                             singleLine = true,
                             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                             modifier = Modifier.width(120.dp)

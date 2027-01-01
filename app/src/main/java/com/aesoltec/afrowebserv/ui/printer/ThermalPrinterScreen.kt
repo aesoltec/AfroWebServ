@@ -22,6 +22,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -342,7 +343,7 @@ private fun DevicesSettingsTab(
                         onClick = onPrintTest,
                         enabled = !uiState.isBusy && cfg.hasSelectedPrinter,
                         colors = ButtonDefaults.buttonColors(containerColor = AfroGreenPrimary),
-                        modifier = Modifier.fillMaxWidth().height(48.dp).testTag("btn_printer_test")
+                        modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("btn_printer_test")
                     ) {
                         if (uiState.isBusy) {
                             CircularProgressIndicator(modifier = Modifier.size(18.dp), color = Color.White, strokeWidth = 2.dp)
@@ -377,7 +378,7 @@ private fun DevicesSettingsTab(
                             Button(
                                 onClick = onRequestBtPermissions,
                                 colors = ButtonDefaults.buttonColors(containerColor = AfroOrange),
-                                modifier = Modifier.fillMaxWidth().height(48.dp).testTag("btn_bt_request_perm")
+                                modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("btn_bt_request_perm")
                             ) {
                                 Text("Autoriser Bluetooth")
                             }
@@ -482,7 +483,7 @@ private fun DevicesSettingsTab(
                             if (!dev.hasPermission && dev.hasBulkOutEndpoint) {
                                 OutlinedButton(
                                     onClick = { onRequestUsbPermission(dev.deviceName) },
-                                    modifier = Modifier.fillMaxWidth().height(48.dp)
+                                    modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)
                                 ) {
                                     Text("Autoriser USB")
                                 }
@@ -535,21 +536,21 @@ private fun DevicesSettingsTab(
                     OutlinedTextField(
                         value = cfg.defaultHeader,
                         onValueChange = { onUpdateDefaults(it, cfg.defaultSsid, cfg.defaultPortalUrl) },
-                        label = { Text("En-tête des tickets") },
+                        label = { Text("En-tête des tickets", maxLines = 1, overflow = TextOverflow.Ellipsis) },
                         singleLine = true,
                         modifier = Modifier.fillMaxWidth()
                     )
                     OutlinedTextField(
                         value = cfg.defaultSsid,
                         onValueChange = { onUpdateDefaults(cfg.defaultHeader, it, cfg.defaultPortalUrl) },
-                        label = { Text("SSID Wi-Fi (optionnel)") },
+                        label = { Text("SSID Wi-Fi (optionnel)", maxLines = 1, overflow = TextOverflow.Ellipsis) },
                         singleLine = true,
                         modifier = Modifier.fillMaxWidth()
                     )
                     OutlinedTextField(
                         value = cfg.defaultPortalUrl,
                         onValueChange = { onUpdateDefaults(cfg.defaultHeader, cfg.defaultSsid, it) },
-                        label = { Text("URL portail captif (ex: http://wifi.zone)") },
+                        label = { Text("URL portail captif (ex: http://wifi.zone)", maxLines = 1, overflow = TextOverflow.Ellipsis) },
                         singleLine = true,
                         modifier = Modifier.fillMaxWidth()
                     )
@@ -597,7 +598,7 @@ private fun VouchersTab(
                         OutlinedTextField(
                             value = uiState.voucherPrefix,
                             onValueChange = { onUpdateForm(it, uiState.voucherCount, uiState.voucherProfile, uiState.voucherDuration, uiState.voucherNote) },
-                            label = { Text("Préfixe") },
+                            label = { Text("Préfixe", maxLines = 1, overflow = TextOverflow.Ellipsis) },
                             singleLine = true,
                             modifier = Modifier.weight(1f)
                         )
@@ -607,7 +608,7 @@ private fun VouchersTab(
                                 val parsed = it.filter(Char::isDigit).toIntOrNull() ?: 1
                                 onUpdateForm(uiState.voucherPrefix, parsed, uiState.voucherProfile, uiState.voucherDuration, uiState.voucherNote)
                             },
-                            label = { Text("Qté (1-20)") },
+                            label = { Text("Qté (1-20)", maxLines = 1, overflow = TextOverflow.Ellipsis) },
                             singleLine = true,
                             modifier = Modifier.width(110.dp)
                         )
@@ -616,14 +617,14 @@ private fun VouchersTab(
                         OutlinedTextField(
                             value = uiState.voucherProfile,
                             onValueChange = { onUpdateForm(uiState.voucherPrefix, uiState.voucherCount, it, uiState.voucherDuration, uiState.voucherNote) },
-                            label = { Text("Profil") },
+                            label = { Text("Profil", maxLines = 1, overflow = TextOverflow.Ellipsis) },
                             singleLine = true,
                             modifier = Modifier.weight(1f)
                         )
                         OutlinedTextField(
                             value = uiState.voucherDuration,
                             onValueChange = { onUpdateForm(uiState.voucherPrefix, uiState.voucherCount, uiState.voucherProfile, it, uiState.voucherNote) },
-                            label = { Text("Durée") },
+                            label = { Text("Durée", maxLines = 1, overflow = TextOverflow.Ellipsis) },
                             singleLine = true,
                             modifier = Modifier.width(110.dp)
                         )
@@ -631,13 +632,13 @@ private fun VouchersTab(
                     OutlinedTextField(
                         value = uiState.voucherNote,
                         onValueChange = { onUpdateForm(uiState.voucherPrefix, uiState.voucherCount, uiState.voucherProfile, uiState.voucherDuration, it) },
-                        label = { Text("Mention technique") },
+                        label = { Text("Mention technique", maxLines = 1, overflow = TextOverflow.Ellipsis) },
                         singleLine = true,
                         modifier = Modifier.fillMaxWidth()
                     )
                     OutlinedButton(
                         onClick = onGenerate,
-                        modifier = Modifier.fillMaxWidth().height(48.dp).testTag("btn_voucher_generate")
+                        modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("btn_voucher_generate")
                     ) {
                         Icon(Icons.Default.ConfirmationNumber, contentDescription = null, modifier = Modifier.size(18.dp))
                         Spacer(Modifier.width(8.dp))
@@ -661,7 +662,7 @@ private fun VouchersTab(
                 onClick = onPrint,
                 enabled = !uiState.isBusy && uiState.generatedVouchers.isNotEmpty() && cfg.hasSelectedPrinter,
                 colors = ButtonDefaults.buttonColors(containerColor = AfroGreenPrimary),
-                modifier = Modifier.fillMaxWidth().height(48.dp).testTag("btn_voucher_print_escpos")
+                modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("btn_voucher_print_escpos")
             ) {
                 Icon(Icons.Default.Print, contentDescription = null, modifier = Modifier.size(18.dp))
                 Spacer(Modifier.width(8.dp))
@@ -760,7 +761,7 @@ private fun ScanReportsTab(
                         onClick = { onPrintReport(chosen) },
                         enabled = !uiState.isBusy && cfg.hasSelectedPrinter,
                         colors = ButtonDefaults.buttonColors(containerColor = AfroGreenPrimary),
-                        modifier = Modifier.fillMaxWidth().height(48.dp).testTag("btn_scan_print_escpos")
+                        modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("btn_scan_print_escpos")
                     ) {
                         Icon(Icons.Default.Print, contentDescription = null, modifier = Modifier.size(18.dp))
                         Spacer(Modifier.width(8.dp))

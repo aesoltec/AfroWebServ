@@ -15,6 +15,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -69,6 +70,7 @@ import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -115,8 +117,8 @@ fun SubnetVlanScreen(
             TopAppBar(
                 title = {
                     Column {
-                        Text("Calculateur VLAN & Sous-réseaux", color = Color.White, style = MaterialTheme.typography.titleLarge, maxLines = 1)
-                        Text("CIDR · VLSM · Cisco / MikroTik / Linux / EdgeOS", color = Color.White.copy(alpha = 0.82f), style = MaterialTheme.typography.labelMedium)
+                        Text("Calculateur VLAN & Sous-réseaux", color = Color.White, style = MaterialTheme.typography.titleLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        Text("CIDR · VLSM · Cisco / MikroTik / Linux / EdgeOS", color = Color.White.copy(alpha = 0.82f), style = MaterialTheme.typography.labelMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     }
                 },
                 navigationIcon = {
@@ -202,8 +204,8 @@ private fun CidrLookupTab() {
                                     }
                                 }
                             },
-                            label = { Text("IP ou CIDR") },
-                            placeholder = { Text("10.10.10.0/24") },
+                            label = { Text("IP ou CIDR", maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                            placeholder = { Text("10.10.10.0/24", maxLines = 1, overflow = TextOverflow.Ellipsis) },
                             singleLine = true,
                             modifier = Modifier.weight(1.4f).testTag("input_cidr_ip")
                         )
@@ -218,7 +220,7 @@ private fun CidrLookupTab() {
                                     }
                                 }
                             },
-                            label = { Text("Masque") },
+                            label = { Text("Masque", maxLines = 1, overflow = TextOverflow.Ellipsis) },
                             singleLine = true,
                             modifier = Modifier.weight(1f).testTag("input_cidr_mask")
                         )
@@ -493,8 +495,8 @@ private fun SubnetSplitterTab(
                     OutlinedTextField(
                         value = parentCidr,
                         onValueChange = { parentCidr = it },
-                        label = { Text("Bloc parent (CIDR)") },
-                        placeholder = { Text("10.10.0.0/22") },
+                        label = { Text("Bloc parent (CIDR)", maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                        placeholder = { Text("10.10.0.0/22", maxLines = 1, overflow = TextOverflow.Ellipsis) },
                         singleLine = true,
                         modifier = Modifier.fillMaxWidth().testTag("input_split_parent_cidr")
                     )
@@ -534,7 +536,7 @@ private fun SubnetSplitterTab(
                         Button(
                             onClick = { showAddReq = true },
                             colors = ButtonDefaults.buttonColors(containerColor = AfroGreenPrimary),
-                            modifier = Modifier.fillMaxWidth().height(48.dp)
+                            modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)
                         ) {
                             Icon(Icons.Default.Add, contentDescription = null, modifier = Modifier.size(18.dp))
                             Spacer(modifier = Modifier.width(6.dp))
@@ -585,7 +587,7 @@ private fun SubnetSplitterTab(
                                 clipboard.setText(AnnotatedString(script))
                                 Toast.makeText(context, "Script ${selectedVendor.label} copié (${activeItems.size} sous-réseaux)", Toast.LENGTH_SHORT).show()
                             },
-                            modifier = Modifier.weight(1f).height(48.dp)
+                            modifier = Modifier.weight(1f).heightIn(min = 48.dp)
                         ) {
                             Icon(Icons.Default.ContentCopy, contentDescription = null, modifier = Modifier.size(16.dp))
                             Spacer(modifier = Modifier.width(6.dp))
@@ -597,7 +599,7 @@ private fun SubnetSplitterTab(
                                 onExportScript(script, "subnets-vlsm.${selectedVendor.ext}")
                             },
                             colors = ButtonDefaults.buttonColors(containerColor = AfroGreenPrimary),
-                            modifier = Modifier.weight(1f).height(48.dp)
+                            modifier = Modifier.weight(1f).heightIn(min = 48.dp)
                         ) {
                             Icon(Icons.Default.Download, contentDescription = null, modifier = Modifier.size(16.dp))
                             Spacer(modifier = Modifier.width(6.dp))
@@ -713,7 +715,7 @@ private fun VlanPlannerTab(
                     Button(
                         onClick = { showAddDialog = true },
                         colors = ButtonDefaults.buttonColors(containerColor = AfroGreenPrimary),
-                        modifier = Modifier.weight(1f).height(48.dp).testTag("btn_add_vlan_entry")
+                        modifier = Modifier.weight(1f).heightIn(min = 48.dp).testTag("btn_add_vlan_entry")
                     ) {
                         Icon(Icons.Default.Add, contentDescription = null, modifier = Modifier.size(18.dp))
                         Spacer(modifier = Modifier.width(6.dp))
@@ -725,7 +727,7 @@ private fun VlanPlannerTab(
                             clipboard.setText(AnnotatedString(script))
                             Toast.makeText(context, "Script VLAN ${selectedVendor.label} copié", Toast.LENGTH_SHORT).show()
                         },
-                        modifier = Modifier.weight(1f).height(48.dp)
+                        modifier = Modifier.weight(1f).heightIn(min = 48.dp)
                     ) {
                         Icon(Icons.Default.ContentCopy, contentDescription = null, modifier = Modifier.size(16.dp))
                         Spacer(modifier = Modifier.width(6.dp))
@@ -820,7 +822,7 @@ private fun VlanPlannerTab(
                             "plan-vlan-${selectedVendor.name.lowercase()}.${selectedVendor.ext}"
                         )
                     },
-                    modifier = Modifier.fillMaxWidth().height(48.dp)
+                    modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)
                 ) {
                     Icon(Icons.Default.Download, contentDescription = null, modifier = Modifier.size(18.dp))
                     Spacer(modifier = Modifier.width(6.dp))
@@ -858,9 +860,9 @@ private fun AddVlsmDialog(
         title = { Text("Nouveau segment VLSM") },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                OutlinedTextField(value = name, onValueChange = { name = it }, label = { Text("Nom du segment") }, singleLine = true)
-                OutlinedTextField(value = hostsStr, onValueChange = { hostsStr = it.filter { c -> c.isDigit() } }, label = { Text("Hôtes requis") }, singleLine = true)
-                OutlinedTextField(value = vlanStr, onValueChange = { vlanStr = it.filter { c -> c.isDigit() } }, label = { Text("VLAN ID (optionnel)") }, singleLine = true)
+                OutlinedTextField(value = name, onValueChange = { name = it }, label = { Text("Nom du segment", maxLines = 1, overflow = TextOverflow.Ellipsis) }, singleLine = true)
+                OutlinedTextField(value = hostsStr, onValueChange = { hostsStr = it.filter { c -> c.isDigit() } }, label = { Text("Hôtes requis", maxLines = 1, overflow = TextOverflow.Ellipsis) }, singleLine = true)
+                OutlinedTextField(value = vlanStr, onValueChange = { vlanStr = it.filter { c -> c.isDigit() } }, label = { Text("VLAN ID (optionnel)", maxLines = 1, overflow = TextOverflow.Ellipsis) }, singleLine = true)
             }
         },
         confirmButton = {
@@ -896,13 +898,13 @@ private fun AddVlanDialog(
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    OutlinedTextField(value = vlanIdStr, onValueChange = { vlanIdStr = it.filter { c -> c.isDigit() } }, label = { Text("ID") }, singleLine = true, modifier = Modifier.weight(0.7f))
-                    OutlinedTextField(value = name, onValueChange = { name = it }, label = { Text("Nom") }, singleLine = true, modifier = Modifier.weight(1.3f))
+                    OutlinedTextField(value = vlanIdStr, onValueChange = { vlanIdStr = it.filter { c -> c.isDigit() } }, label = { Text("ID", maxLines = 1, overflow = TextOverflow.Ellipsis) }, singleLine = true, modifier = Modifier.weight(0.7f))
+                    OutlinedTextField(value = name, onValueChange = { name = it }, label = { Text("Nom", maxLines = 1, overflow = TextOverflow.Ellipsis) }, singleLine = true, modifier = Modifier.weight(1.3f))
                 }
-                OutlinedTextField(value = cidr, onValueChange = { cidr = it }, label = { Text("Sous-réseau CIDR") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                OutlinedTextField(value = cidr, onValueChange = { cidr = it }, label = { Text("Sous-réseau CIDR", maxLines = 1, overflow = TextOverflow.Ellipsis) }, singleLine = true, modifier = Modifier.fillMaxWidth())
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    OutlinedTextField(value = tagged, onValueChange = { tagged = it }, label = { Text("Ports Tagged") }, singleLine = true, modifier = Modifier.weight(1f))
-                    OutlinedTextField(value = untagged, onValueChange = { untagged = it }, label = { Text("Untagged") }, singleLine = true, modifier = Modifier.weight(1f))
+                    OutlinedTextField(value = tagged, onValueChange = { tagged = it }, label = { Text("Ports Tagged", maxLines = 1, overflow = TextOverflow.Ellipsis) }, singleLine = true, modifier = Modifier.weight(1f))
+                    OutlinedTextField(value = untagged, onValueChange = { untagged = it }, label = { Text("Untagged", maxLines = 1, overflow = TextOverflow.Ellipsis) }, singleLine = true, modifier = Modifier.weight(1f))
                 }
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Checkbox(checked = dhcp, onCheckedChange = { dhcp = it })

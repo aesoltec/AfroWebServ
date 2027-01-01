@@ -14,6 +14,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -64,6 +65,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.aesoltec.afrowebserv.data.mikhmon.MikhmonRepository
@@ -157,13 +159,11 @@ fun RouterExpertAdvisorScreen(
                             text = "Assistant Diagnostic RouterOS",
                             color = Color.White,
                             style = MaterialTheme.typography.titleMedium,
-                            maxLines = 1
-                        )
+                            maxLines = 1, overflow = TextOverflow.Ellipsis)
                         Text(
                             text = "Moteur de corrélation 100% hors-ligne",
                             color = Color.White.copy(alpha = 0.85f),
-                            style = MaterialTheme.typography.labelSmall
-                        )
+                            style = MaterialTheme.typography.labelSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     }
                 },
                 navigationIcon = {
@@ -247,7 +247,7 @@ fun RouterExpertAdvisorScreen(
                                 shape = RoundedCornerShape(12.dp),
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .height(48.dp)
+                                    .heightIn(min = 48.dp)
                                     .testTag("btn_run_expert_analysis")
                             ) {
                                 if (isAnalyzing) {
@@ -392,7 +392,7 @@ fun RouterExpertAdvisorScreen(
                                     shape = RoundedCornerShape(12.dp),
                                     modifier = Modifier
                                         .fillMaxWidth()
-                                        .height(48.dp)
+                                        .heightIn(min = 48.dp)
                                         .testTag("btn_save_expert_to_room")
                                 ) {
                                     Icon(Icons.Default.Save, contentDescription = null, modifier = Modifier.size(18.dp))
@@ -637,7 +637,7 @@ private fun ExpertFindingCard(
                         OutlinedButton(
                             onClick = { showCliPreview = !showCliPreview },
                             shape = RoundedCornerShape(10.dp),
-                            modifier = Modifier.height(48.dp)
+                            modifier = Modifier.heightIn(min = 48.dp)
                         ) {
                             Icon(Icons.Default.Code, contentDescription = null, modifier = Modifier.size(16.dp))
                             Spacer(modifier = Modifier.width(6.dp))
@@ -651,7 +651,7 @@ private fun ExpertFindingCard(
                             shape = RoundedCornerShape(10.dp),
                             modifier = Modifier
                                 .weight(1f)
-                                .height(48.dp)
+                                .heightIn(min = 48.dp)
                                 .testTag("btn_apply_fix_${finding.id}")
                         ) {
                             Icon(Icons.Default.Build, contentDescription = null, modifier = Modifier.size(16.dp))

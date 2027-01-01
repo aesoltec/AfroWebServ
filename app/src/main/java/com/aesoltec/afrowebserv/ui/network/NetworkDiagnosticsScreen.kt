@@ -13,6 +13,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -68,6 +69,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -217,7 +219,7 @@ fun NetworkDiagnosticsScreen(
             TopAppBar(
                 title = {
                     Column {
-                        Text("Packet Tracer & Wake-on-LAN", color = Color.White, style = MaterialTheme.typography.titleMedium)
+                        Text("Packet Tracer & Wake-on-LAN", color = Color.White, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
                         val subtitle = listOfNotNull(
                             deviceInfo?.connectionType?.let { "$it · ${deviceInfo.ip}" },
                             dynamicHost.takeIf { it.isNotBlank() }?.let { "GW $it" }
@@ -226,8 +228,7 @@ fun NetworkDiagnosticsScreen(
                             subtitle,
                             color = Color.White.copy(alpha = 0.85f),
                             fontFamily = JetBrainsMonoFontFamily,
-                            fontSize = 11.sp
-                        )
+                            fontSize = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     }
                 },
                 navigationIcon = {
@@ -330,7 +331,7 @@ fun NetworkDiagnosticsScreen(
                                     OutlinedTextField(
                                         value = traceTarget,
                                         onValueChange = { traceTarget = it },
-                                        label = { Text("IP ou domaine cible") },
+                                        label = { Text("IP ou domaine cible", maxLines = 1, overflow = TextOverflow.Ellipsis) },
                                         textStyle = TextStyle(fontFamily = JetBrainsMonoFontFamily, fontSize = 13.sp),
                                         singleLine = true,
                                         modifier = Modifier.fillMaxWidth().testTag("input_trace_target")
@@ -410,7 +411,7 @@ fun NetworkDiagnosticsScreen(
                                         enabled = !isTracing && traceTarget.isNotBlank(),
                                         colors = ButtonDefaults.buttonColors(containerColor = AfroGreenPrimary),
                                         shape = RoundedCornerShape(10.dp),
-                                        modifier = Modifier.fillMaxWidth().height(48.dp).testTag("btn_run_traceroute")
+                                        modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("btn_run_traceroute")
                                     ) {
                                         if (isTracing) {
                                             CircularProgressIndicator(color = Color.White, modifier = Modifier.size(18.dp), strokeWidth = 2.dp)
@@ -432,7 +433,7 @@ fun NetworkDiagnosticsScreen(
                                                 onExportCsv(csv, "traceroute_${traceTarget.replace(".", "_")}_$stamp.csv")
                                             },
                                             shape = RoundedCornerShape(10.dp),
-                                            modifier = Modifier.fillMaxWidth().height(48.dp)
+                                            modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)
                                         ) {
                                             Icon(Icons.Default.TableChart, contentDescription = null, modifier = Modifier.size(16.dp))
                                             Spacer(modifier = Modifier.width(6.dp))
@@ -528,7 +529,7 @@ fun NetworkDiagnosticsScreen(
                                     OutlinedTextField(
                                         value = probeTarget,
                                         onValueChange = { probeTarget = it },
-                                        label = { Text("IP équipement à diagnostiquer") },
+                                        label = { Text("IP équipement à diagnostiquer", maxLines = 1, overflow = TextOverflow.Ellipsis) },
                                         textStyle = TextStyle(fontFamily = JetBrainsMonoFontFamily, fontSize = 13.sp),
                                         singleLine = true,
                                         modifier = Modifier.fillMaxWidth()
@@ -559,7 +560,7 @@ fun NetworkDiagnosticsScreen(
                                             enabled = !isProbingPorts && probeTarget.isNotBlank(),
                                             colors = ButtonDefaults.buttonColors(containerColor = AfroGreenPrimary),
                                             shape = RoundedCornerShape(10.dp),
-                                            modifier = Modifier.weight(1f).height(48.dp)
+                                            modifier = Modifier.weight(1f).heightIn(min = 48.dp)
                                         ) {
                                             if (isProbingPorts) {
                                                 CircularProgressIndicator(color = Color.White, modifier = Modifier.size(16.dp), strokeWidth = 2.dp)
@@ -577,7 +578,7 @@ fun NetworkDiagnosticsScreen(
                                             },
                                             enabled = !isProbingSubnet && probeTarget.isNotBlank(),
                                             shape = RoundedCornerShape(10.dp),
-                                            modifier = Modifier.weight(1f).height(48.dp)
+                                            modifier = Modifier.weight(1f).heightIn(min = 48.dp)
                                         ) {
                                             if (isProbingSubnet) {
                                                 CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp)
@@ -683,14 +684,14 @@ fun NetworkDiagnosticsScreen(
                                     OutlinedTextField(
                                         value = wolName,
                                         onValueChange = { wolName = it },
-                                        label = { Text("Nom de l'équipement (ex: PC Caisse, NVR)") },
+                                        label = { Text("Nom de l'équipement (ex: PC Caisse, NVR)", maxLines = 1, overflow = TextOverflow.Ellipsis) },
                                         singleLine = true,
                                         modifier = Modifier.fillMaxWidth()
                                     )
                                     OutlinedTextField(
                                         value = wolMac,
                                         onValueChange = { wolMac = it },
-                                        label = { Text("Adresse MAC (AA:BB:CC:DD:EE:FF)") },
+                                        label = { Text("Adresse MAC (AA:BB:CC:DD:EE:FF)", maxLines = 1, overflow = TextOverflow.Ellipsis) },
                                         textStyle = TextStyle(fontFamily = JetBrainsMonoFontFamily, fontSize = 13.sp),
                                         singleLine = true,
                                         modifier = Modifier.fillMaxWidth().testTag("input_wol_mac")
@@ -704,7 +705,7 @@ fun NetworkDiagnosticsScreen(
                                                     wolBroadcast = NetworkDiagEngine.computeSubnetBroadcast(it)
                                                 }
                                             },
-                                            label = { Text("IP (vérif. ping)") },
+                                            label = { Text("IP (vérif. ping)", maxLines = 1, overflow = TextOverflow.Ellipsis) },
                                             textStyle = TextStyle(fontFamily = JetBrainsMonoFontFamily, fontSize = 12.sp),
                                             singleLine = true,
                                             modifier = Modifier.weight(1f)
@@ -712,7 +713,7 @@ fun NetworkDiagnosticsScreen(
                                         OutlinedTextField(
                                             value = wolBroadcast,
                                             onValueChange = { wolBroadcast = it },
-                                            label = { Text("Broadcast UDP") },
+                                            label = { Text("Broadcast UDP", maxLines = 1, overflow = TextOverflow.Ellipsis) },
                                             textStyle = TextStyle(fontFamily = JetBrainsMonoFontFamily, fontSize = 12.sp),
                                             singleLine = true,
                                             modifier = Modifier.weight(1f)
@@ -753,7 +754,7 @@ fun NetworkDiagnosticsScreen(
                                         OutlinedTextField(
                                             value = wolInterface,
                                             onValueChange = { wolInterface = it },
-                                            label = { Text("Interface MikroTik (ex: bridge, ether2)") },
+                                            label = { Text("Interface MikroTik (ex: bridge, ether2)", maxLines = 1, overflow = TextOverflow.Ellipsis) },
                                             textStyle = TextStyle(fontFamily = JetBrainsMonoFontFamily, fontSize = 12.sp),
                                             singleLine = true,
                                             modifier = Modifier.fillMaxWidth()
@@ -784,7 +785,7 @@ fun NetworkDiagnosticsScreen(
                                             enabled = !isWaking && wolMac.isNotBlank(),
                                             colors = ButtonDefaults.buttonColors(containerColor = AfroGreenPrimary),
                                             shape = RoundedCornerShape(10.dp),
-                                            modifier = Modifier.weight(1f).height(48.dp).testTag("btn_send_wol")
+                                            modifier = Modifier.weight(1f).heightIn(min = 48.dp).testTag("btn_send_wol")
                                         ) {
                                             if (isWaking) {
                                                 CircularProgressIndicator(color = Color.White, modifier = Modifier.size(16.dp), strokeWidth = 2.dp)
@@ -816,7 +817,7 @@ fun NetworkDiagnosticsScreen(
                                                 }
                                             },
                                             shape = RoundedCornerShape(10.dp),
-                                            modifier = Modifier.height(48.dp)
+                                            modifier = Modifier.heightIn(min = 48.dp)
                                         ) {
                                             Icon(Icons.Default.BookmarkAdd, contentDescription = "Enregistrer", modifier = Modifier.size(18.dp))
                                         }
@@ -838,7 +839,7 @@ fun NetworkDiagnosticsScreen(
                                         },
                                         enabled = !isLoadingCandidates,
                                         shape = RoundedCornerShape(10.dp),
-                                        modifier = Modifier.fillMaxWidth().height(48.dp).testTag("btn_discover_local_arp")
+                                        modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("btn_discover_local_arp")
                                     ) {
                                         Icon(Icons.Default.Lan, contentDescription = null, modifier = Modifier.size(16.dp))
                                         Spacer(modifier = Modifier.width(6.dp))
@@ -865,7 +866,7 @@ fun NetworkDiagnosticsScreen(
                                             },
                                             enabled = !isLoadingCandidates,
                                             shape = RoundedCornerShape(10.dp),
-                                            modifier = Modifier.fillMaxWidth().height(48.dp)
+                                            modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)
                                         ) {
                                             Icon(Icons.Default.Refresh, contentDescription = null, modifier = Modifier.size(16.dp))
                                             Spacer(modifier = Modifier.width(6.dp))
@@ -911,7 +912,7 @@ fun NetworkDiagnosticsScreen(
                                                 if (cand.routerInterface.isNotBlank()) wolInterface = cand.routerInterface
                                             },
                                             shape = RoundedCornerShape(8.dp),
-                                            modifier = Modifier.height(48.dp)
+                                            modifier = Modifier.heightIn(min = 48.dp)
                                         ) {
                                             Text("Choisir", fontSize = 11.sp)
                                         }
@@ -944,7 +945,7 @@ fun NetworkDiagnosticsScreen(
                                             enabled = !isWaking,
                                             colors = ButtonDefaults.buttonColors(containerColor = AfroGreenPrimary),
                                             shape = RoundedCornerShape(8.dp),
-                                            modifier = Modifier.height(48.dp)
+                                            modifier = Modifier.heightIn(min = 48.dp)
                                         ) {
                                             Text("WoL", fontSize = 11.sp, fontWeight = FontWeight.Bold)
                                         }

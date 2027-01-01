@@ -684,7 +684,7 @@ Les fonctionnalités actuelles couvrent déjà Mikhmon local, l’API RouterOS, 
 | `PLAY-04` | Widget | `[x]` Terminé | 2026-12-30 | URL dynamique + `goAsync()` sur `Dispatchers.IO` (`AUDIT-05`) |
 | `ARCH-01` | Architecture | `[x]` Terminé | 2027-01-01 | `LocalMikhmonServer.kt` (2 074 → 425 l.) découpé en `PhpRuntimeManager` (269 l.), `EmbeddedHttpServer` (334 l.), `MikhmonFallbackRouter` (440 l.), `MikhmonFallbackRenderer` (432 l.) et `MikhmonFallbackTabBodies` (330 l.) |
 | `ARCH-02` | Architecture | `[x]` Terminé | 2027-01-01 | `MainActivity.kt` (1 221 → 373 l.), `AfroRoutes`/`AfroNavShell`/`AfroPrimaryDestinations`/`AfroToolDestinations` extraits, `activeDashboardVm` supprimé, `tabBackStack` persistant (`rememberSaveable`) |
-| `ARCH-03` | Architecture | `[~]` Partiel | 2026-12-31 | `HomeScreen.kt` (2 052 → 700 l.) et `MultiWanScreen.kt` (1 863 → 499 l.) découpés en 10 fichiers ; restants : `AntennaAlignmentScreen`, `ScannerScreen`, `SpeedTestScreen`, `AfroBoxScreen`, `SnmpMonitorScreen`, `DhcpTopologyMap` et moteurs |
+| `ARCH-03` | Architecture | `[~]` Partiel | 2027-01-01 | `HomeScreen.kt` (2 052 → 700 l.), `MultiWanScreen.kt` (1 863 → 499 l.), `AntennaAlignmentScreen.kt` (1 787 → 1 228 l.) et `ScannerScreen.kt` (1 518 → 687 l.) découpés ; restants : `SecurityAssessmentViewModel`, `MultiWanEngine`, `RouterOsWizardEngine`, `SpeedTestScreen`, `NetworkToolboxEngine`, `RouterOsApiClient`, `AfroBoxScreen`, `SnmpMonitorScreen`, `RouterHealthScreen`, `PtPCompassAndCalculatorCard` |
 | `ARCH-04` | Tests | `[x]` Terminé | 2026-12-30 | Vérifié OK — **45/45 tests JUnit 4 verts** (+5 `SecurityAssessmentEngineTest`) |
 | `ARCH-05` | Architecture/Tests | `[ ]` À faire | — | Worker sync Room HTTPS + `exportSchema=true` + tests Robolectric |
 | `INNOV-01` | Innovation | `[x]` Terminé | 2026-12-30 | Gestionnaire ESC/POS Bluetooth SPP & USB OTG (`58/80 mm`), QR Code `GS ( k`, tickets réseau & rapports scan IP Room |
@@ -696,9 +696,9 @@ Les fonctionnalités actuelles couvrent déjà Mikhmon local, l’API RouterOS, 
 | `INNOV-07` | Innovation | `[x]` Terminé | 2026-12-31 | Carte DHCP + Wi-Fi + `SnmpMonitorScreen` (MIB-II/IF-MIB/HC 64b) + profils OID radio multi-marques (`INNOV-18`) |
 | `INNOV-08` | Innovation | `[x]` Terminé | 2026-12-30 | Vérifié OK — export JSON SAF réel, `NetworkCallback` & `48.dp` (`AUDIT-10`) |
 | `INNOV-09` | Innovation | `[x]` Terminé | 2026-12-30 | Vérifié OK — axe Y recalibré, mémoïsation, TalkBack & état vide (`AUDIT-07`) |
-| `INNOV-10` | Innovation | `[ ]` À faire | — | Fiche Site & transfert chiffré `.afrosite` / QR entre techniciens |
-| `INNOV-11` | Innovation | `[ ]` À faire | — | Corrélation RF ↔ latence/pertes ICMP sur oscilloscope + snapshot PNG |
-| `INNOV-12` | Innovation | `[ ]` À faire | — | Assistant 1-clic d'activation `api-ssl` (8729) & épinglage certificat |
+| `INNOV-10` | Innovation | `[x]` Terminé | 2027-01-01 | `SiteTransferBundle` (`.afrosite` PBKDF2 210k + AES-256-GCM + lien `afrosite://v1` sans secret) + `SiteExport/ImportTransferDialog` dans `SecureStorageScreen` (+5 tests JUnit 4) |
+| `INNOV-11` | Innovation | `[x]` Terminé | 2027-01-01 | `PingHeatmapEngine.probeHostOnce` + `SignalOscilloscopeExporter` (stats RF↔ICMP, alerte interférence, snapshot PNG `FileProvider`) + overlay RTT/pertes dans `AntennaSignalChart` (+4 tests JUnit 4) |
+| `INNOV-12` | Innovation | `[x]` Terminé | 2027-01-01 | `ApiSslProvisioner` (inspect + preview CLI + provision `api-ssl` 8729 + restriction `api` CIDR + pin SHA-256) + `ApiSslWizardDialog` (+4 tests JUnit 4) |
 | `INNOV-13` | Innovation | `[x]` Terminé | 2027-01-01 | `PrintHtmlHelper` + `SiteHandoverReportGenerator` (PV A4 PDF, `.zip` HTML/JSON/CSV/`.rsc` + SHA-256 via `FileProvider`) + `SiteHandoverDialog` dans `FieldLogScreen` (+6 tests JUnit 4) |
 | `INNOV-14` | Innovation | `[x]` Terminé | 2026-12-31 | Synchronisation réelle Webhook HTTPS signée HMAC-SHA256 (`FieldTelemetryHmacSigner`, `FieldWebhookConfigStore` chiffré Keystore, `FieldTelemetrySyncWorker` WorkManager, `WebhookSyncConfigDialog`) |
 | `INNOV-15` | Innovation | `[x]` Terminé | 2026-12-31 | Logs Room Rogue DHCP / Evil-Twin / dérogations (`SECURITY_EVENT`), clé SSID+BSSID+GW & comparateur Avant/Après (`DhcpSiteDiffEngine`) |
@@ -1261,7 +1261,108 @@ Les fonctionnalités actuelles couvrent déjà Mikhmon local, l’API RouterOS, 
 - **Points d’attention / Reste à faire** :
   - Prochaines innovations/cibles : `INNOV-10` (fiche site chiffrée `.afrosite` / QR), `INNOV-11` (corrélation RF ↔ ICMP + snapshot PNG), `INNOV-12` (assistant 1-clic `api-ssl` 8729), ou poursuite d’`ARCH-03` (`ScannerScreen.kt`, `AfroBoxScreen.kt`, `NetworkToolboxEngine.kt`, `RouterOsWizardEngine.kt`).
 
+#### [2027-01-01] — Lot / Tâches : `INNOV-10` & `INNOV-12` (Transfert chiffré `.afrosite` + Assistant `api-ssl` TLS 8729)
+- **Fichiers modifiés / créés** :
+  - `data/mikhmon/SiteTransferBundle.kt` *(nouveau, `INNOV-10`)* : export/import chiffré `.afrosite` via `VaultCrypto` (PBKDF2 210k + AES-256-GCM, sérialisation `kotlinx.serialization.json`, limite 256 Ko, validation stricte hôte/port/SHA-256, partage `FileProvider` confiné dans `cacheDir/reports/`), et lien `afrosite://v1?...` **strictement sans mot de passe** (tout paramètre `pass`/`password`/`secret` injecté est ignoré).
+  - `data/routeros/ApiSslProvisioner.kt` *(nouveau, `INNOV-12`)* : inspection `/certificate/print` et `/ip/service/print`, assainissement du nom de certificat et validation CIDR IPv4, aperçu CLI RouterOS, activation `api-ssl` (port 8729), restriction optionnelle de `api` (8728) au LAN/VPN, capture TLS 1.2/1.3 de l’empreinte SHA-256 réelle + épinglage dans `RouterTlsConfig` et bascule `useTls = true`.
+  - `ui/storage/SiteTransferDialog.kt` *(nouveau, `INNOV-10`)* : dialogues `SiteExportTransferDialog` & `SiteImportTransferDialog` compatibles AMOLED (`LocalAfroPalette`, cibles `48.dp`), prévisualisation avant import et pré-épinglage TLS.
+  - `ui/storage/ApiSslWizardDialog.kt` *(nouveau, `INNOV-12`)* : assistant guidé `ApiSslWizardDialog` avec inspection automatique, choix certificat existant/nouveau, restriction CIDR optionnelle, aperçu CLI et activation 1-clic.
+  - `ui/storage/SecureStorageViewModel.kt` & `ui/storage/SecureStorageScreen.kt` : bouton d’import `.afrosite` / lien en tête de l’onglet Routeurs et actions **« API-SSL » / « Vérif TLS »** et **« Transférer »** en `FlowRow` sur chaque fiche routeur.
+  - `app/src/test/java/com/aesoltec/afrowebserv/data/mikhmon/SiteTransferBundleTest.kt` *(nouveau)* : 5 tests JUnit 4.
+  - `app/src/test/java/com/aesoltec/afrowebserv/data/routeros/ApiSslProvisionerTest.kt` *(nouveau)* : 4 tests JUnit 4.
+- **Vérifications exécutées** :
+  - Tests unitaires (`./gradlew :app:testDebugUnitTest --console=plain`) : **OK — 125/125 tests passés** (0 échec, 0 erreur, 0 ignoré).
+  - Build debug (`./gradlew :app:assembleDebug --console=plain`) : **OK** — `apk/AfroWebServ-v10.20.apk` mis à jour (**32 Mo**).
+- **Points d’attention / Reste à faire** :
+  - Prochaines cibles : `INNOV-11` (corrélation RF ↔ latence/pertes ICMP + snapshot PNG), `INNOV-03` (éditeur visuel de portail captif), ou poursuite d’`ARCH-03` (`ScannerScreen.kt`, `AfroBoxScreen.kt`, `NetworkToolboxEngine.kt`, `RouterOsWizardEngine.kt`).
 
+#### [2027-01-01] — Lot / Correctif UI transverse : Uniformisation des champs de saisie & anti-débordement global
+- **Fichiers modifiés** :
+  - `ui/theme/Theme.kt` : ajout de `AfroInputShape = RoundedCornerShape(12.dp)` et `AfroShapes` passé à `MaterialTheme(shapes = AfroShapes)` afin d’uniformiser les coins de tous les `OutlinedTextField` (311 champs) dans toute l’application.
+  - `ui/browser/WebFigScreen.kt`, `ui/mission/MissionScreen.kt`, `ui/outils/OutilsScreen.kt` : suppression des rayons discordants (`24.dp`, `16.dp`, `14.dp`) ramenés à `12.dp` ; placeholder concis sur la barre de recherche Outils.
+  - `ui/antennes/AntennaAlignmentScreen.kt` : refonte de la `TopAppBar` (titre concis + menu `MoreVert` regroupant Rafraîchir, AMOLED et PDF), libellé court `Azimut` aligné avec `Note technicien`, et boutons `Enregistrer le point` / `Export CSV` / `Export JSON` / `Rapport PDF client` sans troncature ni chevauchement.
+  - `ui/noc/MultiWanScreen.kt`, `ui/snmp/SnmpMonitorScreen.kt`, `ui/mission/MissionScreen.kt` : actions secondaires déplacées dans un menu `MoreVert` pour libérer la largeur du titre.
+  - **Balayage global sur l’ensemble du dossier `ui/`** :
+    - **252 boutons** (`Button`, `OutlinedButton`, `FilledTonalButton`, `ElevatedButton`) passés de `.height(...)` fixe à `.heightIn(min = ...)` dans **50 fichiers** pour éliminer toute coupe verticale du texte.
+    - **333 libellés / placeholders** de `OutlinedTextField` passés en `maxLines = 1, overflow = TextOverflow.Ellipsis` dans **46 fichiers** afin que les champs côte à côte gardent exactement la même hauteur.
+    - **23 `TopAppBar`** sécurisées en `maxLines = 1, overflow = TextOverflow.Ellipsis` sur leurs titres et sous-titres.
+- **Vérifications exécutées** :
+  - Compilation & tests unitaires (`./gradlew :app:testDebugUnitTest --console=plain`) : **OK — 125/125 tests passés** (0 échec, 0 erreur, 0 ignoré).
+  - Build debug (`./gradlew :app:assembleDebug --console=plain`) : **OK** — `apk/AfroWebServ-v10.20.apk` mis à jour (**32 Mo**).
 
+#### [2027-01-01] — Lot / Tâches : `INNOV-11` + montée de version **`v10.21` (`versionCode = 53`)**
+- **Fichiers modifiés / créés** :
+  - `app/build.gradle.kts` : montée de version `versionCode = 52 → 53` et `versionName = "10.20" → "10.21"`.
+  - `data/network/PingHeatmapEngine.kt` : exposition de `probeHostOnce(host, preferredPort)` (validation `NetsUtil.isSafeHostOrIp`, ping ICMP réel avec repli TCP).
+  - `data/network/SignalOscilloscopeExporter.kt` *(nouveau)* : calcul de corrélation RF ↔ ICMP (`SignalCorrelationStats`, détection automatique d’interférence lorsque le signal est fort `>= -68 dBm` avec `>= 10 %` de pertes ou RTT moyen `>= 80 ms`) et export PNG 1200×680 haute lisibilité via `FileProvider` (`cacheDir/reports/`, nom assaini).
+  - `ui/antennes/AntennaSignalChart.kt` : extension de `RadioSamplePoint` (`rttMs`, `packetLost`), filtre **« RTT / Pertes »**, tracé orange RTT (0–250 ms), barres verticales rouges sur paquets perdus, bannière d’alerte interférence, tuiles RTT moy/max/Pertes et bouton **« Capture PNG de l'oscilloscope »** (`btn_chart_snapshot_png`).
+  - `ui/antennes/AntennaAlignmentScreen.kt` : sondage parallèle ICMP/TCP dans la boucle temps réel selon le mode source actif (`MIKROTIK_RADIO`, `SNMP_CPE`, `DEVICE_WIFI`).
+  - `app/src/test/java/com/aesoltec/afrowebserv/data/network/SignalOscilloscopeExporterTest.kt` *(nouveau)* : 4 tests JUnit 4.
+- **Vérifications exécutées** :
+  - Tests unitaires (`./gradlew :app:testDebugUnitTest --console=plain`) : **OK — 129/129 tests passés** (0 échec, 0 erreur, 0 ignoré).
+  - Build debug (`./gradlew :app:assembleDebug --console=plain`) : **OK** — **`apk/AfroWebServ-v10.21.apk` généré (31 Mo)**.
+- **Points d’attention / Reste à faire** :
+  - Prochaines cibles : `INNOV-03` (éditeur visuel de portail captif) ou poursuite d’`ARCH-03` (`ScannerScreen.kt`, `AfroBoxScreen.kt`, `NetworkToolboxEngine.kt`, `RouterOsWizardEngine.kt`).
 
+#### [2027-01-01] — Lot / Tâches : `ARCH-03` (`AntennaAlignmentScreen.kt` & `ScannerScreen.kt`)
+- **Fichiers modifiés / créés** :
+  - `ui/antennes/AntennaAlignmentScreen.kt` (**1 787 → 1 228 l.**) découpé sans changement fonctionnel en :
+    - `ui/antennes/AntennaSignalGaugeCard.kt` *(nouveau, 408 l.)* : `SignalGaugeHeroCard`, `HeroMetricPill`, `SubMetricTile`.
+    - `ui/antennes/AntennaAlignmentLogCard.kt` *(nouveau, 148 l.)* : `AlignmentLogCard`.
+    - `ui/antennes/AntennaAlignmentDialogs.kt` *(nouveau, 168 l.)* : `ClearAlignmentLogsDialog`, `AntennaPdfReportDialog`.
+  - `ui/scanner/ScannerScreen.kt` (**1 518 → 687 l.**) découpé sans changement fonctionnel en :
+    - `ui/scanner/ScannerSubnetTab.kt` *(nouveau, 343 l.)* : `SubnetScannerTabContent`.
+    - `ui/scanner/ScannerHostCard.kt` *(nouveau, 457 l.)* : `ScannedHostCard`, `PingMiniBarChart`, `LatencyBadge`, `DetailLine`.
+    - `ui/scanner/ScannerDialogs.kt` *(nouveau, 256 l.)* : `ScannerHistoryDialog`, `ScannerExportFormatDialog`.
+- **Vérifications exécutées** :
+  - Tests unitaires (`./gradlew :app:testDebugUnitTest --console=plain`) : **OK — 129/129 tests passés** (0 échec, 0 erreur, 0 ignoré).
+  - Build debug (`./gradlew :app:assembleDebug --console=plain`) : **OK** — `apk/AfroWebServ-v10.21.apk` reconstruit (**32 Mo**).
+- **Points d’attention / Reste à faire** :
+  - Prochains fichiers > 1 250 l. pour `ARCH-03` : `SecurityAssessmentViewModel.kt` (1 774 l.), `MultiWanEngine.kt` (1 639 l.), `RouterOsWizardEngine.kt` (1 576 l.), `SpeedTestScreen.kt` (1 423 l.), `NetworkToolboxEngine.kt` (1 422 l.), `RouterOsApiClient.kt` (1 383 l.), `AfroBoxScreen.kt` (1 300 l.), `SnmpMonitorScreen.kt` (1 289 l.).
+
+#### [2027-01-01] — Lot / Tâches : Lot défensif universel 5 (`DEF-26..DEF-29`, 100 % hors-ligne)
+- **Fichiers modifiés / créés** :
+  - `data/security/assessment/ReverseProxyConfigAuditor.kt` *(nouveau, `DEF-26`)* : audit statique hors-ligne NGINX / Apache / Caddy (version exposée, autoindex, TLS obsolète avec garde-fou anti-faux-positif sur `TLSv1.2`/`TLSv1.3`, ciphers faibles, `proxy_ssl_verify off`, CORS `*`, endpoints de statut ouverts, dotfiles, en-têtes de sécurité).
+  - `data/security/assessment/SshAndVpnConfigAuditor.kt` *(nouveau, `DEF-27`)* : audit statique hors-ligne `sshd_config`, WireGuard et OpenVPN (root, mot de passe, mots de passe vides, SSHv1, algos faibles, `MaxAuthTries`, absence PSK, `AllowedIPs 0.0.0.0/0`, `BF-CBC`/`MD5`/`comp-lzo`, `tls-crypt`).
+  - `data/security/assessment/DnsServerPolicyAuditor.kt` *(nouveau, `DEF-28`)* : audit statique hors-ligne BIND9 / Unbound / MikroTik `/ip dns` / dnsmasq (récursion ouverte, `allow-remote-requests=yes`, AXFR ouvert, DNSSEC off, version exposée, EDNS > 1232, RRL).
+  - `data/security/assessment/CiCdPipelinePolicyAuditor.kt` *(nouveau, `DEF-29`)* : audit statique hors-ligne GitHub Actions / GitLab CI / Jenkinsfile (actions non épinglées SHA, `permissions: write-all`, `pull_request_target` + checkout fork, injection de script, `curl | sh`, echo de secret, `StrictHostKeyChecking=no`, `allow_failure`).
+  - `ui/security/SecurityAssessmentDefensiveBatchFiveTab.kt` *(nouveau)* : nouvel onglet **« Proxy, VPN, DNS & CI »** (champs `12.dp`, libellés tronqués proprement, boutons ≥ `48.dp`, import SAF, badges de sévérité et bannières conformes).
+  - `ui/security/SecurityAssessmentViewModel.kt` & `ui/security/SecurityAssessmentScreen.kt` : câblage des 4 auditeurs, des 4 sélecteurs SAF et de l'onglet n° 11.
+  - `app/src/test/java/com/aesoltec/afrowebserv/data/security/assessment/DefensiveBatchFiveTest.kt` *(nouveau)* : 6 tests JUnit 4 (détection positive et configs durcies) ; correction du faux positif `TLSv1.2` détecté par le test.
+- **Vérifications exécutées** :
+  - Tests unitaires (`./gradlew :app:testDebugUnitTest --console=plain`) : **OK — 135/135 tests passés** (0 échec, 0 erreur, 0 ignoré).
+  - Build debug (`./gradlew :app:assembleDebug --console=plain`) : **OK** — `apk/AfroWebServ-v10.21.apk` reconstruit (**34 Mo**).
+- **Points d’attention / Reste à faire** :
+  - Suite possible : découper `SecurityAssessmentViewModel.kt` (`ARCH-03`), ou poursuivre avec d'autres audits défensifs hors-ligne (`DEF-30+`).
+
+#### [2027-01-01] — Lot / Tâches : Lot défensif universel 6 (`DEF-30..DEF-33`, 100 % hors-ligne)
+- **Fichiers modifiés / créés** :
+  - `data/security/assessment/ActiveDirectoryGpoAuditor.kt` *(nouveau, `DEF-30`)* : audit statique hors-ligne Active Directory & GPO (SMBv1, signature SMB, signature LDAP & Channel Binding, `DONT_REQ_PREAUTH`, `PasswordNeverExpires`, énumération anonyme SAM, Spooler sur DC, RDP NLA, délégation non contrainte, `ScriptBlockLogging`, LLMNR/NetBIOS, `Domain Admins` excessifs).
+  - `data/security/assessment/SqlCodePolicyAuditor.kt` *(nouveau, `DEF-31`)* : revue statique défensive SQL/SAST (concaténation dynamique, `EXEC(@sql)`, `GRANT ALL`, `PUBLIC`/`@'%'`, `xp_cmdshell`, mots de passe en dur masqués, `DELETE`/`UPDATE` sans `WHERE`, `secure_file_priv`, compte `root`/`sa`/`postgres`).
+  - `data/security/assessment/WebAppConfigPolicyAuditor.kt` *(nouveau, `DEF-32`)* : audit statique hors-ligne `php.ini`, `web.config`, Python/JS et CSP (`display_errors`/`DEBUG`, `expose_php`, `allow_url_include`, cookies sans `HttpOnly`/`Secure`, `ALLOWED_HOSTS = ['*']`, CSP permissive, CSRF désactivé, `register_globals`).
+  - `data/security/assessment/BackupAndCryptoPolicyAuditor.kt` *(nouveau, `DEF-33`)* : audit statique hors-ligne de scripts de sauvegarde & dumps BDD (mot de passe en ligne de commande masqué, `chmod 777`/`666`, dumps non chiffrés, absence de `sha256sum`, `md5sum`, `curl -k`, absence `set -euo pipefail`).
+  - `ui/security/SecurityAssessmentDefensiveBatchSixTab.kt` *(nouveau)* : nouvel onglet **« AD, SQL, Web & Backup »** (champs `12.dp`, libellés tronqués proprement, boutons ≥ `48.dp`, import SAF, badges de sévérité et bannières conformes).
+  - `ui/security/SecurityAssessmentViewModel.kt` & `ui/security/SecurityAssessmentScreen.kt` : câblage des 4 auditeurs, des 4 sélecteurs SAF et de l'onglet n° 12.
+  - `app/src/test/java/com/aesoltec/afrowebserv/data/security/assessment/DefensiveBatchSixTest.kt` *(nouveau)* : 5 tests JUnit 4 (détection positive, configs durcies et masquage des secrets) ; 2 corrections de regex (`SQL-DYNAMIC-CONCAT`, `SQL-GRANT-PUBLIC`) révélées par les tests.
+- **Vérifications exécutées** :
+  - Tests unitaires (`./gradlew :app:testDebugUnitTest --console=plain`) : **OK — 140/140 tests passés** (0 échec, 0 erreur, 0 ignoré).
+  - Build debug (`./gradlew :app:assembleDebug --console=plain`) : **OK** — `apk/AfroWebServ-v10.21.apk` reconstruit (**33 Mo**).
+- **Points d’attention / Reste à faire** :
+  - Suite recommandée : découper `SecurityAssessmentViewModel.kt` (`ARCH-03`, désormais > 2 000 l.) pour alléger sa maintenance.
+
+#### [2027-01-01] — Lot / Tâches : Lot défensif universel 7 (`DEF-34..DEF-37`, 100 % hors-ligne — revue SAST)
+- **Fichiers modifiés / créés** :
+  - `data/security/assessment/AccessControlSastAuditor.kt` *(nouveau, `DEF-34`)* : revue statique SAST hors-ligne du contrôle d'accès (identifiant direct sans garde de propriété/IDOR, assignation en masse depuis `req.body`/`$_POST`, désactivation de vérification JWT, route sensible sans middleware d'authentification).
+  - `data/security/assessment/XssAndTemplateSastAuditor.kt` *(nouveau, `DEF-35`)* : revue statique SAST hors-ligne d'encodage de sortie & templates (`innerHTML`/`outerHTML`/`document.write`, `dangerouslySetInnerHTML`/`v-html`/`{!! !!}`/`|safe`, `echo $_GET` sans `htmlspecialchars`, SSTI `render_template_string`, `eval`/`new Function`).
+  - `data/security/assessment/PathAndSsrfSastAuditor.kt` *(nouveau, `DEF-36`)* : revue statique SAST hors-ligne d'accès fichiers, redirections, SSRF et XXE (accès fichier utilisateur sans `realpath`/`normalize`, redirection ouverte `res.redirect(req...)`, appel HTTP sortant brut depuis entrée utilisateur, parseur XML avec entités externes/DTD autorisées).
+  - `data/security/assessment/CommandAndDeserSastAuditor.kt` *(nouveau, `DEF-37`)* : revue statique SAST hors-ligne d'exécution système, désérialisation & aléa (`shell_exec`, `subprocess(..., shell=True)`, `Runtime.exec`, `unserialize`, `pickle`, `yaml.load` sans `SafeLoader`, `ObjectInputStream`, PRNG faible pour jetons/secrets).
+  - `ui/security/SecurityAssessmentDefensiveBatchSevenTab.kt` *(nouveau)* : nouvel onglet **« SAST IDOR, XSS & SSRF »** et état regroupé `SastBatchSevenState` (champs `12.dp`, libellés tronqués proprement, boutons ≥ `48.dp`, import SAF, badges de sévérité et remédiations).
+  - `ui/security/SecurityAssessmentViewModel.kt` & `ui/security/SecurityAssessmentScreen.kt` : câblage des 4 auditeurs SAST, des 4 sélecteurs SAF et de l'onglet n° 13.
+  - `app/src/test/java/com/aesoltec/afrowebserv/data/security/assessment/DefensiveBatchSevenTest.kt` *(nouveau)* : 4 tests JUnit 4 couvrant détection positive et code durci/protégé pour les 4 auditeurs SAST.
+- **Vérifications exécutées** :
+  - Tests unitaires (`./gradlew :app:testDebugUnitTest --console=plain`) : **OK — 144/144 tests passés** (0 échec, 0 erreur, 0 ignoré).
+  - Build debug (`./gradlew :app:assembleDebug --console=plain`) : **OK** — `apk/AfroWebServ-v10.21.apk` reconstruit (**33 Mo**).
+- **Points d’attention / Reste à faire** :
+  - Périmètre strictement défensif confirmé (aucune requête réseau, aucun payload ni exploitation active).
+  - Suite recommandée : découper `SecurityAssessmentViewModel.kt` (`ARCH-03`, désormais > 2 180 l.) pour alléger sa maintenance.
 

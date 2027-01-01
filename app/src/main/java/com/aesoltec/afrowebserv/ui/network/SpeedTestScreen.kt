@@ -19,6 +19,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -392,8 +393,7 @@ fun SpeedTestScreen(
                         Text(
                             "Test de Débit & Jitter",
                             color = Color.White,
-                            style = MaterialTheme.typography.titleMedium
-                        )
+                            style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
                         Text(
                             text = deviceIpInfo?.let {
                                 "${it.connectionType} · ${it.ip}" +
@@ -536,7 +536,7 @@ fun SpeedTestScreen(
                                     OutlinedTextField(
                                         value = mtBtestTargetIp,
                                         onValueChange = { mtBtestTargetIp = it },
-                                        label = { Text("IP cible / serveur BTest (ex: routeur pair ou passerelle)") },
+                                        label = { Text("IP cible / serveur BTest (ex: routeur pair ou passerelle)", maxLines = 1, overflow = TextOverflow.Ellipsis) },
                                         singleLine = true,
                                         enabled = !isRunning,
                                         modifier = Modifier.fillMaxWidth().testTag("input_mt_btest_target")
@@ -594,7 +594,7 @@ fun SpeedTestScreen(
                                             OutlinedTextField(
                                                 value = mtBtestUser,
                                                 onValueChange = { mtBtestUser = it },
-                                                label = { Text("User BTest (opt.)") },
+                                                label = { Text("User BTest (opt.)", maxLines = 1, overflow = TextOverflow.Ellipsis) },
                                                 singleLine = true,
                                                 enabled = !isRunning,
                                                 modifier = Modifier.weight(1f)
@@ -602,7 +602,7 @@ fun SpeedTestScreen(
                                             OutlinedTextField(
                                                 value = mtBtestPass,
                                                 onValueChange = { mtBtestPass = it },
-                                                label = { Text("Mot de passe (opt.)") },
+                                                label = { Text("Mot de passe (opt.)", maxLines = 1, overflow = TextOverflow.Ellipsis) },
                                                 singleLine = true,
                                                 enabled = !isRunning,
                                                 modifier = Modifier.weight(1f)
@@ -625,8 +625,8 @@ fun SpeedTestScreen(
                                 OutlinedTextField(
                                     value = customHost,
                                     onValueChange = { customHost = it },
-                                    label = { Text("IP / Hôte ping & jitter") },
-                                    placeholder = { Text("IP libre (ex: passerelle ou serveur)") },
+                                    label = { Text("IP / Hôte ping & jitter", maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                                    placeholder = { Text("IP libre (ex: passerelle ou serveur)", maxLines = 1, overflow = TextOverflow.Ellipsis) },
                                     singleLine = true,
                                     enabled = !isRunning,
                                     modifier = Modifier.fillMaxWidth().testTag("input_speedtest_host")
@@ -652,8 +652,8 @@ fun SpeedTestScreen(
                                     OutlinedTextField(
                                         value = customDownUrl,
                                         onValueChange = { customDownUrl = it },
-                                        label = { Text("URL / Domaine Téléchargement (optionnel)") },
-                                        placeholder = { Text("fast.com ou https://serveur/fichier.bin") },
+                                        label = { Text("URL / Domaine Téléchargement (optionnel)", maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                                        placeholder = { Text("fast.com ou https://serveur/fichier.bin", maxLines = 1, overflow = TextOverflow.Ellipsis) },
                                         singleLine = true,
                                         enabled = !isRunning,
                                         modifier = Modifier.fillMaxWidth()
@@ -661,8 +661,8 @@ fun SpeedTestScreen(
                                     OutlinedTextField(
                                         value = customUpUrl,
                                         onValueChange = { customUpUrl = it },
-                                        label = { Text("URL Envoi POST HTTP (optionnel)") },
-                                        placeholder = { Text("https://serveur/upload") },
+                                        label = { Text("URL Envoi POST HTTP (optionnel)", maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                                        placeholder = { Text("https://serveur/upload", maxLines = 1, overflow = TextOverflow.Ellipsis) },
                                         singleLine = true,
                                         enabled = !isRunning,
                                         modifier = Modifier.fillMaxWidth()
@@ -796,7 +796,7 @@ fun SpeedTestScreen(
                             shape = RoundedCornerShape(14.dp),
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .height(48.dp)
+                                .heightIn(min = 48.dp)
                                 .testTag("btn_speedtest_start")
                         ) {
                             Icon(

@@ -303,6 +303,26 @@ object PingHeatmapEngine {
         }
     }
 
+    /**
+     * Probes a single validated host once using real ICMP ping (with fast TCP fallback).
+     * Used by the RF oscilloscope (`INNOV-11`) to correlate signal strength with latency/loss.
+     */
+    suspend fun probeHostOnce(
+        host: String,
+        preferredPort: Int? = null
+    ): PingHeatmapSample = withContext(Dispatchers.IO) {
+        val clean = host.trim()
+        if (clean.isBlank() || !com.aesoltec.afrowebserv.data.network.NetsUtil.isSafeHostOrIp(clean)) {
+            return@withContext PingHeatmapSample(
+                timestampMs = System.currentTimeMillis(),
+                latencyMs = null,
+                reachable = false,
+                source = "INVALID"
+            )
+        }
+        probeSingleNode(clean, preferredPort, System.currentTimeMillis())
+    }
+
     private fun probeSingleNode(
         host: String,
         preferredPort: Int?,

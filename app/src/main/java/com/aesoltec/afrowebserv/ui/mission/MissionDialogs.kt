@@ -23,6 +23,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.foundation.BorderStroke
@@ -95,15 +96,15 @@ fun UpdateTaskStatusDialog(
                 OutlinedTextField(
                     value = commitOrDate,
                     onValueChange = { commitOrDate = it },
-                    label = { Text("Date ou hash commit") },
-                    placeholder = { Text("ex: 2026-12-30 / a1b2c3d") },
+                    label = { Text("Date ou hash commit", maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                    placeholder = { Text("ex: 2026-12-30 / a1b2c3d", maxLines = 1, overflow = TextOverflow.Ellipsis) },
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth()
                 )
                 OutlinedTextField(
                     value = shortNotes,
                     onValueChange = { shortNotes = it },
-                    label = { Text("Note courte (tableau)") },
+                    label = { Text("Note courte (tableau)", maxLines = 1, overflow = TextOverflow.Ellipsis) },
                     maxLines = 3,
                     modifier = Modifier.fillMaxWidth()
                 )
@@ -163,34 +164,34 @@ fun AddMissionTaskDialog(
                 OutlinedTextField(
                     value = taskId,
                     onValueChange = { taskId = it },
-                    label = { Text("Identifiant (ex: CORR-06, INNOV-08)") },
+                    label = { Text("Identifiant (ex: CORR-06, INNOV-08)", maxLines = 1, overflow = TextOverflow.Ellipsis) },
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth().testTag("input_new_task_id")
                 )
                 OutlinedTextField(
                     value = title,
                     onValueChange = { title = it },
-                    label = { Text("Titre de la tâche *") },
+                    label = { Text("Titre de la tâche *", maxLines = 1, overflow = TextOverflow.Ellipsis) },
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth().testTag("input_new_task_title")
                 )
                 OutlinedTextField(
                     value = filesConcerned,
                     onValueChange = { filesConcerned = it },
-                    label = { Text("Fichiers concernés") },
+                    label = { Text("Fichiers concernés", maxLines = 1, overflow = TextOverflow.Ellipsis) },
                     modifier = Modifier.fillMaxWidth()
                 )
                 OutlinedTextField(
                     value = problem,
                     onValueChange = { problem = it },
-                    label = { Text("Problème ou valeur terrain") },
+                    label = { Text("Problème ou valeur terrain", maxLines = 1, overflow = TextOverflow.Ellipsis) },
                     maxLines = 3,
                     modifier = Modifier.fillMaxWidth()
                 )
                 OutlinedTextField(
                     value = expectedFix,
                     onValueChange = { expectedFix = it },
-                    label = { Text("Correction ou pistes techniques") },
+                    label = { Text("Correction ou pistes techniques", maxLines = 1, overflow = TextOverflow.Ellipsis) },
                     maxLines = 3,
                     modifier = Modifier.fillMaxWidth()
                 )
@@ -244,21 +245,21 @@ fun AddMissionLogDialog(
                 OutlinedTextField(
                     value = taskIds,
                     onValueChange = { taskIds = it },
-                    label = { Text("Tâche(s) (ex: CORR-01, SEC-03)") },
+                    label = { Text("Tâche(s) (ex: CORR-01, SEC-03)", maxLines = 1, overflow = TextOverflow.Ellipsis) },
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth().testTag("input_log_tasks")
                 )
                 OutlinedTextField(
                     value = filesSummary,
                     onValueChange = { filesSummary = it },
-                    label = { Text("Fichiers modifiés (1 par ligne)") },
+                    label = { Text("Fichiers modifiés (1 par ligne)", maxLines = 1, overflow = TextOverflow.Ellipsis) },
                     maxLines = 3,
                     modifier = Modifier.fillMaxWidth().testTag("input_log_files")
                 )
                 OutlinedTextField(
                     value = technicalSummary,
                     onValueChange = { technicalSummary = it },
-                    label = { Text("Résumé technique *") },
+                    label = { Text("Résumé technique *", maxLines = 1, overflow = TextOverflow.Ellipsis) },
                     maxLines = 4,
                     modifier = Modifier.fillMaxWidth().testTag("input_log_summary")
                 )
@@ -266,14 +267,14 @@ fun AddMissionLogDialog(
                     OutlinedTextField(
                         value = buildStatus,
                         onValueChange = { buildStatus = it },
-                        label = { Text("Build") },
+                        label = { Text("Build", maxLines = 1, overflow = TextOverflow.Ellipsis) },
                         singleLine = true,
                         modifier = Modifier.weight(1f)
                     )
                     OutlinedTextField(
                         value = testStatus,
                         onValueChange = { testStatus = it },
-                        label = { Text("Tests") },
+                        label = { Text("Tests", maxLines = 1, overflow = TextOverflow.Ellipsis) },
                         singleLine = true,
                         modifier = Modifier.weight(1f)
                     )
@@ -281,7 +282,7 @@ fun AddMissionLogDialog(
                 OutlinedTextField(
                     value = attentionPoints,
                     onValueChange = { attentionPoints = it },
-                    label = { Text("Points d’attention / Reste à faire") },
+                    label = { Text("Points d’attention / Reste à faire", maxLines = 1, overflow = TextOverflow.Ellipsis) },
                     maxLines = 2,
                     modifier = Modifier.fillMaxWidth()
                 )
@@ -421,8 +422,8 @@ fun ExportMissionPdfDialog(
                 OutlinedTextField(
                     value = technicianName,
                     onValueChange = { technicianName = it },
-                    label = { Text("Nom du technicien / opérateur") },
-                    placeholder = { Text("ex: Nom & Prénom") },
+                    label = { Text("Nom du technicien / opérateur", maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                    placeholder = { Text("ex: Nom & Prénom", maxLines = 1, overflow = TextOverflow.Ellipsis) },
                     singleLine = true,
                     modifier = Modifier
                         .fillMaxWidth()
@@ -437,7 +438,7 @@ fun ExportMissionPdfDialog(
                         shape = RoundedCornerShape(12.dp),
                         modifier = Modifier
                             .fillMaxWidth()
-                            .height(48.dp)
+                            .heightIn(min = 48.dp)
                             .testTag("btn_mission_print_pdf_now")
                     ) {
                         Icon(Icons.Default.Print, contentDescription = null, modifier = Modifier.size(18.dp))
@@ -454,7 +455,7 @@ fun ExportMissionPdfDialog(
                             shape = RoundedCornerShape(12.dp),
                             modifier = Modifier
                                 .weight(1f)
-                                .height(48.dp)
+                                .heightIn(min = 48.dp)
                                 .testTag("btn_mission_share_pdf_report")
                         ) {
                             Icon(Icons.Default.Share, contentDescription = null, modifier = Modifier.size(16.dp))
@@ -467,7 +468,7 @@ fun ExportMissionPdfDialog(
                             shape = RoundedCornerShape(12.dp),
                             modifier = Modifier
                                 .weight(1f)
-                                .height(48.dp)
+                                .heightIn(min = 48.dp)
                                 .testTag("btn_mission_export_html_report")
                         ) {
                             Icon(Icons.Default.Download, contentDescription = null, modifier = Modifier.size(16.dp))

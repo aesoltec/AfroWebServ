@@ -10,6 +10,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -73,6 +74,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -201,14 +203,12 @@ fun AfroBoxScreen(
                         Text(
                             "AfroBox : ${site.name}",
                             style = MaterialTheme.typography.titleLarge,
-                            color = Color.White
-                        )
+                            color = Color.White, maxLines = 1, overflow = TextOverflow.Ellipsis)
                         Text(
                             "${site.ip}:${site.port} · ${if (liveAutoRefresh) "Direct 5s" else "Manuel"}",
                             fontFamily = JetBrainsMonoFontFamily,
                             fontSize = 11.sp,
-                            color = Color.White.copy(alpha = 0.85f)
-                        )
+                            color = Color.White.copy(alpha = 0.85f), maxLines = 1, overflow = TextOverflow.Ellipsis)
                     }
                 },
                 navigationIcon = {
@@ -304,7 +304,7 @@ fun AfroBoxScreen(
                             Button(
                                 onClick = { refreshData(silent = false) },
                                 colors = ButtonDefaults.buttonColors(containerColor = AfroGreenPrimary),
-                                modifier = Modifier.height(48.dp)
+                                modifier = Modifier.heightIn(min = 48.dp)
                             ) {
                                 Text("Réessayer")
                             }
@@ -409,28 +409,28 @@ fun AfroBoxScreen(
                     OutlinedTextField(
                         value = prefix,
                         onValueChange = { prefix = it },
-                        label = { Text("Préfixe du code") },
+                        label = { Text("Préfixe du code", maxLines = 1, overflow = TextOverflow.Ellipsis) },
                         singleLine = true,
                         modifier = Modifier.fillMaxWidth()
                     )
                     OutlinedTextField(
                         value = countText,
                         onValueChange = { countText = it },
-                        label = { Text("Nombre de tickets") },
+                        label = { Text("Nombre de tickets", maxLines = 1, overflow = TextOverflow.Ellipsis) },
                         singleLine = true,
                         modifier = Modifier.fillMaxWidth()
                     )
                     OutlinedTextField(
                         value = uptimeLimitText,
                         onValueChange = { uptimeLimitText = it },
-                        label = { Text("Durée limite (ex. 1h, 24h, 7d)") },
+                        label = { Text("Durée limite (ex. 1h, 24h, 7d)", maxLines = 1, overflow = TextOverflow.Ellipsis) },
                         singleLine = true,
                         modifier = Modifier.fillMaxWidth()
                     )
                     OutlinedTextField(
                         value = profileText,
                         onValueChange = { profileText = it },
-                        label = { Text("Profil (${profileNames.joinToString(", ")})") },
+                        label = { Text("Profil (${profileNames.joinToString(", ")})", maxLines = 1, overflow = TextOverflow.Ellipsis) },
                         singleLine = true,
                         modifier = Modifier.fillMaxWidth()
                     )
@@ -461,7 +461,7 @@ fun AfroBoxScreen(
                             client.close()
                         }
                     },
-                    modifier = Modifier.height(48.dp)
+                    modifier = Modifier.heightIn(min = 48.dp)
                 ) {
                     Text("Générer")
                 }
@@ -486,7 +486,7 @@ fun AfroBoxScreen(
                     OutlinedTextField(
                         value = priceText,
                         onValueChange = { priceText = it },
-                        label = { Text("Tarif affiché sur les tickets") },
+                        label = { Text("Tarif affiché sur les tickets", maxLines = 1, overflow = TextOverflow.Ellipsis) },
                         singleLine = true,
                         modifier = Modifier.fillMaxWidth()
                     )
@@ -546,7 +546,7 @@ fun AfroBoxScreen(
                                 }
                             }
                         },
-                        modifier = Modifier.fillMaxWidth().height(48.dp).testTag("btn_afrobox_print_escpos")
+                        modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("btn_afrobox_print_escpos")
                     ) {
                         Icon(Icons.Default.Print, contentDescription = null, modifier = Modifier.size(18.dp))
                         Spacer(modifier = Modifier.width(6.dp))
@@ -568,7 +568,7 @@ fun AfroBoxScreen(
                         )
                     },
                     colors = ButtonDefaults.buttonColors(containerColor = AfroGreenPrimary),
-                    modifier = Modifier.height(48.dp)
+                    modifier = Modifier.heightIn(min = 48.dp)
                 ) {
                     Icon(Icons.Default.Print, contentDescription = null, modifier = Modifier.size(18.dp))
                     Spacer(modifier = Modifier.width(6.dp))
@@ -596,7 +596,7 @@ fun AfroBoxScreen(
                     OutlinedTextField(
                         value = cmdText,
                         onValueChange = { cmdText = it },
-                        label = { Text("Mots API séparés par espace") },
+                        label = { Text("Mots API séparés par espace", maxLines = 1, overflow = TextOverflow.Ellipsis) },
                         textStyle = TextStyle(fontFamily = JetBrainsMonoFontFamily, fontSize = 12.sp),
                         modifier = Modifier.fillMaxWidth()
                     )
@@ -634,7 +634,7 @@ fun AfroBoxScreen(
                             isRunning = false
                         }
                     },
-                    modifier = Modifier.height(48.dp)
+                    modifier = Modifier.heightIn(min = 48.dp)
                 ) {
                     Text(if (isRunning) "Envoi…" else "Exécuter")
                 }
@@ -873,7 +873,7 @@ fun DashboardTab(
                 OutlinedButton(
                     onClick = onOpenHealth,
                     shape = RoundedCornerShape(12.dp),
-                    modifier = Modifier.weight(1f).height(48.dp)
+                    modifier = Modifier.weight(1f).heightIn(min = 48.dp)
                 ) {
                     Icon(Icons.Default.Speed, contentDescription = null, modifier = Modifier.size(16.dp))
                     Spacer(modifier = Modifier.width(6.dp))
@@ -883,7 +883,7 @@ fun DashboardTab(
                     onClick = onOpenMultiWan,
                     colors = ButtonDefaults.buttonColors(containerColor = AfroGreenPrimary),
                     shape = RoundedCornerShape(12.dp),
-                    modifier = Modifier.weight(1f).height(48.dp)
+                    modifier = Modifier.weight(1f).heightIn(min = 48.dp)
                 ) {
                     Icon(Icons.AutoMirrored.Filled.AltRoute, contentDescription = null, modifier = Modifier.size(16.dp))
                     Spacer(modifier = Modifier.width(6.dp))
@@ -965,7 +965,7 @@ fun ActiveUsersTab(
                 onClick = { subMode = 2 },
                 label = { Text("PPP / PPPoE (${pppSessions.size})") }
             )
-            OutlinedButton(onClick = onExportSessionsCsv, shape = RoundedCornerShape(10.dp), modifier = Modifier.height(48.dp)) {
+            OutlinedButton(onClick = onExportSessionsCsv, shape = RoundedCornerShape(10.dp), modifier = Modifier.heightIn(min = 48.dp)) {
                 Icon(Icons.Default.Download, contentDescription = null, modifier = Modifier.size(16.dp))
                 Spacer(modifier = Modifier.width(4.dp))
                 Text("CSV")
@@ -982,7 +982,7 @@ fun ActiveUsersTab(
             OutlinedTextField(
                 value = query,
                 onValueChange = { query = it },
-                placeholder = { Text("Filtrer utilisateur, IP, MAC…", fontSize = 13.sp) },
+                placeholder = { Text("Filtrer utilisateur, IP, MAC…", fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis) },
                 leadingIcon = { Icon(Icons.Default.Search, contentDescription = null, modifier = Modifier.size(18.dp)) },
                 singleLine = true,
                 shape = RoundedCornerShape(12.dp),
@@ -1181,7 +1181,7 @@ fun TicketsTab(
                 onClick = onAddUsers,
                 colors = ButtonDefaults.buttonColors(containerColor = AfroGreenPrimary),
                 shape = RoundedCornerShape(12.dp),
-                modifier = Modifier.weight(1f).height(48.dp)
+                modifier = Modifier.weight(1f).heightIn(min = 48.dp)
             ) {
                 Icon(Icons.Default.Add, contentDescription = null, modifier = Modifier.size(18.dp))
                 Spacer(modifier = Modifier.width(4.dp))
@@ -1192,7 +1192,7 @@ fun TicketsTab(
                 colors = ButtonDefaults.buttonColors(containerColor = AfroGoldDark),
                 enabled = users.isNotEmpty(),
                 shape = RoundedCornerShape(12.dp),
-                modifier = Modifier.weight(1f).height(48.dp)
+                modifier = Modifier.weight(1f).heightIn(min = 48.dp)
             ) {
                 Icon(Icons.Default.Print, contentDescription = null, modifier = Modifier.size(18.dp))
                 Spacer(modifier = Modifier.width(4.dp))
@@ -1204,7 +1204,7 @@ fun TicketsTab(
         OutlinedTextField(
             value = search,
             onValueChange = { search = it },
-            placeholder = { Text("Rechercher un code ticket…", fontSize = 13.sp) },
+            placeholder = { Text("Rechercher un code ticket…", fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis) },
             leadingIcon = { Icon(Icons.Default.Search, contentDescription = null, modifier = Modifier.size(18.dp)) },
             singleLine = true,
             shape = RoundedCornerShape(12.dp),

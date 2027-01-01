@@ -15,6 +15,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -570,7 +571,7 @@ fun BandwidthDashboardCard(
                         shape = RoundedCornerShape(10.dp),
                         modifier = Modifier
                             .weight(1f)
-                            .height(48.dp)
+                            .heightIn(min = 48.dp)
                             .testTag("btn_export_traffic_csv")
                     ) {
                         Icon(Icons.Default.TableChart, contentDescription = null, modifier = Modifier.size(16.dp))
@@ -583,7 +584,7 @@ fun BandwidthDashboardCard(
                         shape = RoundedCornerShape(10.dp),
                         modifier = Modifier
                             .weight(1f)
-                            .height(48.dp)
+                            .heightIn(min = 48.dp)
                             .testTag("btn_export_traffic_json")
                     ) {
                         Icon(Icons.Default.DataObject, contentDescription = null, modifier = Modifier.size(16.dp))

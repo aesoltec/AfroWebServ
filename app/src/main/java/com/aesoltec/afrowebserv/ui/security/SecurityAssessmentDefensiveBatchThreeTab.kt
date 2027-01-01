@@ -9,6 +9,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -37,6 +38,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.aesoltec.afrowebserv.data.security.assessment.FindingSeverity
@@ -96,14 +98,14 @@ internal fun DefensiveBatchThreeTab(
                         OutlinedTextField(
                             value = uiState.dnsEmailDomainInput,
                             onValueChange = { onDnsEmailChange(it, uiState.dnsEmailDkimSelectorInput) },
-                            label = { Text("Domaine") },
+                            label = { Text("Domaine", maxLines = 1, overflow = TextOverflow.Ellipsis) },
                             singleLine = true,
                             modifier = Modifier.weight(1.7f).testTag("def18_domain_input")
                         )
                         OutlinedTextField(
                             value = uiState.dnsEmailDkimSelectorInput,
                             onValueChange = { onDnsEmailChange(uiState.dnsEmailDomainInput, it) },
-                            label = { Text("DKIM") },
+                            label = { Text("DKIM", maxLines = 1, overflow = TextOverflow.Ellipsis) },
                             singleLine = true,
                             modifier = Modifier.weight(1f).testTag("def18_dkim_input")
                         )
@@ -113,7 +115,7 @@ internal fun DefensiveBatchThreeTab(
                         onClick = onRunDnsEmailAudit,
                         enabled = !uiState.isDnsEmailAuditRunning,
                         colors = ButtonDefaults.buttonColors(containerColor = AfroGreenPrimary),
-                        modifier = Modifier.fillMaxWidth().height(48.dp).testTag("def18_audit_btn")
+                        modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("def18_audit_btn")
                     ) {
                         if (uiState.isDnsEmailAuditRunning) {
                             CircularProgressIndicator(modifier = Modifier.size(18.dp), color = Color.White, strokeWidth = 2.dp)
@@ -172,7 +174,7 @@ internal fun DefensiveBatchThreeTab(
                     OutlinedTextField(
                         value = uiState.pemCertInput,
                         onValueChange = onPemCertChange,
-                        label = { Text("Coller un certificat public PEM (-----BEGIN CERTIFICATE-----)") },
+                        label = { Text("Coller un certificat public PEM (-----BEGIN CERTIFICATE-----)", maxLines = 1, overflow = TextOverflow.Ellipsis) },
                         minLines = 3,
                         maxLines = 6,
                         modifier = Modifier.fillMaxWidth().testTag("def19_pem_input")
@@ -181,7 +183,7 @@ internal fun DefensiveBatchThreeTab(
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
                         OutlinedButton(
                             onClick = onImportPemCert,
-                            modifier = Modifier.weight(1f).height(48.dp).testTag("def19_import_btn")
+                            modifier = Modifier.weight(1f).heightIn(min = 48.dp).testTag("def19_import_btn")
                         ) {
                             Icon(Icons.Default.FileOpen, contentDescription = "Importer certificat PEM", modifier = Modifier.size(18.dp))
                             Spacer(Modifier.width(6.dp))
@@ -190,7 +192,7 @@ internal fun DefensiveBatchThreeTab(
                         Button(
                             onClick = onAnalyzePemCert,
                             colors = ButtonDefaults.buttonColors(containerColor = AfroInfo),
-                            modifier = Modifier.weight(1f).height(48.dp).testTag("def19_analyze_btn")
+                            modifier = Modifier.weight(1f).heightIn(min = 48.dp).testTag("def19_analyze_btn")
                         ) {
                             Text("Inspecter")
                         }
@@ -243,7 +245,7 @@ internal fun DefensiveBatchThreeTab(
                     OutlinedTextField(
                         value = uiState.secretScanInput,
                         onValueChange = onSecretInputChange,
-                        label = { Text("Coller un extrait .env, YAML, JSON ou log (scan 100% local)") },
+                        label = { Text("Coller un extrait .env, YAML, JSON ou log (scan 100% local)", maxLines = 1, overflow = TextOverflow.Ellipsis) },
                         minLines = 3,
                         maxLines = 5,
                         modifier = Modifier.fillMaxWidth().testTag("def20_secret_input")
@@ -252,7 +254,7 @@ internal fun DefensiveBatchThreeTab(
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
                         OutlinedButton(
                             onClick = onImportSecretFile,
-                            modifier = Modifier.weight(1f).height(48.dp).testTag("def20_import_btn")
+                            modifier = Modifier.weight(1f).heightIn(min = 48.dp).testTag("def20_import_btn")
                         ) {
                             Icon(Icons.Default.FileOpen, contentDescription = "Importer fichier à scanner", modifier = Modifier.size(18.dp))
                             Spacer(Modifier.width(6.dp))
@@ -261,7 +263,7 @@ internal fun DefensiveBatchThreeTab(
                         Button(
                             onClick = onRunSecretScan,
                             colors = ButtonDefaults.buttonColors(containerColor = AfroError),
-                            modifier = Modifier.weight(1f).height(48.dp).testTag("def20_scan_btn")
+                            modifier = Modifier.weight(1f).heightIn(min = 48.dp).testTag("def20_scan_btn")
                         ) {
                             Text("Scanner")
                         }
@@ -306,7 +308,7 @@ internal fun DefensiveBatchThreeTab(
                     OutlinedTextField(
                         value = uiState.firewallRulesInput,
                         onValueChange = onFirewallInputChange,
-                        label = { Text("Coller règles pare-feu (ex: -P INPUT ACCEPT, permit ip any any...)") },
+                        label = { Text("Coller règles pare-feu (ex: -P INPUT ACCEPT, permit ip any any...)", maxLines = 1, overflow = TextOverflow.Ellipsis) },
                         minLines = 3,
                         maxLines = 5,
                         modifier = Modifier.fillMaxWidth().testTag("def21_fw_input")
@@ -315,7 +317,7 @@ internal fun DefensiveBatchThreeTab(
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
                         OutlinedButton(
                             onClick = onImportFirewallFile,
-                            modifier = Modifier.weight(1f).height(48.dp).testTag("def21_import_btn")
+                            modifier = Modifier.weight(1f).heightIn(min = 48.dp).testTag("def21_import_btn")
                         ) {
                             Icon(Icons.Default.FileOpen, contentDescription = "Importer règles pare-feu", modifier = Modifier.size(18.dp))
                             Spacer(Modifier.width(6.dp))
@@ -324,7 +326,7 @@ internal fun DefensiveBatchThreeTab(
                         Button(
                             onClick = onAnalyzeFirewall,
                             colors = ButtonDefaults.buttonColors(containerColor = AfroOrange),
-                            modifier = Modifier.weight(1f).height(48.dp).testTag("def21_analyze_btn")
+                            modifier = Modifier.weight(1f).heightIn(min = 48.dp).testTag("def21_analyze_btn")
                         ) {
                             Text("Auditer")
                         }

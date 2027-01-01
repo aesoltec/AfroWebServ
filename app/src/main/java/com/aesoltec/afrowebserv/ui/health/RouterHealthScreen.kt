@@ -13,6 +13,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -124,8 +125,7 @@ fun RouterHealthScreen(
                         Text(
                             text = "Santé & Diagnostics",
                             style = MaterialTheme.typography.titleLarge,
-                            color = Color.White
-                        )
+                            color = Color.White, maxLines = 1, overflow = TextOverflow.Ellipsis)
                         val hostSubtitle = uiState.targetHost.ifBlank { "Cible libre" }
                         val protoBadge = uiState.activeSourceUsed.takeIf { it.isNotBlank() }?.let { " · $it" } ?: ""
                         Text(
@@ -351,8 +351,8 @@ private fun HealthTargetConfigCard(
                 OutlinedTextField(
                     value = targetHost,
                     onValueChange = onTargetChange,
-                    label = { Text("IP ou domaine cible") },
-                    placeholder = { Text("Routeur, Switch, Box, Serveur…") },
+                    label = { Text("IP ou domaine cible", maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                    placeholder = { Text("Routeur, Switch, Box, Serveur…", maxLines = 1, overflow = TextOverflow.Ellipsis) },
                     singleLine = true,
                     textStyle = TextStyle(fontFamily = JetBrainsMonoFontFamily, fontSize = 13.sp),
                     modifier = Modifier.weight(1.4f).testTag("input_health_target_host")
@@ -361,7 +361,7 @@ private fun HealthTargetConfigCard(
                     OutlinedTextField(
                         value = snmpCommunity,
                         onValueChange = onCommunityChange,
-                        label = { Text("SNMP") },
+                        label = { Text("SNMP", maxLines = 1, overflow = TextOverflow.Ellipsis) },
                         singleLine = true,
                         textStyle = TextStyle(fontFamily = JetBrainsMonoFontFamily, fontSize = 13.sp),
                         modifier = Modifier.weight(0.75f).testTag("input_health_snmp_community")
@@ -391,7 +391,7 @@ private fun HealthTargetConfigCard(
                 enabled = targetHost.isNotBlank(),
                 colors = ButtonDefaults.buttonColors(containerColor = AfroGreenPrimary),
                 shape = RoundedCornerShape(10.dp),
-                modifier = Modifier.fillMaxWidth().height(48.dp).testTag("btn_apply_health_target")
+                modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("btn_apply_health_target")
             ) {
                 Icon(Icons.Default.Refresh, contentDescription = null, modifier = Modifier.size(18.dp))
                 Spacer(modifier = Modifier.width(6.dp))
@@ -520,7 +520,7 @@ private fun RouterHardwareBanner(
                 OutlinedButton(
                     onClick = onRetry,
                     shape = RoundedCornerShape(10.dp),
-                    modifier = Modifier.fillMaxWidth().height(48.dp)
+                    modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)
                 ) {
                     Icon(Icons.Default.Refresh, contentDescription = null, modifier = Modifier.size(18.dp))
                     Spacer(modifier = Modifier.width(6.dp))
@@ -973,7 +973,7 @@ private fun PingDiagnosticsCard(
             OutlinedTextField(
                 value = pingTarget,
                 onValueChange = onTargetChange,
-                label = { Text("Cible IP ou nom d'hôte") },
+                label = { Text("Cible IP ou nom d'hôte", maxLines = 1, overflow = TextOverflow.Ellipsis) },
                 singleLine = true,
                 textStyle = TextStyle(fontFamily = JetBrainsMonoFontFamily, fontSize = 14.sp),
                 modifier = Modifier.fillMaxWidth().testTag("input_diag_ping_target")
@@ -1004,7 +1004,7 @@ private fun PingDiagnosticsCard(
                 enabled = !isPinging && pingTarget.isNotBlank(),
                 colors = ButtonDefaults.buttonColors(containerColor = AfroGreenPrimary),
                 shape = RoundedCornerShape(12.dp),
-                modifier = Modifier.fillMaxWidth().height(48.dp).testTag("btn_run_diag_ping")
+                modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("btn_run_diag_ping")
             ) {
                 if (isPinging) {
                     CircularProgressIndicator(color = Color.White, modifier = Modifier.size(18.dp), strokeWidth = 2.dp)

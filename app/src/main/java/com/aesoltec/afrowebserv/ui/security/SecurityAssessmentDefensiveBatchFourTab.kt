@@ -9,6 +9,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -36,6 +37,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.aesoltec.afrowebserv.ui.theme.AfroError
@@ -93,7 +95,7 @@ internal fun DefensiveBatchFourTab(
                     OutlinedTextField(
                         value = uiState.containerManifestInput,
                         onValueChange = onContainerChange,
-                        label = { Text("Coller Dockerfile, docker-compose.yml ou manifeste K8s") },
+                        label = { Text("Coller Dockerfile, docker-compose.yml ou manifeste K8s", maxLines = 1, overflow = TextOverflow.Ellipsis) },
                         minLines = 3,
                         maxLines = 6,
                         modifier = Modifier.fillMaxWidth().testTag("def22_container_input")
@@ -102,7 +104,7 @@ internal fun DefensiveBatchFourTab(
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
                         OutlinedButton(
                             onClick = onImportContainer,
-                            modifier = Modifier.weight(1f).height(48.dp).testTag("def22_import_btn")
+                            modifier = Modifier.weight(1f).heightIn(min = 48.dp).testTag("def22_import_btn")
                         ) {
                             Icon(Icons.Default.FileOpen, contentDescription = "Importer manifeste", modifier = Modifier.size(18.dp))
                             Spacer(Modifier.width(6.dp))
@@ -111,7 +113,7 @@ internal fun DefensiveBatchFourTab(
                         Button(
                             onClick = onAnalyzeContainer,
                             colors = ButtonDefaults.buttonColors(containerColor = AfroGreenPrimary),
-                            modifier = Modifier.weight(1f).height(48.dp).testTag("def22_analyze_btn")
+                            modifier = Modifier.weight(1f).heightIn(min = 48.dp).testTag("def22_analyze_btn")
                         ) {
                             Text("Analyser")
                         }
@@ -156,7 +158,7 @@ internal fun DefensiveBatchFourTab(
                     OutlinedTextField(
                         value = uiState.iamPolicyInput,
                         onValueChange = onIamChange,
-                        label = { Text("Coller un document JSON IAM (Statement, Action, Resource)") },
+                        label = { Text("Coller un document JSON IAM (Statement, Action, Resource)", maxLines = 1, overflow = TextOverflow.Ellipsis) },
                         minLines = 3,
                         maxLines = 6,
                         modifier = Modifier.fillMaxWidth().testTag("def23_iam_input")
@@ -165,7 +167,7 @@ internal fun DefensiveBatchFourTab(
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
                         OutlinedButton(
                             onClick = onImportIam,
-                            modifier = Modifier.weight(1f).height(48.dp).testTag("def23_import_btn")
+                            modifier = Modifier.weight(1f).heightIn(min = 48.dp).testTag("def23_import_btn")
                         ) {
                             Icon(Icons.Default.FileOpen, contentDescription = "Importer politique IAM", modifier = Modifier.size(18.dp))
                             Spacer(Modifier.width(6.dp))
@@ -174,7 +176,7 @@ internal fun DefensiveBatchFourTab(
                         Button(
                             onClick = onAnalyzeIam,
                             colors = ButtonDefaults.buttonColors(containerColor = AfroInfo),
-                            modifier = Modifier.weight(1f).height(48.dp).testTag("def23_analyze_btn")
+                            modifier = Modifier.weight(1f).heightIn(min = 48.dp).testTag("def23_analyze_btn")
                         ) {
                             Text("Auditer")
                         }
@@ -225,7 +227,7 @@ internal fun DefensiveBatchFourTab(
                     OutlinedTextField(
                         value = uiState.sbomDepsInput,
                         onValueChange = onSbomChange,
-                        label = { Text("Coller liste de dépendances (ex: log4j-core==2.14.0, php: ^7.2)") },
+                        label = { Text("Coller liste de dépendances (ex: log4j-core==2.14.0, php: ^7.2)", maxLines = 1, overflow = TextOverflow.Ellipsis) },
                         minLines = 3,
                         maxLines = 5,
                         modifier = Modifier.fillMaxWidth().testTag("def24_sbom_input")
@@ -234,7 +236,7 @@ internal fun DefensiveBatchFourTab(
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
                         OutlinedButton(
                             onClick = onImportSbom,
-                            modifier = Modifier.weight(1f).height(48.dp).testTag("def24_import_btn")
+                            modifier = Modifier.weight(1f).heightIn(min = 48.dp).testTag("def24_import_btn")
                         ) {
                             Icon(Icons.Default.FileOpen, contentDescription = "Importer dépendances", modifier = Modifier.size(18.dp))
                             Spacer(Modifier.width(6.dp))
@@ -243,7 +245,7 @@ internal fun DefensiveBatchFourTab(
                         Button(
                             onClick = onAnalyzeSbom,
                             colors = ButtonDefaults.buttonColors(containerColor = AfroOrange),
-                            modifier = Modifier.weight(1f).height(48.dp).testTag("def24_analyze_btn")
+                            modifier = Modifier.weight(1f).heightIn(min = 48.dp).testTag("def24_analyze_btn")
                         ) {
                             Text("Vérifier")
                         }
@@ -288,7 +290,7 @@ internal fun DefensiveBatchFourTab(
                     OutlinedTextField(
                         value = uiState.logAuditInput,
                         onValueChange = onLogChange,
-                        label = { Text("Coller extrait auth.log, syslog ou access.log") },
+                        label = { Text("Coller extrait auth.log, syslog ou access.log", maxLines = 1, overflow = TextOverflow.Ellipsis) },
                         minLines = 3,
                         maxLines = 6,
                         modifier = Modifier.fillMaxWidth().testTag("def25_log_input")
@@ -297,7 +299,7 @@ internal fun DefensiveBatchFourTab(
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
                         OutlinedButton(
                             onClick = onImportLog,
-                            modifier = Modifier.weight(1f).height(48.dp).testTag("def25_import_btn")
+                            modifier = Modifier.weight(1f).heightIn(min = 48.dp).testTag("def25_import_btn")
                         ) {
                             Icon(Icons.Default.FileOpen, contentDescription = "Importer logs", modifier = Modifier.size(18.dp))
                             Spacer(Modifier.width(6.dp))
@@ -306,7 +308,7 @@ internal fun DefensiveBatchFourTab(
                         Button(
                             onClick = onAnalyzeLog,
                             colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF6A1B9A)),
-                            modifier = Modifier.weight(1f).height(48.dp).testTag("def25_analyze_btn")
+                            modifier = Modifier.weight(1f).heightIn(min = 48.dp).testTag("def25_analyze_btn")
                         ) {
                             Text("Analyser")
                         }

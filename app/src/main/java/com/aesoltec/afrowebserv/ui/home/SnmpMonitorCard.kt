@@ -21,6 +21,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -274,7 +275,7 @@ fun SnmpMonitorCard(
                                 },
                                 colors = ButtonDefaults.buttonColors(containerColor = AfroInfo),
                                 shape = RoundedCornerShape(10.dp),
-                                modifier = Modifier.fillMaxWidth().height(48.dp)
+                                modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)
                             ) {
                                 Text(
                                     if (activeHost.isBlank()) "Configurer l'IP SNMP" else "Lancer le relevé SNMP",
@@ -342,14 +343,14 @@ fun SnmpMonitorCard(
                             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                 OutlinedButton(
                                     onClick = { showSettingsDialog = true },
-                                    modifier = Modifier.weight(1f).height(48.dp)
+                                    modifier = Modifier.weight(1f).heightIn(min = 48.dp)
                                 ) {
                                     Text("Configurer", fontSize = 12.sp)
                                 }
                                 Button(
                                     onClick = onPollNow,
                                     colors = ButtonDefaults.buttonColors(containerColor = AfroGreenPrimary),
-                                    modifier = Modifier.weight(1f).height(48.dp)
+                                    modifier = Modifier.weight(1f).heightIn(min = 48.dp)
                                 ) {
                                     Text("Réessayer", fontSize = 12.sp, fontWeight = FontWeight.Bold)
                                 }
@@ -765,8 +766,8 @@ private fun SnmpSettingsDialog(
                 OutlinedTextField(
                     value = host,
                     onValueChange = { host = it },
-                    label = { Text("Adresse IP / Hôte du routeur") },
-                    placeholder = { Text("IP libre ou nom d'hôte") },
+                    label = { Text("Adresse IP / Hôte du routeur", maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                    placeholder = { Text("IP libre ou nom d'hôte", maxLines = 1, overflow = TextOverflow.Ellipsis) },
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth().testTag("input_snmp_host")
                 )
@@ -781,14 +782,14 @@ private fun SnmpSettingsDialog(
                     OutlinedTextField(
                         value = community,
                         onValueChange = { community = it },
-                        label = { Text("Communauté") },
+                        label = { Text("Communauté", maxLines = 1, overflow = TextOverflow.Ellipsis) },
                         singleLine = true,
                         modifier = Modifier.weight(1.4f).testTag("input_snmp_community")
                     )
                     OutlinedTextField(
                         value = portStr,
                         onValueChange = { portStr = it.filter { c -> c.isDigit() } },
-                        label = { Text("Port UDP") },
+                        label = { Text("Port UDP", maxLines = 1, overflow = TextOverflow.Ellipsis) },
                         singleLine = true,
                         modifier = Modifier.weight(0.9f).testTag("input_snmp_port")
                     )

@@ -13,6 +13,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -91,7 +92,7 @@ internal fun MultiWanConfigTab(
                     shape = RoundedCornerShape(12.dp),
                     modifier = Modifier
                         .weight(1f)
-                        .height(48.dp)
+                        .heightIn(min = 48.dp)
                         .testTag("btn_open_probe_config")
                 ) {
                     Icon(Icons.Default.Radar, contentDescription = null, modifier = Modifier.size(18.dp))
@@ -103,7 +104,7 @@ internal fun MultiWanConfigTab(
                     shape = RoundedCornerShape(12.dp),
                     modifier = Modifier
                         .weight(1f)
-                        .height(48.dp)
+                        .heightIn(min = 48.dp)
                         .testTag("btn_open_alert_rules")
                 ) {
                     Icon(
@@ -356,7 +357,7 @@ internal fun MultiWanConfigTab(
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Text("Routage ciblé PBR (${plan.pbrExceptions.size})", fontWeight = FontWeight.Bold, fontSize = 13.sp)
-                        OutlinedButton(onClick = onAddPbr, modifier = Modifier.height(48.dp)) {
+                        OutlinedButton(onClick = onAddPbr, modifier = Modifier.heightIn(min = 48.dp)) {
                             Icon(Icons.Default.Add, contentDescription = null, modifier = Modifier.size(16.dp))
                             Spacer(modifier = Modifier.width(4.dp))
                             Text("Exception")
@@ -402,7 +403,7 @@ internal fun MultiWanConfigTab(
                 onClick = onGoToSimulation,
                 colors = ButtonDefaults.buttonColors(containerColor = AfroGreenPrimary),
                 shape = RoundedCornerShape(14.dp),
-                modifier = Modifier.fillMaxWidth().height(50.dp).testTag("btn_multiwan_to_sim")
+                modifier = Modifier.fillMaxWidth().heightIn(min = 50.dp).testTag("btn_multiwan_to_sim")
             ) {
                 Icon(Icons.Default.PlayArrow, contentDescription = null)
                 Spacer(modifier = Modifier.width(8.dp))
@@ -417,7 +418,7 @@ private fun PresetChip(label: String, onClick: () -> Unit) {
     OutlinedButton(
         onClick = onClick,
         shape = RoundedCornerShape(10.dp),
-        modifier = Modifier.height(48.dp)
+        modifier = Modifier.heightIn(min = 48.dp)
     ) {
         Icon(Icons.AutoMirrored.Filled.AltRoute, contentDescription = null, modifier = Modifier.size(16.dp))
         Spacer(modifier = Modifier.width(6.dp))

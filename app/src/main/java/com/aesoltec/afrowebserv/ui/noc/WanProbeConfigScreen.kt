@@ -13,6 +13,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -71,6 +72,7 @@ import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
@@ -161,14 +163,12 @@ fun WanProbeConfigScreen(
                         Text(
                             text = "Sondes ICMP & DNS Pré-Panne",
                             style = MaterialTheme.typography.titleLarge,
-                            color = Color.White
-                        )
+                            color = Color.White, maxLines = 1, overflow = TextOverflow.Ellipsis)
                         Text(
                             text = if (site.ip.isNotBlank()) "${site.name} (${site.ip})" else "Mode sonde locale Android + Script .rsc",
                             fontFamily = JetBrainsMonoFontFamily,
                             fontSize = 11.sp,
-                            color = Color.White.copy(alpha = 0.85f)
-                        )
+                            color = Color.White.copy(alpha = 0.85f), maxLines = 1, overflow = TextOverflow.Ellipsis)
                     }
                 },
                 navigationIcon = {
@@ -248,7 +248,7 @@ fun WanProbeConfigScreen(
                                 shape = RoundedCornerShape(12.dp),
                                 modifier = Modifier
                                     .weight(1f)
-                                    .height(48.dp)
+                                    .heightIn(min = 48.dp)
                                     .testTag("btn_probe_test_all")
                             ) {
                                 if (isTestingAll) {
@@ -267,7 +267,7 @@ fun WanProbeConfigScreen(
                                 shape = RoundedCornerShape(12.dp),
                                 modifier = Modifier
                                     .weight(1f)
-                                    .height(48.dp)
+                                    .heightIn(min = 48.dp)
                                     .testTag("btn_probe_save")
                             ) {
                                 Icon(Icons.Default.Save, contentDescription = null, modifier = Modifier.size(18.dp))
@@ -299,7 +299,7 @@ fun WanProbeConfigScreen(
                                 shape = RoundedCornerShape(12.dp),
                                 modifier = Modifier
                                     .weight(1f)
-                                    .height(48.dp)
+                                    .heightIn(min = 48.dp)
                                     .testTag("btn_probe_deploy_api")
                             ) {
                                 if (isDeploying) {
@@ -318,7 +318,7 @@ fun WanProbeConfigScreen(
                                 shape = RoundedCornerShape(12.dp),
                                 modifier = Modifier
                                     .weight(1f)
-                                    .height(48.dp)
+                                    .heightIn(min = 48.dp)
                                     .testTag("btn_probe_view_rsc")
                             ) {
                                 Icon(Icons.Default.Code, contentDescription = null, modifier = Modifier.size(18.dp))
@@ -403,7 +403,7 @@ fun WanProbeConfigScreen(
                         onExportScript(script, "afro-sondes-multiwan.rsc")
                         showScriptDialog = false
                     },
-                    modifier = Modifier.height(48.dp)
+                    modifier = Modifier.heightIn(min = 48.dp)
                 ) {
                     Icon(Icons.Default.Download, contentDescription = null, modifier = Modifier.size(16.dp))
                     Spacer(modifier = Modifier.width(6.dp))
@@ -446,14 +446,14 @@ fun WanProbeConfigScreen(
                     OutlinedTextField(
                         value = wanName,
                         onValueChange = { wanName = it },
-                        label = { Text("Nom du lien (ex: WAN4 / LTE)") },
+                        label = { Text("Nom du lien (ex: WAN4 / LTE)", maxLines = 1, overflow = TextOverflow.Ellipsis) },
                         singleLine = true,
                         modifier = Modifier.fillMaxWidth()
                     )
                     OutlinedTextField(
                         value = ifaceName,
                         onValueChange = { ifaceName = it },
-                        label = { Text("Interface MikroTik (ex: lte1, ether4)") },
+                        label = { Text("Interface MikroTik (ex: lte1, ether4)", maxLines = 1, overflow = TextOverflow.Ellipsis) },
                         singleLine = true,
                         textStyle = TextStyle(fontFamily = JetBrainsMonoFontFamily),
                         modifier = Modifier.fillMaxWidth()
@@ -461,7 +461,7 @@ fun WanProbeConfigScreen(
                     OutlinedTextField(
                         value = icmpHost,
                         onValueChange = { icmpHost = it },
-                        label = { Text("IP Cible ICMP") },
+                        label = { Text("IP Cible ICMP", maxLines = 1, overflow = TextOverflow.Ellipsis) },
                         singleLine = true,
                         textStyle = TextStyle(fontFamily = JetBrainsMonoFontFamily),
                         modifier = Modifier.fillMaxWidth()
@@ -469,7 +469,7 @@ fun WanProbeConfigScreen(
                     OutlinedTextField(
                         value = dnsServer,
                         onValueChange = { dnsServer = it },
-                        label = { Text("Serveur DNS de sonde") },
+                        label = { Text("Serveur DNS de sonde", maxLines = 1, overflow = TextOverflow.Ellipsis) },
                         singleLine = true,
                         textStyle = TextStyle(fontFamily = JetBrainsMonoFontFamily),
                         modifier = Modifier.fillMaxWidth()
@@ -489,7 +489,7 @@ fun WanProbeConfigScreen(
                         saveAll(profiles + added, toast = true)
                         showAddProbeDialog = false
                     },
-                    modifier = Modifier.height(48.dp)
+                    modifier = Modifier.heightIn(min = 48.dp)
                 ) {
                     Text("Ajouter")
                 }
@@ -637,7 +637,7 @@ private fun WanProbeProfileCard(
                     OutlinedTextField(
                         value = profile.interfaceName,
                         onValueChange = { onChange(profile.copy(interfaceName = it)) },
-                        label = { Text("Interface") },
+                        label = { Text("Interface", maxLines = 1, overflow = TextOverflow.Ellipsis) },
                         singleLine = true,
                         textStyle = TextStyle(fontFamily = JetBrainsMonoFontFamily, fontSize = 12.sp),
                         modifier = Modifier.weight(1f)
@@ -645,7 +645,7 @@ private fun WanProbeProfileCard(
                     OutlinedTextField(
                         value = profile.gatewayIp,
                         onValueChange = { onChange(profile.copy(gatewayIp = it)) },
-                        label = { Text("Passerelle (opt.)") },
+                        label = { Text("Passerelle (opt.)", maxLines = 1, overflow = TextOverflow.Ellipsis) },
                         singleLine = true,
                         textStyle = TextStyle(fontFamily = JetBrainsMonoFontFamily, fontSize = 12.sp),
                         modifier = Modifier.weight(1f)
@@ -671,7 +671,7 @@ private fun WanProbeProfileCard(
                     OutlinedTextField(
                         value = profile.icmpTargetHost,
                         onValueChange = { onChange(profile.copy(icmpTargetHost = it)) },
-                        label = { Text("IP ou Hôte de sonde ICMP") },
+                        label = { Text("IP ou Hôte de sonde ICMP", maxLines = 1, overflow = TextOverflow.Ellipsis) },
                         singleLine = true,
                         textStyle = TextStyle(fontFamily = JetBrainsMonoFontFamily, fontSize = 13.sp),
                         modifier = Modifier.fillMaxWidth()
@@ -683,7 +683,7 @@ private fun WanProbeProfileCard(
                         OutlinedTextField(
                             value = profile.dnsServerIp,
                             onValueChange = { onChange(profile.copy(dnsServerIp = it)) },
-                            label = { Text("Serveur DNS (:53)") },
+                            label = { Text("Serveur DNS (:53)", maxLines = 1, overflow = TextOverflow.Ellipsis) },
                             singleLine = true,
                             textStyle = TextStyle(fontFamily = JetBrainsMonoFontFamily, fontSize = 12.sp),
                             modifier = Modifier.weight(1f)
@@ -691,7 +691,7 @@ private fun WanProbeProfileCard(
                         OutlinedTextField(
                             value = profile.dnsQueryDomain,
                             onValueChange = { onChange(profile.copy(dnsQueryDomain = it)) },
-                            label = { Text("Domaine test DNS") },
+                            label = { Text("Domaine test DNS", maxLines = 1, overflow = TextOverflow.Ellipsis) },
                             singleLine = true,
                             textStyle = TextStyle(fontFamily = JetBrainsMonoFontFamily, fontSize = 12.sp),
                             modifier = Modifier.weight(1f)
@@ -706,7 +706,7 @@ private fun WanProbeProfileCard(
                             val v = txt.toIntOrNull()?.coerceIn(3, 120) ?: return@OutlinedTextField
                             onChange(profile.copy(intervalSec = v))
                         },
-                        label = { Text("Intervalle (s)") },
+                        label = { Text("Intervalle (s)", maxLines = 1, overflow = TextOverflow.Ellipsis) },
                         singleLine = true,
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                         modifier = Modifier.weight(1f)
@@ -717,7 +717,7 @@ private fun WanProbeProfileCard(
                             val v = txt.toIntOrNull()?.coerceIn(200, 5000) ?: return@OutlinedTextField
                             onChange(profile.copy(timeoutMs = v))
                         },
-                        label = { Text("Timeout (ms)") },
+                        label = { Text("Timeout (ms)", maxLines = 1, overflow = TextOverflow.Ellipsis) },
                         singleLine = true,
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                         modifier = Modifier.weight(1f)
@@ -731,7 +731,7 @@ private fun WanProbeProfileCard(
                             val v = txt.toIntOrNull()?.coerceIn(20, 2000) ?: return@OutlinedTextField
                             onChange(profile.copy(degradedLatencyMs = v))
                         },
-                        label = { Text("Seuil Latence Pré-Panne (ms)") },
+                        label = { Text("Seuil Latence Pré-Panne (ms)", maxLines = 1, overflow = TextOverflow.Ellipsis) },
                         singleLine = true,
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                         modifier = Modifier.weight(1f)
@@ -742,7 +742,7 @@ private fun WanProbeProfileCard(
                             val v = txt.toIntOrNull()?.coerceIn(5, 100) ?: return@OutlinedTextField
                             onChange(profile.copy(degradedLossPercent = v))
                         },
-                        label = { Text("Seuil Pertes (%)") },
+                        label = { Text("Seuil Pertes (%)", maxLines = 1, overflow = TextOverflow.Ellipsis) },
                         singleLine = true,
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                         modifier = Modifier.weight(1f)
@@ -756,7 +756,7 @@ private fun WanProbeProfileCard(
                             val v = txt.toIntOrNull()?.coerceIn(1, 10) ?: return@OutlinedTextField
                             onChange(profile.copy(failureThresholdCount = v))
                         },
-                        label = { Text("Échecs avant Bascule") },
+                        label = { Text("Échecs avant Bascule", maxLines = 1, overflow = TextOverflow.Ellipsis) },
                         singleLine = true,
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                         modifier = Modifier.weight(1f)
@@ -767,7 +767,7 @@ private fun WanProbeProfileCard(
                             val v = txt.toIntOrNull()?.coerceIn(1, 10) ?: return@OutlinedTextField
                             onChange(profile.copy(recoveryThresholdCount = v))
                         },
-                        label = { Text("Succès rétablissement") },
+                        label = { Text("Succès rétablissement", maxLines = 1, overflow = TextOverflow.Ellipsis) },
                         singleLine = true,
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                         modifier = Modifier.weight(1f)
@@ -797,7 +797,7 @@ private fun WanProbeProfileCard(
                     shape = RoundedCornerShape(12.dp),
                     modifier = Modifier
                         .fillMaxWidth()
-                        .height(48.dp)
+                        .heightIn(min = 48.dp)
                         .testTag("btn_run_probe_${profile.id}")
                 ) {
                     if (isRunning) {

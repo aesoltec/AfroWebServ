@@ -9,6 +9,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -37,6 +38,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.aesoltec.afrowebserv.data.security.assessment.FindingSeverity
@@ -94,7 +96,7 @@ internal fun DefensiveBatchTwoTab(
                     OutlinedTextField(
                         value = uiState.dbConfigInput,
                         onValueChange = onDbConfigChange,
-                        label = { Text("Coller pg_hba.conf, my.cnf, mongod.conf, redis.conf ou URI") },
+                        label = { Text("Coller pg_hba.conf, my.cnf, mongod.conf, redis.conf ou URI", maxLines = 1, overflow = TextOverflow.Ellipsis) },
                         minLines = 3,
                         maxLines = 6,
                         modifier = Modifier.fillMaxWidth().testTag("def14_db_input")
@@ -103,7 +105,7 @@ internal fun DefensiveBatchTwoTab(
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
                         OutlinedButton(
                             onClick = onImportDbConfig,
-                            modifier = Modifier.weight(1f).height(48.dp).testTag("def14_import_btn")
+                            modifier = Modifier.weight(1f).heightIn(min = 48.dp).testTag("def14_import_btn")
                         ) {
                             Icon(Icons.Default.FileOpen, contentDescription = "Importer config BD", modifier = Modifier.size(18.dp))
                             Spacer(Modifier.width(6.dp))
@@ -112,7 +114,7 @@ internal fun DefensiveBatchTwoTab(
                         Button(
                             onClick = onAnalyzeDbConfig,
                             colors = ButtonDefaults.buttonColors(containerColor = AfroGreenPrimary),
-                            modifier = Modifier.weight(1f).height(48.dp).testTag("def14_analyze_btn")
+                            modifier = Modifier.weight(1f).heightIn(min = 48.dp).testTag("def14_analyze_btn")
                         ) {
                             Icon(Icons.Default.Security, contentDescription = "Analyser BD", modifier = Modifier.size(18.dp))
                             Spacer(Modifier.width(6.dp))
@@ -159,7 +161,7 @@ internal fun DefensiveBatchTwoTab(
                     OutlinedTextField(
                         value = uiState.openApiInput,
                         onValueChange = onOpenApiChange,
-                        label = { Text("Coller un document OpenAPI 3 / Swagger 2 (JSON)") },
+                        label = { Text("Coller un document OpenAPI 3 / Swagger 2 (JSON)", maxLines = 1, overflow = TextOverflow.Ellipsis) },
                         minLines = 3,
                         maxLines = 6,
                         modifier = Modifier.fillMaxWidth().testTag("def15_openapi_input")
@@ -168,7 +170,7 @@ internal fun DefensiveBatchTwoTab(
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
                         OutlinedButton(
                             onClick = onImportOpenApi,
-                            modifier = Modifier.weight(1f).height(48.dp).testTag("def15_import_btn")
+                            modifier = Modifier.weight(1f).heightIn(min = 48.dp).testTag("def15_import_btn")
                         ) {
                             Icon(Icons.Default.FileOpen, contentDescription = "Importer OpenAPI JSON", modifier = Modifier.size(18.dp))
                             Spacer(Modifier.width(6.dp))
@@ -177,7 +179,7 @@ internal fun DefensiveBatchTwoTab(
                         Button(
                             onClick = onAnalyzeOpenApi,
                             colors = ButtonDefaults.buttonColors(containerColor = AfroInfo),
-                            modifier = Modifier.weight(1f).height(48.dp).testTag("def15_analyze_btn")
+                            modifier = Modifier.weight(1f).heightIn(min = 48.dp).testTag("def15_analyze_btn")
                         ) {
                             Text("Auditer JSON")
                         }
@@ -228,7 +230,7 @@ internal fun DefensiveBatchTwoTab(
                     OutlinedTextField(
                         value = uiState.wifiLanPolicyInput,
                         onValueChange = onWifiLanChange,
-                        label = { Text("Coller un résumé AP / switch / GPO (ex: WPS=enabled, LLMNR=yes)") },
+                        label = { Text("Coller un résumé AP / switch / GPO (ex: WPS=enabled, LLMNR=yes)", maxLines = 1, overflow = TextOverflow.Ellipsis) },
                         minLines = 3,
                         maxLines = 5,
                         modifier = Modifier.fillMaxWidth().testTag("def16_wifilan_input")
@@ -237,7 +239,7 @@ internal fun DefensiveBatchTwoTab(
                     Button(
                         onClick = onAnalyzeWifiLan,
                         colors = ButtonDefaults.buttonColors(containerColor = AfroOrange),
-                        modifier = Modifier.fillMaxWidth().height(48.dp).testTag("def16_analyze_btn")
+                        modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("def16_analyze_btn")
                     ) {
                         Text("Vérifier l'hygiène Wi-Fi / LAN")
                     }
@@ -281,7 +283,7 @@ internal fun DefensiveBatchTwoTab(
                     OutlinedTextField(
                         value = uiState.authPolicyInput,
                         onValueChange = onAuthPolicyChange,
-                        label = { Text("Coller politique (minlen, LockoutThreshold, MFA, NoLMHash...)") },
+                        label = { Text("Coller politique (minlen, LockoutThreshold, MFA, NoLMHash...)", maxLines = 1, overflow = TextOverflow.Ellipsis) },
                         minLines = 3,
                         maxLines = 5,
                         modifier = Modifier.fillMaxWidth().testTag("def17_auth_input")
@@ -290,7 +292,7 @@ internal fun DefensiveBatchTwoTab(
                     Button(
                         onClick = onAnalyzeAuthPolicy,
                         colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF6A1B9A)),
-                        modifier = Modifier.fillMaxWidth().height(48.dp).testTag("def17_analyze_btn")
+                        modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("def17_analyze_btn")
                     ) {
                         Text("Évaluer la résilience Auth / MFA")
                     }

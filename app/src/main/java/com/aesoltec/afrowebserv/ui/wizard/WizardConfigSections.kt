@@ -11,6 +11,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -32,6 +33,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
@@ -134,7 +136,7 @@ fun WizardIdentityClockSection(
         OutlinedTextField(
             value = config.routerName,
             onValueChange = { onChange(config.copy(routerName = it)) },
-            label = { Text("Nom du routeur (System Identity)") },
+            label = { Text("Nom du routeur (System Identity)", maxLines = 1, overflow = TextOverflow.Ellipsis) },
             singleLine = true,
             modifier = Modifier.fillMaxWidth().testTag("input_wizard_router_name")
         )
@@ -166,7 +168,7 @@ fun WizardIdentityClockSection(
             OutlinedTextField(
                 value = config.timeZoneName,
                 onValueChange = { onChange(config.copy(timeZoneName = it)) },
-                label = { Text("Fuseau horaire (time-zone-name)") },
+                label = { Text("Fuseau horaire (time-zone-name)", maxLines = 1, overflow = TextOverflow.Ellipsis) },
                 singleLine = true,
                 modifier = Modifier.fillMaxWidth()
             )
@@ -197,7 +199,7 @@ fun WizardIdentityClockSection(
             OutlinedTextField(
                 value = config.ntpServers,
                 onValueChange = { onChange(config.copy(ntpServers = it)) },
-                label = { Text("Serveurs NTP (séparés par virgule)") },
+                label = { Text("Serveurs NTP (séparés par virgule)", maxLines = 1, overflow = TextOverflow.Ellipsis) },
                 textStyle = TextStyle(fontFamily = JetBrainsMonoFontFamily, fontSize = 12.sp),
                 singleLine = true,
                 modifier = Modifier.fillMaxWidth()
@@ -227,14 +229,14 @@ fun WizardNetworkDhcpSection(
             OutlinedTextField(
                 value = config.wanPort,
                 onValueChange = { onChange(config.copy(wanPort = it)) },
-                label = { Text("Port WAN (Internet)") },
+                label = { Text("Port WAN (Internet)", maxLines = 1, overflow = TextOverflow.Ellipsis) },
                 singleLine = true,
                 modifier = Modifier.weight(1f)
             )
             OutlinedTextField(
                 value = config.bridgeName,
                 onValueChange = { onChange(config.copy(bridgeName = it)) },
-                label = { Text("Nom du Bridge") },
+                label = { Text("Nom du Bridge", maxLines = 1, overflow = TextOverflow.Ellipsis) },
                 singleLine = true,
                 modifier = Modifier.weight(1f)
             )
@@ -275,7 +277,7 @@ fun WizardNetworkDhcpSection(
                         )
                     )
                 },
-                label = { Text("IP LAN / Masque") },
+                label = { Text("IP LAN / Masque", maxLines = 1, overflow = TextOverflow.Ellipsis) },
                 textStyle = TextStyle(fontFamily = JetBrainsMonoFontFamily, fontSize = 13.sp),
                 singleLine = true,
                 modifier = Modifier.weight(1.4f).testTag("input_wizard_lan_ip")
@@ -287,7 +289,7 @@ fun WizardNetworkDhcpSection(
                     onChange(config.copy(dhcpPoolStart = start, dhcpPoolEnd = end, dhcpDnsServers = "$ipOnly,8.8.8.8,1.1.1.1"))
                 },
                 shape = RoundedCornerShape(10.dp),
-                modifier = Modifier.height(48.dp)
+                modifier = Modifier.heightIn(min = 48.dp)
             ) {
                 Text("Auto pool", fontSize = 11.sp)
             }
@@ -297,7 +299,7 @@ fun WizardNetworkDhcpSection(
             OutlinedTextField(
                 value = config.dhcpPoolStart,
                 onValueChange = { onChange(config.copy(dhcpPoolStart = it)) },
-                label = { Text("Début pool DHCP") },
+                label = { Text("Début pool DHCP", maxLines = 1, overflow = TextOverflow.Ellipsis) },
                 textStyle = TextStyle(fontFamily = JetBrainsMonoFontFamily, fontSize = 12.sp),
                 singleLine = true,
                 modifier = Modifier.weight(1f)
@@ -305,7 +307,7 @@ fun WizardNetworkDhcpSection(
             OutlinedTextField(
                 value = config.dhcpPoolEnd,
                 onValueChange = { onChange(config.copy(dhcpPoolEnd = it)) },
-                label = { Text("Fin pool DHCP") },
+                label = { Text("Fin pool DHCP", maxLines = 1, overflow = TextOverflow.Ellipsis) },
                 textStyle = TextStyle(fontFamily = JetBrainsMonoFontFamily, fontSize = 12.sp),
                 singleLine = true,
                 modifier = Modifier.weight(1f)
@@ -316,14 +318,14 @@ fun WizardNetworkDhcpSection(
             OutlinedTextField(
                 value = config.dhcpLeaseTime,
                 onValueChange = { onChange(config.copy(dhcpLeaseTime = it)) },
-                label = { Text("Bail DHCP (lease-time)") },
+                label = { Text("Bail DHCP (lease-time)", maxLines = 1, overflow = TextOverflow.Ellipsis) },
                 singleLine = true,
                 modifier = Modifier.weight(1f)
             )
             OutlinedTextField(
                 value = config.dhcpDomain,
                 onValueChange = { onChange(config.copy(dhcpDomain = it)) },
-                label = { Text("Domaine local") },
+                label = { Text("Domaine local", maxLines = 1, overflow = TextOverflow.Ellipsis) },
                 singleLine = true,
                 modifier = Modifier.weight(1f)
             )
@@ -343,7 +345,7 @@ fun WizardNetworkDhcpSection(
         OutlinedTextField(
             value = config.dhcpDnsServers,
             onValueChange = { onChange(config.copy(dhcpDnsServers = it)) },
-            label = { Text("Serveurs DNS distribués par DHCP") },
+            label = { Text("Serveurs DNS distribués par DHCP", maxLines = 1, overflow = TextOverflow.Ellipsis) },
             textStyle = TextStyle(fontFamily = JetBrainsMonoFontFamily, fontSize = 12.sp),
             singleLine = true,
             modifier = Modifier.fillMaxWidth()
@@ -437,7 +439,7 @@ fun WizardWifiDualBandSection(
             OutlinedTextField(
                 value = config.wifiSsid24,
                 onValueChange = { onChange(config.copy(wifiSsid24 = it, wifiSsid = it)) },
-                label = { Text(if (config.enableDualBand && config.wifiMode != WifiDualBandMode.UNIFIED) "SSID 2.4 GHz (Hotspot)" else "Nom du réseau Wi-Fi (SSID)") },
+                label = { Text(if (config.enableDualBand && config.wifiMode != WifiDualBandMode.UNIFIED) "SSID 2.4 GHz (Hotspot)" else "Nom du réseau Wi-Fi (SSID)", maxLines = 1, overflow = TextOverflow.Ellipsis) },
                 singleLine = true,
                 modifier = Modifier.fillMaxWidth()
             )
@@ -446,7 +448,7 @@ fun WizardWifiDualBandSection(
                 OutlinedTextField(
                     value = config.wifiSsid5,
                     onValueChange = { onChange(config.copy(wifiSsid5 = it)) },
-                    label = { Text("SSID 5 GHz (${if (config.wifiMode == WifiDualBandMode.STAFF_GUEST) "Réseau Staff privé" else "Rapide"})") },
+                    label = { Text("SSID 5 GHz (${if (config.wifiMode == WifiDualBandMode.STAFF_GUEST) "Réseau Staff privé" else "Rapide"})", maxLines = 1, overflow = TextOverflow.Ellipsis) },
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth()
                 )
@@ -470,7 +472,7 @@ fun WizardWifiDualBandSection(
                 OutlinedTextField(
                     value = config.wifiKey,
                     onValueChange = { onChange(config.copy(wifiKey = it)) },
-                    label = { Text("Clé Wi-Fi (min 8 caractères)") },
+                    label = { Text("Clé Wi-Fi (min 8 caractères)", maxLines = 1, overflow = TextOverflow.Ellipsis) },
                     visualTransformation = PasswordVisualTransformation(),
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth()
@@ -481,7 +483,7 @@ fun WizardWifiDualBandSection(
                 OutlinedTextField(
                     value = config.wifiStaffKey,
                     onValueChange = { onChange(config.copy(wifiStaffKey = it)) },
-                    label = { Text("Clé Wi-Fi 5 GHz Staff (WPA2 privé)") },
+                    label = { Text("Clé Wi-Fi 5 GHz Staff (WPA2 privé)", maxLines = 1, overflow = TextOverflow.Ellipsis) },
                     visualTransformation = PasswordVisualTransformation(),
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth()
@@ -491,7 +493,7 @@ fun WizardWifiDualBandSection(
             OutlinedTextField(
                 value = config.wifiCountry,
                 onValueChange = { onChange(config.copy(wifiCountry = it)) },
-                label = { Text("Pays / Réglementation radio (country)") },
+                label = { Text("Pays / Réglementation radio (country)", maxLines = 1, overflow = TextOverflow.Ellipsis) },
                 singleLine = true,
                 modifier = Modifier.fillMaxWidth()
             )
@@ -518,7 +520,7 @@ fun WizardHotspotSection(
             OutlinedTextField(
                 value = config.hotspotDns,
                 onValueChange = { onChange(config.copy(hotspotDns = it)) },
-                label = { Text("Nom DNS du portail Hotspot (ex: wifi.zone)") },
+                label = { Text("Nom DNS du portail Hotspot (ex: wifi.zone)", maxLines = 1, overflow = TextOverflow.Ellipsis) },
                 textStyle = TextStyle(fontFamily = JetBrainsMonoFontFamily, fontSize = 13.sp),
                 singleLine = true,
                 modifier = Modifier.fillMaxWidth().testTag("input_wizard_hotspot_dns")
@@ -534,21 +536,21 @@ fun WizardHotspotSection(
                 OutlinedTextField(
                     value = config.addressesPerMac,
                     onValueChange = { onChange(config.copy(addressesPerMac = it)) },
-                    label = { Text("IP / MAC") },
+                    label = { Text("IP / MAC", maxLines = 1, overflow = TextOverflow.Ellipsis) },
                     singleLine = true,
                     modifier = Modifier.weight(1f)
                 )
                 OutlinedTextField(
                     value = config.sharedUsers,
                     onValueChange = { onChange(config.copy(sharedUsers = it)) },
-                    label = { Text("Appareils/Ticket") },
+                    label = { Text("Appareils/Ticket", maxLines = 1, overflow = TextOverflow.Ellipsis) },
                     singleLine = true,
                     modifier = Modifier.weight(1f)
                 )
                 OutlinedTextField(
                     value = config.rateLimit,
                     onValueChange = { onChange(config.copy(rateLimit = it)) },
-                    label = { Text("Débit défaut") },
+                    label = { Text("Débit défaut", maxLines = 1, overflow = TextOverflow.Ellipsis) },
                     singleLine = true,
                     modifier = Modifier.weight(1.2f)
                 )
@@ -563,14 +565,14 @@ fun WizardHotspotSection(
                 OutlinedTextField(
                     value = config.initialUser,
                     onValueChange = { onChange(config.copy(initialUser = it)) },
-                    label = { Text("Identifiant") },
+                    label = { Text("Identifiant", maxLines = 1, overflow = TextOverflow.Ellipsis) },
                     singleLine = true,
                     modifier = Modifier.weight(1f).testTag("input_wizard_init_user")
                 )
                 OutlinedTextField(
                     value = config.initialPass,
                     onValueChange = { onChange(config.copy(initialPass = it)) },
-                    label = { Text("Mot de passe") },
+                    label = { Text("Mot de passe", maxLines = 1, overflow = TextOverflow.Ellipsis) },
                     singleLine = true,
                     modifier = Modifier.weight(1f).testTag("input_wizard_init_pass")
                 )
@@ -580,14 +582,14 @@ fun WizardHotspotSection(
                 OutlinedTextField(
                     value = config.initialUserProfile,
                     onValueChange = { onChange(config.copy(initialUserProfile = it)) },
-                    label = { Text("Profil") },
+                    label = { Text("Profil", maxLines = 1, overflow = TextOverflow.Ellipsis) },
                     singleLine = true,
                     modifier = Modifier.weight(1f)
                 )
                 OutlinedTextField(
                     value = config.initialUserUptime,
                     onValueChange = { onChange(config.copy(initialUserUptime = it)) },
-                    label = { Text("Limite durée (0 = illimité)") },
+                    label = { Text("Limite durée (0 = illimité)", maxLines = 1, overflow = TextOverflow.Ellipsis) },
                     singleLine = true,
                     modifier = Modifier.weight(1f)
                 )
@@ -619,7 +621,7 @@ fun WizardHotspotSection(
             OutlinedTextField(
                 value = config.walledGardenDomains,
                 onValueChange = { onChange(config.copy(walledGardenDomains = it)) },
-                label = { Text("Walled Garden (domaines libres, séparés par virgule)") },
+                label = { Text("Walled Garden (domaines libres, séparés par virgule)", maxLines = 1, overflow = TextOverflow.Ellipsis) },
                 singleLine = true,
                 modifier = Modifier.fillMaxWidth()
             )
@@ -658,14 +660,14 @@ fun WizardVpnSection(
                 OutlinedTextField(
                     value = config.wireguardName,
                     onValueChange = { onChange(config.copy(wireguardName = it)) },
-                    label = { Text("Interface") },
+                    label = { Text("Interface", maxLines = 1, overflow = TextOverflow.Ellipsis) },
                     singleLine = true,
                     modifier = Modifier.weight(1f)
                 )
                 OutlinedTextField(
                     value = config.wireguardPort,
                     onValueChange = { onChange(config.copy(wireguardPort = it)) },
-                    label = { Text("Port UDP") },
+                    label = { Text("Port UDP", maxLines = 1, overflow = TextOverflow.Ellipsis) },
                     singleLine = true,
                     modifier = Modifier.weight(1f)
                 )
@@ -674,7 +676,7 @@ fun WizardVpnSection(
             OutlinedTextField(
                 value = config.wireguardAddress,
                 onValueChange = { onChange(config.copy(wireguardAddress = it)) },
-                label = { Text("Adresse IP Tunnel (ex: 10.200.200.2/24)") },
+                label = { Text("Adresse IP Tunnel (ex: 10.200.200.2/24)", maxLines = 1, overflow = TextOverflow.Ellipsis) },
                 textStyle = TextStyle(fontFamily = JetBrainsMonoFontFamily, fontSize = 12.sp),
                 singleLine = true,
                 modifier = Modifier.fillMaxWidth()
@@ -683,7 +685,7 @@ fun WizardVpnSection(
             OutlinedTextField(
                 value = config.wireguardPeerPublicKey,
                 onValueChange = { onChange(config.copy(wireguardPeerPublicKey = it)) },
-                label = { Text("Clé publique du Peer (optionnel)") },
+                label = { Text("Clé publique du Peer (optionnel)", maxLines = 1, overflow = TextOverflow.Ellipsis) },
                 singleLine = true,
                 modifier = Modifier.fillMaxWidth()
             )
@@ -692,14 +694,14 @@ fun WizardVpnSection(
                 OutlinedTextField(
                     value = config.wireguardPeerEndpoint,
                     onValueChange = { onChange(config.copy(wireguardPeerEndpoint = it)) },
-                    label = { Text("Endpoint IP:Port") },
+                    label = { Text("Endpoint IP:Port", maxLines = 1, overflow = TextOverflow.Ellipsis) },
                     singleLine = true,
                     modifier = Modifier.weight(1f)
                 )
                 OutlinedTextField(
                     value = config.wireguardPeerAllowedIps,
                     onValueChange = { onChange(config.copy(wireguardPeerAllowedIps = it)) },
-                    label = { Text("Allowed IPs") },
+                    label = { Text("Allowed IPs", maxLines = 1, overflow = TextOverflow.Ellipsis) },
                     singleLine = true,
                     modifier = Modifier.weight(1f)
                 )
@@ -734,7 +736,7 @@ fun WizardVpnSection(
                 OutlinedTextField(
                     value = config.l2tpConnectTo,
                     onValueChange = { onChange(config.copy(l2tpConnectTo = it)) },
-                    label = { Text("Adresse du serveur VPN (connect-to)") },
+                    label = { Text("Adresse du serveur VPN (connect-to)", maxLines = 1, overflow = TextOverflow.Ellipsis) },
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth()
                 )
@@ -744,14 +746,14 @@ fun WizardVpnSection(
                 OutlinedTextField(
                     value = config.l2tpUser,
                     onValueChange = { onChange(config.copy(l2tpUser = it)) },
-                    label = { Text("Utilisateur L2TP") },
+                    label = { Text("Utilisateur L2TP", maxLines = 1, overflow = TextOverflow.Ellipsis) },
                     singleLine = true,
                     modifier = Modifier.weight(1f)
                 )
                 OutlinedTextField(
                     value = config.l2tpPassword,
                     onValueChange = { onChange(config.copy(l2tpPassword = it)) },
-                    label = { Text("Mot de passe") },
+                    label = { Text("Mot de passe", maxLines = 1, overflow = TextOverflow.Ellipsis) },
                     visualTransformation = PasswordVisualTransformation(),
                     singleLine = true,
                     modifier = Modifier.weight(1f)
@@ -761,7 +763,7 @@ fun WizardVpnSection(
             OutlinedTextField(
                 value = config.l2tpIpsecSecret,
                 onValueChange = { onChange(config.copy(l2tpIpsecSecret = it)) },
-                label = { Text("Clé partagée IPsec (optionnel)") },
+                label = { Text("Clé partagée IPsec (optionnel)", maxLines = 1, overflow = TextOverflow.Ellipsis) },
                 visualTransformation = PasswordVisualTransformation(),
                 singleLine = true,
                 modifier = Modifier.fillMaxWidth()
@@ -802,7 +804,7 @@ fun WizardVpnSection(
             OutlinedTextField(
                 value = config.zeroTierId,
                 onValueChange = { onChange(config.copy(zeroTierId = it)) },
-                label = { Text("Network ID ZeroTier (16 hex)") },
+                label = { Text("Network ID ZeroTier (16 hex)", maxLines = 1, overflow = TextOverflow.Ellipsis) },
                 textStyle = TextStyle(fontFamily = JetBrainsMonoFontFamily, fontSize = 13.sp),
                 singleLine = true,
                 modifier = Modifier.fillMaxWidth()
@@ -844,14 +846,14 @@ fun WizardSecurityApiSection(
                 OutlinedTextField(
                     value = config.mikhmonApiUser,
                     onValueChange = { onChange(config.copy(mikhmonApiUser = it)) },
-                    label = { Text("User API") },
+                    label = { Text("User API", maxLines = 1, overflow = TextOverflow.Ellipsis) },
                     singleLine = true,
                     modifier = Modifier.weight(1f)
                 )
                 OutlinedTextField(
                     value = config.mikhmonApiPass,
                     onValueChange = { onChange(config.copy(mikhmonApiPass = it)) },
-                    label = { Text("Mot de passe API") },
+                    label = { Text("Mot de passe API", maxLines = 1, overflow = TextOverflow.Ellipsis) },
                     singleLine = true,
                     modifier = Modifier.weight(1f)
                 )
@@ -861,7 +863,7 @@ fun WizardSecurityApiSection(
         OutlinedTextField(
             value = config.newAdminPass,
             onValueChange = { onChange(config.copy(newAdminPass = it)) },
-            label = { Text("Nouveau mot de passe admin (laisser vide = inchangé)") },
+            label = { Text("Nouveau mot de passe admin (laisser vide = inchangé)", maxLines = 1, overflow = TextOverflow.Ellipsis) },
             visualTransformation = PasswordVisualTransformation(),
             singleLine = true,
             modifier = Modifier.fillMaxWidth()
@@ -884,7 +886,7 @@ fun WizardPortalSection(
         OutlinedTextField(
             value = config.hotspotName,
             onValueChange = { onChange(config.copy(hotspotName = it)) },
-            label = { Text("Nom commercial de la zone Wi-Fi") },
+            label = { Text("Nom commercial de la zone Wi-Fi", maxLines = 1, overflow = TextOverflow.Ellipsis) },
             singleLine = true,
             modifier = Modifier.fillMaxWidth()
         )
@@ -892,7 +894,7 @@ fun WizardPortalSection(
         OutlinedTextField(
             value = config.slogan,
             onValueChange = { onChange(config.copy(slogan = it)) },
-            label = { Text("Slogan") },
+            label = { Text("Slogan", maxLines = 1, overflow = TextOverflow.Ellipsis) },
             singleLine = true,
             modifier = Modifier.fillMaxWidth()
         )
@@ -901,14 +903,14 @@ fun WizardPortalSection(
             OutlinedTextField(
                 value = config.ownerName,
                 onValueChange = { onChange(config.copy(ownerName = it)) },
-                label = { Text("Nom du gérant") },
+                label = { Text("Nom du gérant", maxLines = 1, overflow = TextOverflow.Ellipsis) },
                 singleLine = true,
                 modifier = Modifier.weight(1f)
             )
             OutlinedTextField(
                 value = config.ownerPhone,
                 onValueChange = { onChange(config.copy(ownerPhone = it)) },
-                label = { Text("Téléphone support") },
+                label = { Text("Téléphone support", maxLines = 1, overflow = TextOverflow.Ellipsis) },
                 singleLine = true,
                 modifier = Modifier.weight(1f)
             )
@@ -917,7 +919,7 @@ fun WizardPortalSection(
         OutlinedTextField(
             value = config.tariffPlans,
             onValueChange = { onChange(config.copy(tariffPlans = it)) },
-            label = { Text("Forfaits (un par ligne : Durée = Prix)") },
+            label = { Text("Forfaits (un par ligne : Durée = Prix)", maxLines = 1, overflow = TextOverflow.Ellipsis) },
             minLines = 3,
             modifier = Modifier.fillMaxWidth()
         )
@@ -958,7 +960,7 @@ fun WizardMultiWanQosSection(
             OutlinedTextField(
                 value = config.wan2Port,
                 onValueChange = { onChange(config.copy(wan2Port = it)) },
-                label = { Text("Port WAN2 secondaire (ex: ether2)") },
+                label = { Text("Port WAN2 secondaire (ex: ether2)", maxLines = 1, overflow = TextOverflow.Ellipsis) },
                 singleLine = true,
                 modifier = Modifier.fillMaxWidth()
             )
@@ -967,14 +969,14 @@ fun WizardMultiWanQosSection(
                 OutlinedTextField(
                     value = config.wan1Gateway,
                     onValueChange = { onChange(config.copy(wan1Gateway = it)) },
-                    label = { Text("Passerelle WAN1") },
+                    label = { Text("Passerelle WAN1", maxLines = 1, overflow = TextOverflow.Ellipsis) },
                     singleLine = true,
                     modifier = Modifier.weight(1f)
                 )
                 OutlinedTextField(
                     value = config.wan2Gateway,
                     onValueChange = { onChange(config.copy(wan2Gateway = it)) },
-                    label = { Text("Passerelle WAN2") },
+                    label = { Text("Passerelle WAN2", maxLines = 1, overflow = TextOverflow.Ellipsis) },
                     singleLine = true,
                     modifier = Modifier.weight(1f)
                 )
@@ -984,14 +986,14 @@ fun WizardMultiWanQosSection(
                 OutlinedTextField(
                     value = config.wan1CheckHost,
                     onValueChange = { onChange(config.copy(wan1CheckHost = it)) },
-                    label = { Text("Sonde WAN1") },
+                    label = { Text("Sonde WAN1", maxLines = 1, overflow = TextOverflow.Ellipsis) },
                     singleLine = true,
                     modifier = Modifier.weight(1f)
                 )
                 OutlinedTextField(
                     value = config.wan2CheckHost,
                     onValueChange = { onChange(config.copy(wan2CheckHost = it)) },
-                    label = { Text("Sonde WAN2") },
+                    label = { Text("Sonde WAN2", maxLines = 1, overflow = TextOverflow.Ellipsis) },
                     singleLine = true,
                     modifier = Modifier.weight(1f)
                 )
@@ -1023,14 +1025,14 @@ fun WizardMultiWanQosSection(
                 OutlinedTextField(
                     value = config.qosDownloadLimit,
                     onValueChange = { onChange(config.copy(qosDownloadLimit = it)) },
-                    label = { Text("Download Max (ex: 100M)") },
+                    label = { Text("Download Max (ex: 100M)", maxLines = 1, overflow = TextOverflow.Ellipsis) },
                     singleLine = true,
                     modifier = Modifier.weight(1f)
                 )
                 OutlinedTextField(
                     value = config.qosUploadLimit,
                     onValueChange = { onChange(config.copy(qosUploadLimit = it)) },
-                    label = { Text("Upload Max (ex: 50M)") },
+                    label = { Text("Upload Max (ex: 50M)", maxLines = 1, overflow = TextOverflow.Ellipsis) },
                     singleLine = true,
                     modifier = Modifier.weight(1f)
                 )

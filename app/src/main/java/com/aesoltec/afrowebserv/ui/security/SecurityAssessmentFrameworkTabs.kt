@@ -12,6 +12,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -64,6 +65,7 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
@@ -202,7 +204,7 @@ internal fun ScoreAndMapTab(
                         onClick = onRunSiteCorrelation,
                         enabled = !corr.isRunning,
                         colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFB71C1C)),
-                        modifier = Modifier.fillMaxWidth().height(48.dp).testTag("btn_run_site_correlation")
+                        modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("btn_run_site_correlation")
                     ) {
                         if (corr.isRunning) {
                             CircularProgressIndicator(modifier = Modifier.size(18.dp), color = Color.White, strokeWidth = 2.dp)
@@ -246,7 +248,7 @@ internal fun ScoreAndMapTab(
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             OutlinedButton(
                                 onClick = onExportPdf,
-                                modifier = Modifier.weight(1f).height(48.dp).testTag("btn_corr_save_pdf")
+                                modifier = Modifier.weight(1f).heightIn(min = 48.dp).testTag("btn_corr_save_pdf")
                             ) {
                                 Icon(Icons.Default.PictureAsPdf, contentDescription = null, tint = Color(0xFFB71C1C), modifier = Modifier.size(16.dp))
                                 Spacer(Modifier.width(6.dp))
@@ -255,7 +257,7 @@ internal fun ScoreAndMapTab(
                             Button(
                                 onClick = onSharePdf,
                                 colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFB71C1C)),
-                                modifier = Modifier.weight(1f).height(48.dp).testTag("btn_corr_share_pdf")
+                                modifier = Modifier.weight(1f).heightIn(min = 48.dp).testTag("btn_corr_share_pdf")
                             ) {
                                 Icon(Icons.Default.Share, contentDescription = null, modifier = Modifier.size(16.dp))
                                 Spacer(Modifier.width(6.dp))
@@ -331,7 +333,7 @@ internal fun ScoreAndMapTab(
                                 }
                                 OutlinedButton(
                                     onClick = { onAuditHost(h.ipAddress) },
-                                    modifier = Modifier.height(48.dp)
+                                    modifier = Modifier.heightIn(min = 48.dp)
                                 ) {
                                     Text("Auditer", fontSize = 11.sp)
                                 }
@@ -348,7 +350,7 @@ internal fun ScoreAndMapTab(
                                 }
                                 OutlinedButton(
                                     onClick = { onAuditHost(r.ip) },
-                                    modifier = Modifier.height(48.dp)
+                                    modifier = Modifier.heightIn(min = 48.dp)
                                 ) {
                                     Text("Auditer", fontSize = 11.sp)
                                 }
@@ -371,7 +373,7 @@ internal fun ScoreAndMapTab(
                     Button(
                         onClick = onSaveSnapshot,
                         colors = ButtonDefaults.buttonColors(containerColor = AfroGreenPrimary),
-                        modifier = Modifier.fillMaxWidth().height(48.dp).testTag("btn_save_posture_snapshot")
+                        modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("btn_save_posture_snapshot")
                     ) {
                         Icon(Icons.Default.Save, contentDescription = null, modifier = Modifier.size(18.dp))
                         Spacer(Modifier.width(8.dp))
@@ -578,13 +580,13 @@ internal fun ScopeAndWorkerTab(
                     OutlinedTextField(
                         value = uiState.scopeCheckTarget,
                         onValueChange = onScopeCheckTargetChange,
-                        label = { Text("Cible à tester (IP, URL ou domaine)") },
+                        label = { Text("Cible à tester (IP, URL ou domaine)", maxLines = 1, overflow = TextOverflow.Ellipsis) },
                         singleLine = true,
                         modifier = Modifier.fillMaxWidth().testTag("sec_scope_test_input")
                     )
                     OutlinedButton(
                         onClick = onTestScopeValidation,
-                        modifier = Modifier.fillMaxWidth().height(48.dp).testTag("btn_test_ssrf_scope")
+                        modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("btn_test_ssrf_scope")
                     ) {
                         Icon(Icons.Default.Verified, contentDescription = null, modifier = Modifier.size(18.dp))
                         Spacer(Modifier.width(8.dp))
@@ -620,12 +622,12 @@ internal fun ScopeAndWorkerTab(
             ) {
                 Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text("Créer un périmètre autorisé", fontWeight = FontWeight.Bold, color = AfroTextInk)
-                    OutlinedTextField(value = name, onValueChange = { name = it }, label = { Text("Nom (ex: Agence Ouaga)") }, singleLine = true, modifier = Modifier.fillMaxWidth())
-                    OutlinedTextField(value = org, onValueChange = { org = it }, label = { Text("Client / Organisation") }, singleLine = true, modifier = Modifier.fillMaxWidth())
-                    OutlinedTextField(value = cidrs, onValueChange = { cidrs = it }, label = { Text("CIDRs autorisés (virgules)") }, singleLine = true, modifier = Modifier.fillMaxWidth())
-                    OutlinedTextField(value = domains, onValueChange = { domains = it }, label = { Text("Domaines autorisés (ex: *.client.bf)") }, singleLine = true, modifier = Modifier.fillMaxWidth())
-                    OutlinedTextField(value = ports, onValueChange = { ports = it }, label = { Text("Ports autorisés") }, singleLine = true, modifier = Modifier.fillMaxWidth())
-                    OutlinedTextField(value = approver, onValueChange = { approver = it }, label = { Text("Responsable signataire") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                    OutlinedTextField(value = name, onValueChange = { name = it }, label = { Text("Nom (ex: Agence Ouaga)", maxLines = 1, overflow = TextOverflow.Ellipsis) }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                    OutlinedTextField(value = org, onValueChange = { org = it }, label = { Text("Client / Organisation", maxLines = 1, overflow = TextOverflow.Ellipsis) }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                    OutlinedTextField(value = cidrs, onValueChange = { cidrs = it }, label = { Text("CIDRs autorisés (virgules)", maxLines = 1, overflow = TextOverflow.Ellipsis) }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                    OutlinedTextField(value = domains, onValueChange = { domains = it }, label = { Text("Domaines autorisés (ex: *.client.bf)", maxLines = 1, overflow = TextOverflow.Ellipsis) }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                    OutlinedTextField(value = ports, onValueChange = { ports = it }, label = { Text("Ports autorisés", maxLines = 1, overflow = TextOverflow.Ellipsis) }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                    OutlinedTextField(value = approver, onValueChange = { approver = it }, label = { Text("Responsable signataire", maxLines = 1, overflow = TextOverflow.Ellipsis) }, singleLine = true, modifier = Modifier.fillMaxWidth())
                     Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
                         Text("Autoriser le LAN privé local", modifier = Modifier.weight(1f), fontSize = 12.sp, color = AfroTextInk)
                         Switch(checked = allowPrivate, onCheckedChange = { allowPrivate = it })
@@ -633,7 +635,7 @@ internal fun ScopeAndWorkerTab(
                     Button(
                         onClick = { onSaveScope(name, org, cidrs, domains, ports, approver, allowPrivate) },
                         colors = ButtonDefaults.buttonColors(containerColor = AfroGreenPrimary),
-                        modifier = Modifier.fillMaxWidth().height(48.dp).testTag("btn_save_audit_scope")
+                        modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("btn_save_audit_scope")
                     ) {
                         Text("Enregistrer le périmètre")
                     }
@@ -658,14 +660,14 @@ internal fun ScopeAndWorkerTab(
                     OutlinedTextField(
                         value = gwUrl,
                         onValueChange = { gwUrl = it },
-                        label = { Text("URL passerelle HTTPS (ex: https://secops.domaine.bf)") },
+                        label = { Text("URL passerelle HTTPS (ex: https://secops.domaine.bf)", maxLines = 1, overflow = TextOverflow.Ellipsis) },
                         singleLine = true,
                         modifier = Modifier.fillMaxWidth()
                     )
                     OutlinedTextField(
                         value = gwToken,
                         onValueChange = { gwToken = it },
-                        label = { Text("Jeton Bearer (laisser vide pour conserver)") },
+                        label = { Text("Jeton Bearer (laisser vide pour conserver)", maxLines = 1, overflow = TextOverflow.Ellipsis) },
                         singleLine = true,
                         visualTransformation = PasswordVisualTransformation(),
                         modifier = Modifier.fillMaxWidth()
@@ -682,14 +684,14 @@ internal fun ScopeAndWorkerTab(
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         OutlinedButton(
                             onClick = { onSaveWorker(gwUrl, gwToken.takeIf { it.isNotBlank() }, gwProfile) },
-                            modifier = Modifier.weight(1f).height(48.dp)
+                            modifier = Modifier.weight(1f).heightIn(min = 48.dp)
                         ) {
                             Text("Sauver", fontSize = 12.sp)
                         }
                         OutlinedButton(
                             onClick = onTestWorkerHealth,
                             enabled = !uiState.isSubmittingWorkerJob,
-                            modifier = Modifier.weight(1f).height(48.dp)
+                            modifier = Modifier.weight(1f).heightIn(min = 48.dp)
                         ) {
                             Text("Tester santé", fontSize = 12.sp)
                         }
@@ -699,7 +701,7 @@ internal fun ScopeAndWorkerTab(
                             onClick = { onSubmitWorkerJob(uiState.scopeCheckTarget) },
                             enabled = !uiState.isSubmittingWorkerJob,
                             colors = ButtonDefaults.buttonColors(containerColor = AfroInfo),
-                            modifier = Modifier.weight(1f).height(48.dp)
+                            modifier = Modifier.weight(1f).heightIn(min = 48.dp)
                         ) {
                             Icon(Icons.Default.CloudUpload, contentDescription = null, modifier = Modifier.size(16.dp))
                             Spacer(Modifier.width(6.dp))
@@ -707,7 +709,7 @@ internal fun ScopeAndWorkerTab(
                         }
                         OutlinedButton(
                             onClick = onImportSarif,
-                            modifier = Modifier.weight(1f).height(48.dp).testTag("btn_import_sarif")
+                            modifier = Modifier.weight(1f).heightIn(min = 48.dp).testTag("btn_import_sarif")
                         ) {
                             Icon(Icons.Default.FileOpen, contentDescription = null, modifier = Modifier.size(16.dp))
                             Spacer(Modifier.width(6.dp))
@@ -784,7 +786,7 @@ internal fun GuardianTab(
                             onClick = onRunLive,
                             enabled = !uiState.isAuditingGuardian,
                             colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFB71C1C)),
-                            modifier = Modifier.fillMaxWidth().height(48.dp).testTag("btn_guardian_live_audit")
+                            modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("btn_guardian_live_audit")
                         ) {
                             if (uiState.isAuditingGuardian) {
                                 CircularProgressIndicator(modifier = Modifier.size(18.dp), color = Color.White, strokeWidth = 2.dp)
@@ -811,7 +813,7 @@ internal fun GuardianTab(
                     OutlinedTextField(
                         value = uiState.rscInputText,
                         onValueChange = onRscTextChange,
-                        label = { Text("Contenu /export RouterOS (.rsc)") },
+                        label = { Text("Contenu /export RouterOS (.rsc)", maxLines = 1, overflow = TextOverflow.Ellipsis) },
                         minLines = 3,
                         maxLines = 6,
                         modifier = Modifier.fillMaxWidth().testTag("guardian_rsc_input")
@@ -819,7 +821,7 @@ internal fun GuardianTab(
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         OutlinedButton(
                             onClick = onImportRscFile,
-                            modifier = Modifier.weight(1f).height(48.dp).testTag("btn_import_rsc")
+                            modifier = Modifier.weight(1f).heightIn(min = 48.dp).testTag("btn_import_rsc")
                         ) {
                             Icon(Icons.Default.FileOpen, contentDescription = null, modifier = Modifier.size(16.dp))
                             Spacer(Modifier.width(6.dp))
@@ -828,7 +830,7 @@ internal fun GuardianTab(
                         Button(
                             onClick = onRunRscAudit,
                             colors = ButtonDefaults.buttonColors(containerColor = AfroGreenPrimary),
-                            modifier = Modifier.weight(1f).height(48.dp).testTag("btn_run_rsc_audit")
+                            modifier = Modifier.weight(1f).heightIn(min = 48.dp).testTag("btn_run_rsc_audit")
                         ) {
                             Text("Analyser .rsc", fontSize = 12.sp)
                         }
@@ -899,7 +901,7 @@ internal fun GuardianTab(
                             Button(
                                 onClick = { clipboard.setText(AnnotatedString(rep.hardeningPreviewScript)) },
                                 colors = ButtonDefaults.buttonColors(containerColor = AfroGreenPrimary),
-                                modifier = Modifier.fillMaxWidth().height(48.dp)
+                                modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)
                             ) {
                                 Icon(Icons.Default.ContentCopy, contentDescription = null, modifier = Modifier.size(16.dp))
                                 Spacer(Modifier.width(8.dp))

@@ -11,6 +11,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -181,7 +182,7 @@ internal fun MultiWanSimulationScriptTab(
                         enabled = !isDeploying,
                         colors = ButtonDefaults.buttonColors(containerColor = AfroGreenPrimary),
                         shape = RoundedCornerShape(12.dp),
-                        modifier = Modifier.fillMaxWidth().height(50.dp).testTag("btn_multiwan_deploy")
+                        modifier = Modifier.fillMaxWidth().heightIn(min = 50.dp).testTag("btn_multiwan_deploy")
                     ) {
                         if (isDeploying) {
                             CircularProgressIndicator(color = Color.White, modifier = Modifier.size(18.dp), strokeWidth = 2.dp)
@@ -202,7 +203,7 @@ internal fun MultiWanSimulationScriptTab(
                         OutlinedButton(
                             onClick = { onCopyScript(scriptText) },
                             shape = RoundedCornerShape(12.dp),
-                            modifier = Modifier.weight(1f).height(48.dp)
+                            modifier = Modifier.weight(1f).heightIn(min = 48.dp)
                         ) {
                             Icon(Icons.Default.ContentCopy, contentDescription = null, modifier = Modifier.size(16.dp))
                             Spacer(modifier = Modifier.width(6.dp))
@@ -211,7 +212,7 @@ internal fun MultiWanSimulationScriptTab(
                         OutlinedButton(
                             onClick = { onExportScript(scriptText) },
                             shape = RoundedCornerShape(12.dp),
-                            modifier = Modifier.weight(1f).height(48.dp)
+                            modifier = Modifier.weight(1f).heightIn(min = 48.dp)
                         ) {
                             Icon(Icons.Default.Download, contentDescription = null, modifier = Modifier.size(16.dp))
                             Spacer(modifier = Modifier.width(6.dp))

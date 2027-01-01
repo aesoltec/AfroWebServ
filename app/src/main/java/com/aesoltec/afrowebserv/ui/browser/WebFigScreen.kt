@@ -36,6 +36,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
@@ -79,6 +80,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -194,7 +196,7 @@ fun WebFigScreen(
                         ),
                         border = BorderStroke(1.dp, Color(0xFFE0E8E3)),
                         contentPadding = PaddingValues(horizontal = 6.dp),
-                        modifier = Modifier.weight(1f).height(48.dp).testTag("btn_webfig_close")
+                        modifier = Modifier.weight(1f).heightIn(min = 48.dp).testTag("btn_webfig_close")
                     ) {
                         Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = null, modifier = Modifier.size(16.dp))
                         Spacer(modifier = Modifier.width(4.dp))
@@ -209,7 +211,7 @@ fun WebFigScreen(
                         ),
                         border = BorderStroke(1.dp, Color(0xFFE0E8E3)),
                         contentPadding = PaddingValues(horizontal = 6.dp),
-                        modifier = Modifier.weight(1f).height(48.dp)
+                        modifier = Modifier.weight(1f).heightIn(min = 48.dp)
                     ) {
                         Icon(Icons.Default.Refresh, contentDescription = null, modifier = Modifier.size(16.dp))
                         Spacer(modifier = Modifier.width(4.dp))
@@ -230,7 +232,7 @@ fun WebFigScreen(
                         ),
                         border = BorderStroke(1.dp, Color(0xFFE0E8E3)),
                         contentPadding = PaddingValues(horizontal = 6.dp),
-                        modifier = Modifier.weight(1f).height(48.dp)
+                        modifier = Modifier.weight(1f).heightIn(min = 48.dp)
                     ) {
                         Icon(Icons.Default.Print, contentDescription = null, modifier = Modifier.size(16.dp))
                         Spacer(modifier = Modifier.width(4.dp))
@@ -261,13 +263,13 @@ fun WebFigScreen(
                         value = urlText,
                         onValueChange = { urlText = it },
                         singleLine = true,
-                        shape = RoundedCornerShape(24.dp),
+                        shape = RoundedCornerShape(12.dp),
                         textStyle = TextStyle(
                             fontFamily = JetBrainsMonoFontFamily,
                             fontSize = 13.sp,
                             color = AfroTextInk
                         ),
-                        placeholder = { Text("http://ip-du-routeur", fontSize = 13.sp, color = AfroTextMuted) },
+                        placeholder = { Text("http://ip-du-routeur", fontSize = 13.sp, color = AfroTextMuted, maxLines = 1, overflow = TextOverflow.Ellipsis) },
                         colors = OutlinedTextFieldDefaults.colors(
                             focusedContainerColor = Color.White,
                             unfocusedContainerColor = Color.White,
@@ -292,7 +294,7 @@ fun WebFigScreen(
                         },
                         colors = ButtonDefaults.buttonColors(containerColor = AfroGreenDark),
                         shape = RoundedCornerShape(20.dp),
-                        modifier = Modifier.height(48.dp).testTag("btn_webfig_go")
+                        modifier = Modifier.heightIn(min = 48.dp).testTag("btn_webfig_go")
                     ) {
                         Text("Aller", color = Color.White)
                     }

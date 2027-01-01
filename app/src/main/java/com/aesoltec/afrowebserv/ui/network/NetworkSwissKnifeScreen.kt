@@ -63,6 +63,7 @@ import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
@@ -122,8 +123,7 @@ fun NetworkSwissKnifeScreen(
                             "Couteau Suisse IT & Réseaux",
                             color = Color.White,
                             style = MaterialTheme.typography.titleLarge,
-                            maxLines = 1
-                        )
+                            maxLines = 1, overflow = TextOverflow.Ellipsis)
                         Text(
                             text = if (deviceIpInfo != null) {
                                 "${deviceIpInfo.connectionType} · ${deviceIpInfo.ip}" +
@@ -133,8 +133,7 @@ fun NetworkSwissKnifeScreen(
                             },
                             color = Color.White.copy(alpha = 0.85f),
                             style = MaterialTheme.typography.labelMedium,
-                            maxLines = 1
-                        )
+                            maxLines = 1, overflow = TextOverflow.Ellipsis)
                     }
                 },
                 navigationIcon = {
@@ -221,8 +220,8 @@ private fun DnsToolkitTab(
                     OutlinedTextField(
                         value = queryInput,
                         onValueChange = { queryInput = it },
-                        label = { Text("Domaine ou IP (pour PTR)") },
-                        placeholder = { Text("ex: exemple.com ou 8.8.8.8") },
+                        label = { Text("Domaine ou IP (pour PTR)", maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                        placeholder = { Text("ex: exemple.com ou 8.8.8.8", maxLines = 1, overflow = TextOverflow.Ellipsis) },
                         singleLine = true,
                         modifier = Modifier
                             .fillMaxWidth()
@@ -247,8 +246,8 @@ private fun DnsToolkitTab(
                     OutlinedTextField(
                         value = resolverIp,
                         onValueChange = { resolverIp = it },
-                        label = { Text("Serveur DNS cible (UDP :53)") },
-                        placeholder = { Text("1.1.1.1, 8.8.8.8 ou IP passerelle") },
+                        label = { Text("Serveur DNS cible (UDP :53)", maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                        placeholder = { Text("1.1.1.1, 8.8.8.8 ou IP passerelle", maxLines = 1, overflow = TextOverflow.Ellipsis) },
                         singleLine = true,
                         modifier = Modifier
                             .fillMaxWidth()
@@ -454,8 +453,8 @@ private fun SslHttpInspectorTab(
                         OutlinedTextField(
                             value = targetInput,
                             onValueChange = { targetInput = it },
-                            label = { Text("URL ou hôte HTTPS") },
-                            placeholder = { Text("ex: https://mon-routeur.lan") },
+                            label = { Text("URL ou hôte HTTPS", maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                            placeholder = { Text("ex: https://mon-routeur.lan", maxLines = 1, overflow = TextOverflow.Ellipsis) },
                             singleLine = true,
                             modifier = Modifier
                                 .weight(1f)
@@ -464,8 +463,8 @@ private fun SslHttpInspectorTab(
                         OutlinedTextField(
                             value = customPort,
                             onValueChange = { customPort = it.filter(Char::isDigit).take(5) },
-                            label = { Text("Port") },
-                            placeholder = { Text("443") },
+                            label = { Text("Port", maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                            placeholder = { Text("443", maxLines = 1, overflow = TextOverflow.Ellipsis) },
                             singleLine = true,
                             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                             modifier = Modifier
@@ -641,8 +640,8 @@ private fun RawTcpClientTab(
                         OutlinedTextField(
                             value = hostInput,
                             onValueChange = { hostInput = it },
-                            label = { Text("Hôte / IP") },
-                            placeholder = { Text("IP équipement ou domaine") },
+                            label = { Text("Hôte / IP", maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                            placeholder = { Text("IP équipement ou domaine", maxLines = 1, overflow = TextOverflow.Ellipsis) },
                             singleLine = true,
                             modifier = Modifier
                                 .weight(1f)
@@ -651,7 +650,7 @@ private fun RawTcpClientTab(
                         OutlinedTextField(
                             value = portInput,
                             onValueChange = { portInput = it.filter(Char::isDigit).take(5) },
-                            label = { Text("Port") },
+                            label = { Text("Port", maxLines = 1, overflow = TextOverflow.Ellipsis) },
                             singleLine = true,
                             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                             modifier = Modifier
@@ -680,8 +679,8 @@ private fun RawTcpClientTab(
                     OutlinedTextField(
                         value = payloadInput,
                         onValueChange = { payloadInput = it },
-                        label = { Text("Données à envoyer (optionnel, \\r\\n supporté)") },
-                        placeholder = { Text("Laisser vide pour lire la bannière uniquement") },
+                        label = { Text("Données à envoyer (optionnel, \\r\\n supporté)", maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                        placeholder = { Text("Laisser vide pour lire la bannière uniquement", maxLines = 1, overflow = TextOverflow.Ellipsis) },
                         minLines = 2,
                         maxLines = 4,
                         modifier = Modifier

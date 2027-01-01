@@ -26,6 +26,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -524,7 +525,7 @@ fun PingHeatmapCard(
                     shape = RoundedCornerShape(12.dp),
                     modifier = Modifier
                         .fillMaxWidth()
-                        .height(48.dp)
+                        .heightIn(min = 48.dp)
                         .testTag("btn_heatmap_start_probe")
                 ) {
                     Icon(Icons.Default.PlayArrow, contentDescription = null, modifier = Modifier.size(18.dp))
@@ -851,7 +852,7 @@ private fun HeatmapNodeInspector(
                             shape = RoundedCornerShape(10.dp),
                             modifier = Modifier
                                 .weight(1f)
-                                .height(48.dp)
+                                .heightIn(min = 48.dp)
                         ) {
                             Icon(Icons.Default.Language, contentDescription = null, modifier = Modifier.size(16.dp))
                             Spacer(modifier = Modifier.width(6.dp))
@@ -865,7 +866,7 @@ private fun HeatmapNodeInspector(
                             border = BorderStroke(1.dp, AfroError.copy(alpha = 0.5f)),
                             modifier = Modifier
                                 .weight(1f)
-                                .height(48.dp)
+                                .heightIn(min = 48.dp)
                         ) {
                             Icon(Icons.Default.DeleteOutline, contentDescription = null, tint = AfroError, modifier = Modifier.size(16.dp))
                             Spacer(modifier = Modifier.width(6.dp))
@@ -985,16 +986,16 @@ private fun AddHeatmapNodeDialog(
                 OutlinedTextField(
                     value = host,
                     onValueChange = { host = it },
-                    label = { Text("Adresse IP / Hôte") },
-                    placeholder = { Text("IP libre ou nom d'hôte") },
+                    label = { Text("Adresse IP / Hôte", maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                    placeholder = { Text("IP libre ou nom d'hôte", maxLines = 1, overflow = TextOverflow.Ellipsis) },
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth().testTag("input_heatmap_host")
                 )
                 OutlinedTextField(
                     value = label,
                     onValueChange = { label = it },
-                    label = { Text("Libellé (optionnel)") },
-                    placeholder = { Text("ex: Antenne Nord") },
+                    label = { Text("Libellé (optionnel)", maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                    placeholder = { Text("ex: Antenne Nord", maxLines = 1, overflow = TextOverflow.Ellipsis) },
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth().testTag("input_heatmap_label")
                 )

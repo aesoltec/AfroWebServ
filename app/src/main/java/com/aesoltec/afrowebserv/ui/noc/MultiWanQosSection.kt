@@ -12,6 +12,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -60,6 +61,7 @@ import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
@@ -181,7 +183,7 @@ fun MultiWanQosTab(
                             OutlinedTextField(
                                 value = qosPlan.lanParentInterface,
                                 onValueChange = { onQosPlanChange(qosPlan.copy(lanParentInterface = it)) },
-                                label = { Text("Interface LAN Parent") },
+                                label = { Text("Interface LAN Parent", maxLines = 1, overflow = TextOverflow.Ellipsis) },
                                 singleLine = true,
                                 textStyle = TextStyle(fontFamily = JetBrainsMonoFontFamily, fontSize = 12.sp),
                                 modifier = Modifier.weight(1f)
@@ -192,7 +194,7 @@ fun MultiWanQosTab(
                                     val v = txt.toIntOrNull()?.coerceIn(70, 100) ?: return@OutlinedTextField
                                     onQosPlanChange(qosPlan.copy(antiBufferbloatPercent = v))
                                 },
-                                label = { Text("Plafond Utile (%)") },
+                                label = { Text("Plafond Utile (%)", maxLines = 1, overflow = TextOverflow.Ellipsis) },
                                 singleLine = true,
                                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                                 modifier = Modifier.weight(1f)
@@ -207,7 +209,7 @@ fun MultiWanQosTab(
                                         val v = txt.toIntOrNull()?.coerceIn(1, 1000) ?: return@OutlinedTextField
                                         onQosPlanChange(qosPlan.copy(perClientDownMbps = v))
                                     },
-                                    label = { Text("Limite PCQ ↓/client (M)") },
+                                    label = { Text("Limite PCQ ↓/client (M)", maxLines = 1, overflow = TextOverflow.Ellipsis) },
                                     singleLine = true,
                                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                                     modifier = Modifier.weight(1f)
@@ -218,7 +220,7 @@ fun MultiWanQosTab(
                                         val v = txt.toIntOrNull()?.coerceIn(1, 1000) ?: return@OutlinedTextField
                                         onQosPlanChange(qosPlan.copy(perClientUpMbps = v))
                                     },
-                                    label = { Text("Limite PCQ ↑/client (M)") },
+                                    label = { Text("Limite PCQ ↑/client (M)", maxLines = 1, overflow = TextOverflow.Ellipsis) },
                                     singleLine = true,
                                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                                     modifier = Modifier.weight(1f)
@@ -288,7 +290,7 @@ fun MultiWanQosTab(
                                                 val nextCaps = qosPlan.wanCaps.filterNot { it.wanId == wan.id } + existing.copy(downloadMbps = v)
                                                 onQosPlanChange(qosPlan.copy(wanCaps = nextCaps))
                                             },
-                                            label = { Text("Download FAI (Mbps)") },
+                                            label = { Text("Download FAI (Mbps)", maxLines = 1, overflow = TextOverflow.Ellipsis) },
                                             singleLine = true,
                                             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                                             modifier = Modifier.weight(1f)
@@ -300,7 +302,7 @@ fun MultiWanQosTab(
                                                 val nextCaps = qosPlan.wanCaps.filterNot { it.wanId == wan.id } + existing.copy(uploadMbps = v)
                                                 onQosPlanChange(qosPlan.copy(wanCaps = nextCaps))
                                             },
-                                            label = { Text("Upload FAI (Mbps)") },
+                                            label = { Text("Upload FAI (Mbps)", maxLines = 1, overflow = TextOverflow.Ellipsis) },
                                             singleLine = true,
                                             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                                             modifier = Modifier.weight(1f)
@@ -331,7 +333,7 @@ fun MultiWanQosTab(
                                 Text("Classes de Trafic & Priorités HTB", style = MaterialTheme.typography.titleSmall, color = AfroTextInk)
                                 OutlinedButton(
                                     onClick = { showAddClassDialog = true },
-                                    modifier = Modifier.height(48.dp).testTag("btn_add_qos_class")
+                                    modifier = Modifier.heightIn(min = 48.dp).testTag("btn_add_qos_class")
                                 ) {
                                     Icon(Icons.Default.Add, contentDescription = null, modifier = Modifier.size(16.dp))
                                     Spacer(modifier = Modifier.width(4.dp))
@@ -394,7 +396,7 @@ fun MultiWanQosTab(
                                                         val next = qosPlan.trafficClasses.toMutableList().apply { set(idx, cls.copy(guaranteedPercent = v)) }
                                                         onQosPlanChange(qosPlan.copy(trafficClasses = next))
                                                     },
-                                                    label = { Text("Min %") },
+                                                    label = { Text("Min %", maxLines = 1, overflow = TextOverflow.Ellipsis) },
                                                     singleLine = true,
                                                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                                                     modifier = Modifier.weight(1f)
@@ -406,7 +408,7 @@ fun MultiWanQosTab(
                                                         val next = qosPlan.trafficClasses.toMutableList().apply { set(idx, cls.copy(maxBurstPercent = v)) }
                                                         onQosPlanChange(qosPlan.copy(trafficClasses = next))
                                                     },
-                                                    label = { Text("Max %") },
+                                                    label = { Text("Max %", maxLines = 1, overflow = TextOverflow.Ellipsis) },
                                                     singleLine = true,
                                                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                                                     modifier = Modifier.weight(1f)
@@ -418,7 +420,7 @@ fun MultiWanQosTab(
                                                         val next = qosPlan.trafficClasses.toMutableList().apply { set(idx, cls.copy(priority = v)) }
                                                         onQosPlanChange(qosPlan.copy(trafficClasses = next))
                                                     },
-                                                    label = { Text("Prio 1-8") },
+                                                    label = { Text("Prio 1-8", maxLines = 1, overflow = TextOverflow.Ellipsis) },
                                                     singleLine = true,
                                                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                                                     modifier = Modifier.weight(1f)
@@ -462,7 +464,7 @@ fun MultiWanQosTab(
                         enabled = !isDeployingQos,
                         colors = ButtonDefaults.buttonColors(containerColor = AfroGreenPrimary),
                         shape = RoundedCornerShape(12.dp),
-                        modifier = Modifier.fillMaxWidth().height(48.dp).testTag("btn_deploy_qos_api")
+                        modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("btn_deploy_qos_api")
                     ) {
                         if (isDeployingQos) {
                             CircularProgressIndicator(color = Color.White, modifier = Modifier.size(18.dp), strokeWidth = 2.dp)
@@ -485,7 +487,7 @@ fun MultiWanQosTab(
                                 clipboard.setText(AnnotatedString(scriptPreview))
                                 Toast.makeText(context, "Script QoS (.rsc) copié", Toast.LENGTH_SHORT).show()
                             },
-                            modifier = Modifier.weight(1f).height(48.dp)
+                            modifier = Modifier.weight(1f).heightIn(min = 48.dp)
                         ) {
                             Icon(Icons.Default.ContentCopy, contentDescription = null, modifier = Modifier.size(16.dp))
                             Spacer(modifier = Modifier.width(4.dp))
@@ -493,7 +495,7 @@ fun MultiWanQosTab(
                         }
                         OutlinedButton(
                             onClick = { onExportScript(scriptPreview, "multiwan-qos-shaping.rsc") },
-                            modifier = Modifier.weight(1f).height(48.dp)
+                            modifier = Modifier.weight(1f).heightIn(min = 48.dp)
                         ) {
                             Icon(Icons.Default.Download, contentDescription = null, modifier = Modifier.size(16.dp))
                             Spacer(modifier = Modifier.width(4.dp))
@@ -554,7 +556,7 @@ fun MultiWanQosTab(
                     OutlinedTextField(
                         value = name,
                         onValueChange = { name = it },
-                        label = { Text("Nom de la classe") },
+                        label = { Text("Nom de la classe", maxLines = 1, overflow = TextOverflow.Ellipsis) },
                         singleLine = true,
                         modifier = Modifier.fillMaxWidth()
                     )
@@ -562,7 +564,7 @@ fun MultiWanQosTab(
                         OutlinedTextField(
                             value = prioStr,
                             onValueChange = { prioStr = it },
-                            label = { Text("Prio (1-8)") },
+                            label = { Text("Prio (1-8)", maxLines = 1, overflow = TextOverflow.Ellipsis) },
                             singleLine = true,
                             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                             modifier = Modifier.weight(1f)
@@ -570,7 +572,7 @@ fun MultiWanQosTab(
                         OutlinedTextField(
                             value = minStr,
                             onValueChange = { minStr = it },
-                            label = { Text("Min %") },
+                            label = { Text("Min %", maxLines = 1, overflow = TextOverflow.Ellipsis) },
                             singleLine = true,
                             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                             modifier = Modifier.weight(1f)
@@ -578,7 +580,7 @@ fun MultiWanQosTab(
                         OutlinedTextField(
                             value = maxStr,
                             onValueChange = { maxStr = it },
-                            label = { Text("Max %") },
+                            label = { Text("Max %", maxLines = 1, overflow = TextOverflow.Ellipsis) },
                             singleLine = true,
                             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                             modifier = Modifier.weight(1f)
@@ -588,14 +590,14 @@ fun MultiWanQosTab(
                         OutlinedTextField(
                             value = proto,
                             onValueChange = { proto = it },
-                            label = { Text("Protocole (tcp/udp)") },
+                            label = { Text("Protocole (tcp/udp)", maxLines = 1, overflow = TextOverflow.Ellipsis) },
                             singleLine = true,
                             modifier = Modifier.weight(1f)
                         )
                         OutlinedTextField(
                             value = ports,
                             onValueChange = { ports = it },
-                            label = { Text("Ports (ex: 5060,51820)") },
+                            label = { Text("Ports (ex: 5060,51820)", maxLines = 1, overflow = TextOverflow.Ellipsis) },
                             singleLine = true,
                             modifier = Modifier.weight(1f)
                         )
@@ -619,7 +621,7 @@ fun MultiWanQosTab(
                         onQosPlanChange(qosPlan.copy(trafficClasses = qosPlan.trafficClasses + added))
                         showAddClassDialog = false
                     },
-                    modifier = Modifier.height(48.dp)
+                    modifier = Modifier.heightIn(min = 48.dp)
                 ) {
                     Text("Ajouter")
                 }

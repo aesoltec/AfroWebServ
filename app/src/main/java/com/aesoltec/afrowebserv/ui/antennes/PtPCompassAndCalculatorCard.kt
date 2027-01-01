@@ -25,6 +25,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -564,8 +565,8 @@ private fun LiveCompassPanel(
             OutlinedTextField(
                 value = manualTargetText,
                 onValueChange = onManualTargetChange,
-                label = { Text("Azimut cible (°)") },
-                placeholder = { Text("0 à 359") },
+                label = { Text("Azimut cible (°)", maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                placeholder = { Text("0 à 359", maxLines = 1, overflow = TextOverflow.Ellipsis) },
                 singleLine = true,
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
                 modifier = Modifier
@@ -576,7 +577,7 @@ private fun LiveCompassPanel(
                 onClick = onSaveCurrentHeading,
                 enabled = headingDeg != null,
                 modifier = Modifier
-                    .height(56.dp)
+                    .heightIn(min = 56.dp)
                     .testTag("btn_capture_heading_azimuth")
             ) {
                 Icon(Icons.Default.MyLocation, contentDescription = null, modifier = Modifier.size(18.dp))
@@ -760,8 +761,8 @@ private fun PtPCalculatorPanel(
             OutlinedTextField(
                 value = siteACoordsText,
                 onValueChange = onSiteACoordsChange,
-                label = { Text("Site A (lat, lon)") },
-                placeholder = { Text("6.1319, 1.2228") },
+                label = { Text("Site A (lat, lon)", maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                placeholder = { Text("6.1319, 1.2228", maxLines = 1, overflow = TextOverflow.Ellipsis) },
                 singleLine = true,
                 modifier = Modifier
                     .weight(1f)
@@ -770,7 +771,7 @@ private fun PtPCalculatorPanel(
             OutlinedButton(
                 onClick = onRequestGpsA,
                 modifier = Modifier
-                    .height(56.dp)
+                    .heightIn(min = 56.dp)
                     .testTag("btn_ptp_gps_a")
             ) {
                 Icon(Icons.Default.MyLocation, contentDescription = "Utiliser GPS Site A", modifier = Modifier.size(18.dp))
@@ -785,7 +786,7 @@ private fun PtPCalculatorPanel(
             OutlinedTextField(
                 value = siteAAltText,
                 onValueChange = onSiteAAltChange,
-                label = { Text("Alt. sol A (m)") },
+                label = { Text("Alt. sol A (m)", maxLines = 1, overflow = TextOverflow.Ellipsis) },
                 singleLine = true,
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
                 modifier = Modifier.weight(1f)
@@ -793,7 +794,7 @@ private fun PtPCalculatorPanel(
             OutlinedTextField(
                 value = siteAMastText,
                 onValueChange = onSiteAMastChange,
-                label = { Text("Mât A (m)") },
+                label = { Text("Mât A (m)", maxLines = 1, overflow = TextOverflow.Ellipsis) },
                 singleLine = true,
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
                 modifier = Modifier.weight(1f)
@@ -809,8 +810,8 @@ private fun PtPCalculatorPanel(
             OutlinedTextField(
                 value = siteBCoordsText,
                 onValueChange = onSiteBCoordsChange,
-                label = { Text("Site B / Cible (lat, lon)") },
-                placeholder = { Text("6.1725, 1.2314") },
+                label = { Text("Site B / Cible (lat, lon)", maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                placeholder = { Text("6.1725, 1.2314", maxLines = 1, overflow = TextOverflow.Ellipsis) },
                 singleLine = true,
                 modifier = Modifier
                     .weight(1f)
@@ -819,7 +820,7 @@ private fun PtPCalculatorPanel(
             OutlinedButton(
                 onClick = onRequestGpsB,
                 modifier = Modifier
-                    .height(56.dp)
+                    .heightIn(min = 56.dp)
                     .testTag("btn_ptp_gps_b")
             ) {
                 Icon(Icons.Default.MyLocation, contentDescription = "Utiliser GPS Site B", modifier = Modifier.size(18.dp))
@@ -834,7 +835,7 @@ private fun PtPCalculatorPanel(
             OutlinedTextField(
                 value = siteBAltText,
                 onValueChange = onSiteBAltChange,
-                label = { Text("Alt. sol B (m)") },
+                label = { Text("Alt. sol B (m)", maxLines = 1, overflow = TextOverflow.Ellipsis) },
                 singleLine = true,
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
                 modifier = Modifier.weight(1f)
@@ -842,7 +843,7 @@ private fun PtPCalculatorPanel(
             OutlinedTextField(
                 value = siteBMastText,
                 onValueChange = onSiteBMastChange,
-                label = { Text("Mât B (m)") },
+                label = { Text("Mât B (m)", maxLines = 1, overflow = TextOverflow.Ellipsis) },
                 singleLine = true,
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
                 modifier = Modifier.weight(1f)
@@ -882,7 +883,7 @@ private fun PtPCalculatorPanel(
                 OutlinedTextField(
                     value = txPowerText,
                     onValueChange = onTxPowerChange,
-                    label = { Text("Tx dBm", fontSize = 11.sp) },
+                    label = { Text("Tx dBm", fontSize = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis) },
                     singleLine = true,
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
                     modifier = Modifier.weight(1f)
@@ -890,7 +891,7 @@ private fun PtPCalculatorPanel(
                 OutlinedTextField(
                     value = txGainText,
                     onValueChange = onTxGainChange,
-                    label = { Text("Gain A", fontSize = 11.sp) },
+                    label = { Text("Gain A", fontSize = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis) },
                     singleLine = true,
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
                     modifier = Modifier.weight(1f)
@@ -898,7 +899,7 @@ private fun PtPCalculatorPanel(
                 OutlinedTextField(
                     value = rxGainText,
                     onValueChange = onRxGainChange,
-                    label = { Text("Gain B", fontSize = 11.sp) },
+                    label = { Text("Gain B", fontSize = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis) },
                     singleLine = true,
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
                     modifier = Modifier.weight(1f)
@@ -906,7 +907,7 @@ private fun PtPCalculatorPanel(
                 OutlinedTextField(
                     value = cableLossText,
                     onValueChange = onCableLossChange,
-                    label = { Text("Pertes", fontSize = 11.sp) },
+                    label = { Text("Pertes", fontSize = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis) },
                     singleLine = true,
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
                     modifier = Modifier.weight(1f)

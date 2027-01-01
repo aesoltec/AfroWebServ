@@ -13,6 +13,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -112,7 +113,7 @@ internal fun MultiWanLiveTab(
                         enabled = !isLoading,
                         colors = ButtonDefaults.buttonColors(containerColor = AfroGreenPrimary),
                         shape = RoundedCornerShape(12.dp),
-                        modifier = Modifier.fillMaxWidth().height(48.dp).testTag("btn_multiwan_audit")
+                        modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("btn_multiwan_audit")
                     ) {
                         if (isLoading) {
                             CircularProgressIndicator(color = Color.White, modifier = Modifier.size(18.dp), strokeWidth = 2.dp)
@@ -149,7 +150,7 @@ internal fun MultiWanLiveTab(
                         OutlinedButton(
                             onClick = onOpenProbeConfig,
                             shape = RoundedCornerShape(10.dp),
-                            modifier = Modifier.weight(1f).height(48.dp).testTag("btn_live_open_probes")
+                            modifier = Modifier.weight(1f).heightIn(min = 48.dp).testTag("btn_live_open_probes")
                         ) {
                             Icon(Icons.Default.Radar, contentDescription = null, modifier = Modifier.size(16.dp))
                             Spacer(modifier = Modifier.width(4.dp))
@@ -158,7 +159,7 @@ internal fun MultiWanLiveTab(
                         OutlinedButton(
                             onClick = onOpenAlertRules,
                             shape = RoundedCornerShape(10.dp),
-                            modifier = Modifier.weight(1f).height(48.dp).testTag("btn_live_open_alerts")
+                            modifier = Modifier.weight(1f).heightIn(min = 48.dp).testTag("btn_live_open_alerts")
                         ) {
                             Icon(
                                 imageVector = if (unreadAlertsCount > 0) Icons.Default.NotificationsActive else Icons.Default.Notifications,
@@ -172,7 +173,7 @@ internal fun MultiWanLiveTab(
                         OutlinedButton(
                             onClick = onOpenFailoverLog,
                             shape = RoundedCornerShape(10.dp),
-                            modifier = Modifier.weight(1f).height(48.dp).testTag("btn_live_open_failover_log")
+                            modifier = Modifier.weight(1f).heightIn(min = 48.dp).testTag("btn_live_open_failover_log")
                         ) {
                             Icon(Icons.Default.History, contentDescription = null, modifier = Modifier.size(16.dp))
                             Spacer(modifier = Modifier.width(4.dp))

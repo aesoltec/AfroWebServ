@@ -157,6 +157,78 @@ fun SecurityAssessmentScreen(
         if (uri != null) viewModel.loadLogAuditFromUri(uri)
     }
 
+    val openReverseProxyLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenDocument()
+    ) { uri: Uri? ->
+        if (uri != null) viewModel.loadReverseProxyConfigFromUri(uri)
+    }
+
+    val openSshVpnLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenDocument()
+    ) { uri: Uri? ->
+        if (uri != null) viewModel.loadSshVpnConfigFromUri(uri)
+    }
+
+    val openDnsServerLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenDocument()
+    ) { uri: Uri? ->
+        if (uri != null) viewModel.loadDnsServerConfigFromUri(uri)
+    }
+
+    val openCiCdLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenDocument()
+    ) { uri: Uri? ->
+        if (uri != null) viewModel.loadCiCdConfigFromUri(uri)
+    }
+
+    val openAdGpoLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenDocument()
+    ) { uri: Uri? ->
+        if (uri != null) viewModel.loadAdGpoFromUri(uri)
+    }
+
+    val openSqlCodeLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenDocument()
+    ) { uri: Uri? ->
+        if (uri != null) viewModel.loadSqlCodeFromUri(uri)
+    }
+
+    val openWebAppConfigLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenDocument()
+    ) { uri: Uri? ->
+        if (uri != null) viewModel.loadWebAppConfigFromUri(uri)
+    }
+
+    val openBackupScriptLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenDocument()
+    ) { uri: Uri? ->
+        if (uri != null) viewModel.loadBackupScriptFromUri(uri)
+    }
+
+    val openSastAccessLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenDocument()
+    ) { uri: Uri? ->
+        if (uri != null) viewModel.loadSastAccessControlFromUri(uri)
+    }
+
+    val openSastXssLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenDocument()
+    ) { uri: Uri? ->
+        if (uri != null) viewModel.loadSastXssFromUri(uri)
+    }
+
+    val openSastPathSsrfLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenDocument()
+    ) { uri: Uri? ->
+        if (uri != null) viewModel.loadSastPathSsrfFromUri(uri)
+    }
+
+    val openSastCmdDeserLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenDocument()
+    ) { uri: Uri? ->
+        if (uri != null) viewModel.loadSastCmdDeserFromUri(uri)
+    }
+
     val savePcapLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.CreateDocument("application/vnd.tcpdump.pcap")
     ) { uri: Uri? ->
@@ -180,7 +252,10 @@ fun SecurityAssessmentScreen(
         "Hygiène & Actifs",
         "BD, API & Auth",
         "DNS, TLS & Secrets",
-        "Cloud, Logs & SBOM"
+        "Cloud, Logs & SBOM",
+        "Proxy, VPN, DNS & CI",
+        "AD, SQL, Web & Backup",
+        "SAST IDOR, XSS & SSRF"
     )
 
     Scaffold(
@@ -447,6 +522,51 @@ fun SecurityAssessmentScreen(
                     onLogChange = { viewModel.updateLogAuditInput(it) },
                     onImportLog = { openLogLauncher.launch(arrayOf("text/plain", "*/*")) },
                     onAnalyzeLog = { viewModel.analyzeLogAudit() }
+                )
+                11 -> DefensiveBatchFiveTab(
+                    uiState = uiState,
+                    onReverseProxyChange = { viewModel.updateReverseProxyConfigInput(it) },
+                    onImportReverseProxy = { openReverseProxyLauncher.launch(arrayOf("text/plain", "*/*")) },
+                    onAnalyzeReverseProxy = { viewModel.analyzeReverseProxyConfig() },
+                    onSshVpnChange = { viewModel.updateSshVpnConfigInput(it) },
+                    onImportSshVpn = { openSshVpnLauncher.launch(arrayOf("text/plain", "*/*")) },
+                    onAnalyzeSshVpn = { viewModel.analyzeSshVpnConfig() },
+                    onDnsServerChange = { viewModel.updateDnsServerConfigInput(it) },
+                    onImportDnsServer = { openDnsServerLauncher.launch(arrayOf("text/plain", "*/*")) },
+                    onAnalyzeDnsServer = { viewModel.analyzeDnsServerConfig() },
+                    onCiCdChange = { viewModel.updateCiCdConfigInput(it) },
+                    onImportCiCd = { openCiCdLauncher.launch(arrayOf("text/plain", "application/x-yaml", "*/*")) },
+                    onAnalyzeCiCd = { viewModel.analyzeCiCdConfig() }
+                )
+                12 -> DefensiveBatchSixTab(
+                    uiState = uiState,
+                    onAdGpoChange = { viewModel.updateAdGpoInput(it) },
+                    onImportAdGpo = { openAdGpoLauncher.launch(arrayOf("text/plain", "*/*")) },
+                    onAnalyzeAdGpo = { viewModel.analyzeAdGpo() },
+                    onSqlCodeChange = { viewModel.updateSqlCodeInput(it) },
+                    onImportSqlCode = { openSqlCodeLauncher.launch(arrayOf("text/plain", "*/*")) },
+                    onAnalyzeSqlCode = { viewModel.analyzeSqlCode() },
+                    onWebAppConfigChange = { viewModel.updateWebAppConfigInput(it) },
+                    onImportWebAppConfig = { openWebAppConfigLauncher.launch(arrayOf("text/plain", "*/*")) },
+                    onAnalyzeWebAppConfig = { viewModel.analyzeWebAppConfig() },
+                    onBackupScriptChange = { viewModel.updateBackupScriptInput(it) },
+                    onImportBackupScript = { openBackupScriptLauncher.launch(arrayOf("text/plain", "*/*")) },
+                    onAnalyzeBackupScript = { viewModel.analyzeBackupScript() }
+                )
+                13 -> DefensiveBatchSevenTab(
+                    state = uiState.sastBatchSeven,
+                    onAccessControlChange = { viewModel.updateSastAccessControlInput(it) },
+                    onImportAccessControl = { openSastAccessLauncher.launch(arrayOf("text/plain", "*/*")) },
+                    onAnalyzeAccessControl = { viewModel.analyzeSastAccessControl() },
+                    onXssCodeChange = { viewModel.updateSastXssInput(it) },
+                    onImportXssCode = { openSastXssLauncher.launch(arrayOf("text/plain", "*/*")) },
+                    onAnalyzeXssCode = { viewModel.analyzeSastXss() },
+                    onPathSsrfChange = { viewModel.updateSastPathSsrfInput(it) },
+                    onImportPathSsrf = { openSastPathSsrfLauncher.launch(arrayOf("text/plain", "*/*")) },
+                    onAnalyzePathSsrf = { viewModel.analyzeSastPathSsrf() },
+                    onCmdDeserChange = { viewModel.updateSastCmdDeserInput(it) },
+                    onImportCmdDeser = { openSastCmdDeserLauncher.launch(arrayOf("text/plain", "*/*")) },
+                    onAnalyzeCmdDeser = { viewModel.analyzeSastCmdDeser() }
                 )
             }
         }

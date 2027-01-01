@@ -2,7 +2,9 @@ package com.aesoltec.afrowebserv.ui.theme
 
 import android.app.Activity
 import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Shapes
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
@@ -181,6 +183,16 @@ private val AmoledSunlightColorScheme = darkColorScheme(
     onErrorContainer = Color.White
 )
 
+val AfroInputShape = RoundedCornerShape(12.dp)
+
+val AfroShapes = Shapes(
+    extraSmall = AfroInputShape,
+    small = AfroInputShape,
+    medium = RoundedCornerShape(16.dp),
+    large = RoundedCornerShape(20.dp),
+    extraLarge = RoundedCornerShape(24.dp)
+)
+
 @Composable
 fun AfroWebServTheme(
     themeMode: AppThemeMode = AppThemeMode.LIGHT,
@@ -216,6 +228,7 @@ fun AfroWebServTheme(
         MaterialTheme(
             colorScheme = colorScheme,
             typography = AfroTypography,
+            shapes = AfroShapes,
             content = content
         )
     }

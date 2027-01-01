@@ -1026,7 +1026,7 @@ private fun MapEmptyState(
                 shape = RoundedCornerShape(12.dp),
                 contentPadding = PaddingValues(horizontal = 24.dp, vertical = 12.dp),
                 modifier = Modifier
-                    .height(48.dp)
+                    .heightIn(min = 48.dp)
                     .testTag("btn_map_launch_scan")
             ) {
                 Icon(Icons.Default.Radar, contentDescription = null, modifier = Modifier.size(18.dp))

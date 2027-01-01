@@ -23,6 +23,7 @@ import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -42,6 +43,7 @@ import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.ExpandLess
 import androidx.compose.material.icons.filled.ExpandMore
 import androidx.compose.material.icons.filled.History
+import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.PictureAsPdf
 import androidx.compose.material.icons.filled.PlayCircleOutline
 import androidx.compose.material.icons.filled.RadioButtonUnchecked
@@ -57,6 +59,8 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
@@ -158,6 +162,8 @@ fun MissionScreen(
         }
     }
 
+    var showTopBarMenu by remember { mutableStateOf(false) }
+
     Scaffold(
         modifier = modifier
             .fillMaxSize()
@@ -176,7 +182,7 @@ fun MissionScreen(
                             overflow = TextOverflow.Ellipsis
                         )
                         Text(
-                            text = if (uiState.isLocallyModified) "mission.md (copie locale modifiée)" else "/mission/mission.md (embarqué)",
+                            text = if (uiState.isLocallyModified) "mission.md (modifiée)" else "/mission/mission.md",
                             fontSize = 11.sp,
                             color = Color.White.copy(alpha = 0.8f),
                             maxLines = 1,
@@ -198,30 +204,47 @@ fun MissionScreen(
                 },
                 actions = {
                     IconButton(
-                        onClick = {
-                            onImportMarkdown { stream -> viewModel.importFromStream(stream) }
-                        },
-                        modifier = Modifier.testTag("btn_mission_import")
-                    ) {
-                        Icon(Icons.Default.UploadFile, contentDescription = "Importer mission.md", tint = Color.White)
-                    }
-                    IconButton(
                         onClick = { showPdfDialog = true },
                         modifier = Modifier.testTag("btn_mission_pdf")
                     ) {
                         Icon(Icons.Default.PictureAsPdf, contentDescription = "Rapport PDF Chantier", tint = Color.White)
                     }
-                    IconButton(
-                        onClick = { onExportMarkdown(uiState.rawMarkdown, "mission.md") },
-                        modifier = Modifier.testTag("btn_mission_export")
-                    ) {
-                        Icon(Icons.Default.Download, contentDescription = "Exporter mission.md", tint = Color.White)
-                    }
-                    IconButton(
-                        onClick = { shareMarkdown(uiState.rawMarkdown) },
-                        modifier = Modifier.testTag("btn_mission_share")
-                    ) {
-                        Icon(Icons.Default.Share, contentDescription = "Partager mission.md", tint = Color.White)
+                    Box {
+                        IconButton(
+                            onClick = { showTopBarMenu = true },
+                            modifier = Modifier.testTag("btn_mission_more_menu")
+                        ) {
+                            Icon(Icons.Default.MoreVert, contentDescription = "Plus d'actions", tint = Color.White)
+                        }
+                        DropdownMenu(
+                            expanded = showTopBarMenu,
+                            onDismissRequest = { showTopBarMenu = false }
+                        ) {
+                            DropdownMenuItem(
+                                text = { Text("Importer mission.md") },
+                                leadingIcon = { Icon(Icons.Default.UploadFile, contentDescription = null) },
+                                onClick = {
+                                    showTopBarMenu = false
+                                    onImportMarkdown { stream -> viewModel.importFromStream(stream) }
+                                }
+                            )
+                            DropdownMenuItem(
+                                text = { Text("Exporter mission.md") },
+                                leadingIcon = { Icon(Icons.Default.Download, contentDescription = null) },
+                                onClick = {
+                                    showTopBarMenu = false
+                                    onExportMarkdown(uiState.rawMarkdown, "mission.md")
+                                }
+                            )
+                            DropdownMenuItem(
+                                text = { Text("Partager mission.md") },
+                                leadingIcon = { Icon(Icons.Default.Share, contentDescription = null) },
+                                onClick = {
+                                    showTopBarMenu = false
+                                    shareMarkdown(uiState.rawMarkdown)
+                                }
+                            )
+                        }
                     }
                 },
                 colors = TopAppBarDefaults.topAppBarColors(containerColor = AfroGreenPrimary)
@@ -560,9 +583,9 @@ private fun MissionTasksContent(
                 value = uiState.searchQuery,
                 onValueChange = onSearchChange,
                 leadingIcon = { Icon(Icons.Default.Search, contentDescription = null) },
-                placeholder = { Text("Filtrer par ID, fichier, mot-clé…") },
+                placeholder = { Text("Filtrer par ID, fichier, mot-clé…", maxLines = 1, overflow = TextOverflow.Ellipsis) },
                 singleLine = true,
-                shape = RoundedCornerShape(14.dp),
+                shape = RoundedCornerShape(12.dp),
                 modifier = Modifier
                     .fillMaxWidth()
                     .testTag("input_mission_search")
@@ -787,7 +810,7 @@ private fun MissionTaskCard(
                             shape = RoundedCornerShape(12.dp),
                             modifier = Modifier
                                 .weight(1f)
-                                .height(48.dp)
+                                .heightIn(min = 48.dp)
                                 .testTag("btn_status_${task.id}")
                         ) {
                             Icon(Icons.Default.Edit, contentDescription = null, modifier = Modifier.size(16.dp))
@@ -800,7 +823,7 @@ private fun MissionTaskCard(
                             shape = RoundedCornerShape(12.dp),
                             modifier = Modifier
                                 .weight(1f)
-                                .height(48.dp)
+                                .heightIn(min = 48.dp)
                                 .testTag("btn_copy_prompt_${task.id}")
                         ) {
                             Icon(Icons.Default.ContentCopy, contentDescription = null, modifier = Modifier.size(16.dp))
@@ -830,7 +853,7 @@ private fun MissionJournalContent(
                 shape = RoundedCornerShape(14.dp),
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(48.dp)
+                    .heightIn(min = 48.dp)
                     .testTag("btn_add_journal_entry")
             ) {
                 Icon(Icons.Default.Add, contentDescription = null, modifier = Modifier.size(18.dp))
@@ -930,7 +953,7 @@ private fun MissionEditorContent(
             OutlinedButton(
                 onClick = onTogglePreview,
                 shape = RoundedCornerShape(12.dp),
-                modifier = Modifier.height(48.dp).testTag("btn_toggle_md_preview")
+                modifier = Modifier.heightIn(min = 48.dp).testTag("btn_toggle_md_preview")
             ) {
                 Icon(
                     if (isPreviewMode) Icons.Default.Edit else Icons.Default.Visibility,
@@ -943,7 +966,7 @@ private fun MissionEditorContent(
             OutlinedButton(
                 onClick = onCopyAll,
                 shape = RoundedCornerShape(12.dp),
-                modifier = Modifier.height(48.dp).testTag("btn_copy_all_md")
+                modifier = Modifier.heightIn(min = 48.dp).testTag("btn_copy_all_md")
             ) {
                 Icon(Icons.Default.ContentCopy, contentDescription = null, modifier = Modifier.size(16.dp))
                 Spacer(modifier = Modifier.width(6.dp))
@@ -953,7 +976,7 @@ private fun MissionEditorContent(
                 OutlinedButton(
                     onClick = onResetClick,
                     shape = RoundedCornerShape(12.dp),
-                    modifier = Modifier.height(48.dp).testTag("btn_reset_md_editor")
+                    modifier = Modifier.heightIn(min = 48.dp).testTag("btn_reset_md_editor")
                 ) {
                     Icon(Icons.Default.RestartAlt, contentDescription = null, modifier = Modifier.size(16.dp))
                     Spacer(modifier = Modifier.width(6.dp))
@@ -965,7 +988,7 @@ private fun MissionEditorContent(
                 enabled = uiState.hasUnsavedEditorChanges,
                 colors = ButtonDefaults.buttonColors(containerColor = AfroGreenPrimary),
                 shape = RoundedCornerShape(12.dp),
-                modifier = Modifier.height(48.dp).testTag("btn_save_md_editor")
+                modifier = Modifier.heightIn(min = 48.dp).testTag("btn_save_md_editor")
             ) {
                 Icon(Icons.Default.Save, contentDescription = null, modifier = Modifier.size(16.dp))
                 Spacer(modifier = Modifier.width(6.dp))
@@ -1002,7 +1025,7 @@ private fun MissionEditorContent(
                     lineHeight = 18.sp,
                     color = AfroTextInk
                 ),
-                shape = RoundedCornerShape(16.dp),
+                shape = RoundedCornerShape(12.dp),
                 modifier = Modifier
                     .weight(1f)
                     .fillMaxWidth()

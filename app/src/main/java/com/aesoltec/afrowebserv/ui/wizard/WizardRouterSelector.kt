@@ -10,6 +10,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -263,7 +264,7 @@ fun WizardRouterSelectionStep(
                                     onClick = onRunMndpScan,
                                     enabled = !isDiscoveringMndp,
                                     shape = RoundedCornerShape(10.dp),
-                                    modifier = Modifier.height(48.dp)
+                                    modifier = Modifier.heightIn(min = 48.dp)
                                 ) {
                                     if (isDiscoveringMndp) {
                                         CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp)
@@ -404,7 +405,7 @@ fun WizardRouterSelectionStep(
                     OutlinedTextField(
                         value = config.ip,
                         onValueChange = { onConfigChange(config.copy(ip = it)) },
-                        label = { Text("Adresse IP") },
+                        label = { Text("Adresse IP", maxLines = 1, overflow = TextOverflow.Ellipsis) },
                         textStyle = TextStyle(fontFamily = JetBrainsMonoFontFamily, fontSize = 14.sp),
                         singleLine = true,
                         modifier = Modifier.weight(2f).testTag("input_wizard_ip")
@@ -412,7 +413,7 @@ fun WizardRouterSelectionStep(
                     OutlinedTextField(
                         value = config.apiPort.toString(),
                         onValueChange = { onConfigChange(config.copy(apiPort = it.toIntOrNull() ?: 8728)) },
-                        label = { Text("Port API") },
+                        label = { Text("Port API", maxLines = 1, overflow = TextOverflow.Ellipsis) },
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                         textStyle = TextStyle(fontFamily = JetBrainsMonoFontFamily, fontSize = 14.sp),
                         singleLine = true,
@@ -423,14 +424,14 @@ fun WizardRouterSelectionStep(
                     OutlinedTextField(
                         value = config.user,
                         onValueChange = { onConfigChange(config.copy(user = it)) },
-                        label = { Text("Utilisateur") },
+                        label = { Text("Utilisateur", maxLines = 1, overflow = TextOverflow.Ellipsis) },
                         singleLine = true,
                         modifier = Modifier.weight(1f).testTag("input_wizard_user")
                     )
                     OutlinedTextField(
                         value = config.pass,
                         onValueChange = { onConfigChange(config.copy(pass = it)) },
-                        label = { Text("Mot de passe") },
+                        label = { Text("Mot de passe", maxLines = 1, overflow = TextOverflow.Ellipsis) },
                         visualTransformation = PasswordVisualTransformation(),
                         singleLine = true,
                         modifier = Modifier.weight(1f).testTag("input_wizard_pass")
@@ -442,7 +443,7 @@ fun WizardRouterSelectionStep(
                     enabled = !isInspecting && config.ip.isNotBlank(),
                     colors = ButtonDefaults.buttonColors(containerColor = AfroGreenPrimary),
                     shape = RoundedCornerShape(12.dp),
-                    modifier = Modifier.fillMaxWidth().height(48.dp).testTag("btn_wizard_connect_inspect")
+                    modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("btn_wizard_connect_inspect")
                 ) {
                     if (isInspecting) {
                         CircularProgressIndicator(color = Color.White, modifier = Modifier.size(18.dp), strokeWidth = 2.dp)
@@ -567,7 +568,7 @@ fun WizardRouterSelectionStep(
                         onClick = onContinueToConfig,
                         colors = ButtonDefaults.buttonColors(containerColor = AfroGreenPrimary),
                         shape = RoundedCornerShape(12.dp),
-                        modifier = Modifier.fillMaxWidth().height(48.dp).testTag("btn_wizard_continue_config")
+                        modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("btn_wizard_continue_config")
                     ) {
                         Text("Continuer vers la configuration", fontWeight = FontWeight.Bold)
                         Spacer(modifier = Modifier.width(6.dp))

@@ -215,8 +215,8 @@ internal fun MacWhoisPublicIpTab(
                             macInput = it
                             macResult = if (it.isNotBlank()) NetworkToolboxEngine.inspectMacAddress(context, it) else null
                         },
-                        label = { Text("Adresse MAC ou préfixe OUI") },
-                        placeholder = { Text("ex: D4:CA:6D:11:22:33 ou d4ca.6d11.2233") },
+                        label = { Text("Adresse MAC ou préfixe OUI", maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                        placeholder = { Text("ex: D4:CA:6D:11:22:33 ou d4ca.6d11.2233", maxLines = 1, overflow = TextOverflow.Ellipsis) },
                         singleLine = true,
                         modifier = Modifier
                             .fillMaxWidth()
@@ -272,8 +272,8 @@ internal fun MacWhoisPublicIpTab(
                     OutlinedTextField(
                         value = whoisQuery,
                         onValueChange = { whoisQuery = it },
-                        label = { Text("Nom de domaine ou adresse IP") },
-                        placeholder = { Text("ex: exemple.com ou 8.8.8.8") },
+                        label = { Text("Nom de domaine ou adresse IP", maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                        placeholder = { Text("ex: exemple.com ou 8.8.8.8", maxLines = 1, overflow = TextOverflow.Ellipsis) },
                         singleLine = true,
                         modifier = Modifier
                             .fillMaxWidth()
@@ -590,7 +590,7 @@ internal fun ItMementoTab(
                     OutlinedTextField(
                         value = portSearch,
                         onValueChange = { portSearch = it },
-                        label = { Text("Filtrer port, protocole ou service (ex: 443, RADIUS, SSH)") },
+                        label = { Text("Filtrer port, protocole ou service (ex: 443, RADIUS, SSH)", maxLines = 1, overflow = TextOverflow.Ellipsis) },
                         leadingIcon = { Icon(Icons.Default.Search, contentDescription = null) },
                         singleLine = true,
                         modifier = Modifier

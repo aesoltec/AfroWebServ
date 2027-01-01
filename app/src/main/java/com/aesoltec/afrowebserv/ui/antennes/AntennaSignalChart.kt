@@ -47,6 +47,19 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import android.content.Intent
+import android.widget.Toast
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.CameraAlt
+import androidx.compose.material.icons.filled.WarningAmber
+import androidx.compose.material3.Icon
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.style.TextOverflow
+import com.aesoltec.afrowebserv.data.network.SignalOscilloscopeExporter
 import com.aesoltec.afrowebserv.ui.theme.AfroOutline
 import com.aesoltec.afrowebserv.ui.theme.AfroTextInk
 import com.aesoltec.afrowebserv.ui.theme.AfroTextMuted
@@ -59,21 +72,31 @@ data class RadioSamplePoint(
     val rssiDbm: Int,
     val snrDb: Int? = null,
     val ccqPercent: Int? = null,
+    val rttMs: Double? = null,
+    val packetLost: Boolean = false,
     val timestampMs: Long = System.currentTimeMillis()
 )
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun RealTimeSignalStrengthChart(
     samples: List<RadioSamplePoint>,
     targetThresholdDbm: Int,
     peakRssiDbm: Int?,
+    targetLabel: String = "Liaison Radio",
+    probeHost: String = "",
     modifier: Modifier = Modifier
 ) {
+    val context = LocalContext.current
     var showSnrOverlay by remember { mutableStateOf(true) }
     var showCcqOverlay by remember { mutableStateOf(true) }
+    var showRttOverlay by remember { mutableStateOf(true) }
 
     val rssiList = remember(samples.size, samples.lastOrNull()) {
         samples.map { it.rssiDbm }
+    }
+    val correlation = remember(samples.size, samples.lastOrNull()) {
+        SignalOscilloscopeExporter.computeCorrelationStats(samples)
     }
     val latest = samples.lastOrNull()
     val minRssi = remember(rssiList) { rssiList.minOrNull() }
@@ -114,27 +137,29 @@ fun RealTimeSignalStrengthChart(
             modifier = Modifier.padding(14.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Column(modifier = Modifier.weight(1f)) {
-                    Text(
-                        text = "Oscilloscope Signal RF Temps Réel",
-                        style = MaterialTheme.typography.titleMedium,
-                        fontWeight = FontWeight.Bold,
-                        color = palette.textInk
-                    )
-                    Text(
-                        text = "${samples.size}/60 échantillons · Seuil cible $targetThresholdDbm dBm",
-                        style = MaterialTheme.typography.labelSmall,
-                        fontFamily = JetBrainsMonoFontFamily,
-                        color = palette.textMuted
-                    )
-                }
-
-                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                Text(
+                    text = "Oscilloscope Signal RF & Latence",
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.Bold,
+                    color = palette.textInk,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+                Text(
+                    text = "${samples.size}/60 échantillons · Seuil $targetThresholdDbm dBm" +
+                        if (probeHost.isNotBlank()) " · ICMP $probeHost" else "",
+                    style = MaterialTheme.typography.labelSmall,
+                    fontFamily = JetBrainsMonoFontFamily,
+                    color = palette.textMuted,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+                FlowRow(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalArrangement = Arrangement.spacedBy(4.dp)
+                ) {
                     FilterChip(
                         selected = showSnrOverlay,
                         onClick = { showSnrOverlay = !showSnrOverlay },
@@ -155,6 +180,16 @@ fun RealTimeSignalStrengthChart(
                         ),
                         modifier = Modifier.testTag("chip_chart_overlay_ccq")
                     )
+                    FilterChip(
+                        selected = showRttOverlay,
+                        onClick = { showRttOverlay = !showRttOverlay },
+                        label = { Text("RTT / Pertes", fontSize = 11.sp) },
+                        colors = FilterChipDefaults.filterChipColors(
+                            selectedContainerColor = Color(0xFF431407),
+                            selectedLabelColor = Color(0xFFFFB74D)
+                        ),
+                        modifier = Modifier.testTag("chip_chart_overlay_rtt")
+                    )
                 }
             }
 
@@ -162,8 +197,10 @@ fun RealTimeSignalStrengthChart(
             val peakDash = remember { PathEffect.dashPathEffect(floatArrayOf(6f, 6f)) }
             val snrDash = remember { PathEffect.dashPathEffect(floatArrayOf(8f, 6f)) }
             val ccqDash = remember { PathEffect.dashPathEffect(floatArrayOf(4f, 5f)) }
+            val rttDash = remember { PathEffect.dashPathEffect(floatArrayOf(5f, 5f)) }
             val snrPath = remember { Path() }
             val ccqPath = remember { Path() }
+            val rttPath = remember { Path() }
             val linePath = remember { Path() }
             val fillPath = remember { Path() }
             val chartA11yDesc = remember(samples.size, latest, minRssi, maxRssi, avgRssi) {
@@ -329,6 +366,54 @@ fun RealTimeSignalStrengthChart(
                             }
                         }
 
+                        // Optional RTT latency trace (0..250 ms) & red packet-loss ticks
+                        if (showRttOverlay) {
+                            samples.forEachIndexed { i, pt ->
+                                if (pt.packetLost) {
+                                    val lx = i * stepX
+                                    drawLine(
+                                        color = Color(0xFFFF5252).copy(alpha = 0.85f),
+                                        start = Offset(lx, 0f),
+                                        end = Offset(lx, size.height),
+                                        strokeWidth = 2.dp.toPx()
+                                    )
+                                }
+                            }
+                            if (samples.any { it.rttMs != null }) {
+                                rttPath.reset()
+                                var started = false
+                                samples.forEachIndexed { i, pt ->
+                                    val rtt = pt.rttMs
+                                    if (rtt != null) {
+                                        val x = i * stepX
+                                        val y = size.height * (1f - (rtt.toFloat() / 250f).coerceIn(0f, 1f))
+                                        if (!started) {
+                                            rttPath.moveTo(x, y)
+                                            started = true
+                                        } else {
+                                            rttPath.lineTo(x, y)
+                                        }
+                                        drawCircle(
+                                            color = Color(0xFFFF9800),
+                                            radius = 2.8.dp.toPx(),
+                                            center = Offset(x, y)
+                                        )
+                                    }
+                                }
+                                if (started) {
+                                    drawPath(
+                                        path = rttPath,
+                                        color = Color(0xFFFF9800).copy(alpha = 0.72f),
+                                        style = Stroke(
+                                            width = 1.5.dp.toPx(),
+                                            cap = StrokeCap.Round,
+                                            pathEffect = rttDash
+                                        )
+                                    )
+                                }
+                            }
+                        }
+
                         // Primary RSSI smooth curve + gradient fill
                         linePath.reset()
                         fillPath.reset()
@@ -435,22 +520,39 @@ fun RealTimeSignalStrengthChart(
             }
 
             // Legend + Live Telemetry Stats Strip
-            Row(
+            FlowRow(
                 modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                verticalArrangement = Arrangement.spacedBy(4.dp)
             ) {
-                Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
-                    LegendDot("RSSI (dBm)", lineColor)
-                    if (showSnrOverlay) LegendDot("SNR (dB)", Color(0xFF38BDF8))
-                    if (showCcqOverlay) LegendDot("CCQ (%)", Color(0xFFFBBF24))
+                LegendDot("RSSI (dBm)", lineColor)
+                if (showSnrOverlay) LegendDot("SNR (dB)", Color(0xFF38BDF8))
+                if (showCcqOverlay) LegendDot("CCQ (%)", Color(0xFFFBBF24))
+                if (showRttOverlay) {
+                    LegendDot("RTT (ms)", Color(0xFFFF9800))
+                    LegendDot("Perte", Color(0xFFFF5252))
                 }
-                Text(
-                    text = rfJitterDb?.let { "Stabilité ±$it dB" } ?: "Stabilité —",
-                    fontSize = 11.sp,
-                    fontFamily = JetBrainsMonoFontFamily,
-                    color = AfroTextMuted
-                )
+            }
+
+            if (correlation.interferenceSuspected) {
+                Surface(
+                    color = palette.errorContainer,
+                    shape = RoundedCornerShape(10.dp),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Icon(Icons.Default.WarningAmber, contentDescription = null, tint = palette.error, modifier = Modifier.size(18.dp))
+                        Text(
+                            text = "Signal fort mais latence/pertes élevées — interférence, DFS ou saturation suspectée.",
+                            fontSize = 11.sp,
+                            color = palette.error
+                        )
+                    }
+                }
             }
 
             Row(
@@ -458,9 +560,47 @@ fun RealTimeSignalStrengthChart(
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 ChartStatBox("Actuel", latest?.let { "${it.rssiDbm} dBm" } ?: "—", Modifier.weight(1f))
-                ChartStatBox("Min", minRssi?.let { "$it dBm" } ?: "—", Modifier.weight(1f))
                 ChartStatBox("Moy", avgRssi?.let { "$it dBm" } ?: "—", Modifier.weight(1f))
                 ChartStatBox("Pic", maxRssi?.let { "$it dBm" } ?: "—", Modifier.weight(1f))
+                ChartStatBox("Gigue", rfJitterDb?.let { "±$it dB" } ?: "—", Modifier.weight(1f))
+            }
+
+            if (correlation.probeCount > 0) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    ChartStatBox("RTT moy", correlation.avgRttMs?.let { "$it ms" } ?: "—", Modifier.weight(1f))
+                    ChartStatBox("RTT max", correlation.maxRttMs?.let { "$it ms" } ?: "—", Modifier.weight(1f))
+                    ChartStatBox("Pertes", correlation.lossPercent?.let { "$it %" } ?: "0 %", Modifier.weight(1f))
+                }
+            }
+
+            OutlinedButton(
+                onClick = {
+                    SignalOscilloscopeExporter.exportAndSharePng(
+                        context = context,
+                        targetLabel = targetLabel,
+                        samples = samples.toList(),
+                        targetThresholdDbm = targetThresholdDbm,
+                        peakRssiDbm = peakRssiDbm,
+                        probeHost = probeHost
+                    ).onSuccess { (file, shareIntent) ->
+                        context.startActivity(Intent.createChooser(shareIntent, "Partager ${file.name}"))
+                    }.onFailure { err ->
+                        Toast.makeText(context, err.message ?: "Capture PNG impossible", Toast.LENGTH_SHORT).show()
+                    }
+                },
+                enabled = samples.isNotEmpty(),
+                shape = RoundedCornerShape(12.dp),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(min = 48.dp)
+                    .testTag("btn_chart_snapshot_png")
+            ) {
+                Icon(Icons.Default.CameraAlt, contentDescription = null, modifier = Modifier.size(18.dp))
+                Spacer(Modifier.width(8.dp))
+                Text("Capture PNG de l'oscilloscope", maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
         }
     }

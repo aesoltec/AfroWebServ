@@ -9,14 +9,22 @@ import com.aesoltec.afrowebserv.data.mikhmon.MikhmonRepository
 import com.aesoltec.afrowebserv.data.mikhmon.MikhmonSite
 import com.aesoltec.afrowebserv.data.network.NetsUtil
 import com.aesoltec.afrowebserv.data.network.PortScanSnapshotStore
+import com.aesoltec.afrowebserv.data.security.assessment.AccessControlSastAuditor
+import com.aesoltec.afrowebserv.data.security.assessment.ActiveDirectoryGpoAuditor
+import com.aesoltec.afrowebserv.data.security.assessment.AdGpoAuditReport
 import com.aesoltec.afrowebserv.data.security.assessment.AfroWebServSecurityScore
 import com.aesoltec.afrowebserv.data.security.assessment.ApiAndOpenApiPolicyAuditor
 import com.aesoltec.afrowebserv.data.security.assessment.ApiPolicyAuditReport
 import com.aesoltec.afrowebserv.data.security.assessment.AuditScopePolicy
 import com.aesoltec.afrowebserv.data.security.assessment.AuthPolicyAuditReport
+import com.aesoltec.afrowebserv.data.security.assessment.BackupAndCryptoPolicyAuditor
+import com.aesoltec.afrowebserv.data.security.assessment.BackupCryptoAuditReport
+import com.aesoltec.afrowebserv.data.security.assessment.CiCdAuditReport
+import com.aesoltec.afrowebserv.data.security.assessment.CiCdPipelinePolicyAuditor
 import com.aesoltec.afrowebserv.data.security.assessment.CheckStatus
 import com.aesoltec.afrowebserv.data.security.assessment.CloudIamAuditReport
 import com.aesoltec.afrowebserv.data.security.assessment.CloudIamPolicyAuditor
+import com.aesoltec.afrowebserv.data.security.assessment.CommandAndDeserSastAuditor
 import com.aesoltec.afrowebserv.data.security.assessment.ComplianceCheckItem
 import com.aesoltec.afrowebserv.data.security.assessment.ComplianceChecklistEngine
 import com.aesoltec.afrowebserv.data.security.assessment.ComplianceScoreSummary
@@ -31,6 +39,8 @@ import com.aesoltec.afrowebserv.data.security.assessment.DatabasePolicyAuditRepo
 import com.aesoltec.afrowebserv.data.security.assessment.DiagnosticSocketEngine
 import com.aesoltec.afrowebserv.data.security.assessment.DnsEmailAuditReport
 import com.aesoltec.afrowebserv.data.security.assessment.DnsEmailSecurityAuditor
+import com.aesoltec.afrowebserv.data.security.assessment.DnsServerAuditReport
+import com.aesoltec.afrowebserv.data.security.assessment.DnsServerPolicyAuditor
 import com.aesoltec.afrowebserv.data.security.assessment.ExposureAssessmentReport
 import com.aesoltec.afrowebserv.data.security.assessment.FindingSeverity
 import com.aesoltec.afrowebserv.data.security.assessment.FirewallPolicyAuditReport
@@ -49,10 +59,13 @@ import com.aesoltec.afrowebserv.data.security.assessment.PassiveDnsReconEngine
 import com.aesoltec.afrowebserv.data.security.assessment.PassiveDnsReconReport
 import com.aesoltec.afrowebserv.data.security.assessment.PasswordAnalysisResult
 import com.aesoltec.afrowebserv.data.security.assessment.PasswordStrengthEngine
+import com.aesoltec.afrowebserv.data.security.assessment.PathAndSsrfSastAuditor
 import com.aesoltec.afrowebserv.data.security.assessment.PcapInspectorEngine
 import com.aesoltec.afrowebserv.data.security.assessment.PcapSummaryReport
 import com.aesoltec.afrowebserv.data.security.assessment.RemoteAuditJobClient
 import com.aesoltec.afrowebserv.data.security.assessment.RemoteWorkerConfig
+import com.aesoltec.afrowebserv.data.security.assessment.ReverseProxyAuditReport
+import com.aesoltec.afrowebserv.data.security.assessment.ReverseProxyConfigAuditor
 import com.aesoltec.afrowebserv.data.security.assessment.SarifAndReportExporter
 import com.aesoltec.afrowebserv.data.security.assessment.SbomAndDependencyRiskAuditor
 import com.aesoltec.afrowebserv.data.security.assessment.SbomRiskAuditReport
@@ -66,17 +79,24 @@ import com.aesoltec.afrowebserv.data.security.assessment.SecurityPostureScorer
 import com.aesoltec.afrowebserv.data.security.assessment.ServiceExposureEngine
 import com.aesoltec.afrowebserv.data.security.assessment.SocketExchangeResult
 import com.aesoltec.afrowebserv.data.security.assessment.SocketProto
+import com.aesoltec.afrowebserv.data.security.assessment.SqlCodePolicyAuditor
+import com.aesoltec.afrowebserv.data.security.assessment.SqlPolicyAuditReport
 import com.aesoltec.afrowebserv.data.security.assessment.SshAndAuthPolicyAuditor
+import com.aesoltec.afrowebserv.data.security.assessment.SshAndVpnConfigAuditor
+import com.aesoltec.afrowebserv.data.security.assessment.SshVpnAuditReport
 import com.aesoltec.afrowebserv.data.security.assessment.SyslogAndAuthLogAnomalyAuditor
 import com.aesoltec.afrowebserv.data.security.assessment.LogAuditSummaryReport
 import com.aesoltec.afrowebserv.data.security.assessment.TlsCertificateAuditReport
 import com.aesoltec.afrowebserv.data.security.assessment.TlsCertificateFileAuditor
 import com.aesoltec.afrowebserv.data.security.assessment.UniversalCorrelationRunState
 import com.aesoltec.afrowebserv.data.security.assessment.UniversalPostureCorrelationEngine
+import com.aesoltec.afrowebserv.data.security.assessment.WebAppConfigAuditReport
+import com.aesoltec.afrowebserv.data.security.assessment.WebAppConfigPolicyAuditor
 import com.aesoltec.afrowebserv.data.security.assessment.WebSurfaceHygieneAuditor
 import com.aesoltec.afrowebserv.data.security.assessment.WebSurfaceHygieneReport
 import com.aesoltec.afrowebserv.data.security.assessment.WifiLanPolicyReport
 import com.aesoltec.afrowebserv.data.security.assessment.WifiSecurityPolicyAuditor
+import com.aesoltec.afrowebserv.data.security.assessment.XssAndTemplateSastAuditor
 import com.aesoltec.afrowebserv.data.storage.AfroLocalDatabase
 import com.aesoltec.afrowebserv.data.storage.AuditScopeEntity
 import com.aesoltec.afrowebserv.data.storage.IpScanSessionWithHosts
@@ -202,6 +222,26 @@ data class SecurityAssessmentUiState(
     val sbomAuditReport: SbomRiskAuditReport? = null,
     val logAuditInput: String = "",
     val logAuditReport: LogAuditSummaryReport? = null,
+    // Lot défensif universel 5 (DEF-26..DEF-29)
+    val reverseProxyConfigInput: String = "",
+    val reverseProxyAuditReport: ReverseProxyAuditReport? = null,
+    val sshVpnConfigInput: String = "",
+    val sshVpnAuditReport: SshVpnAuditReport? = null,
+    val dnsServerConfigInput: String = "",
+    val dnsServerAuditReport: DnsServerAuditReport? = null,
+    val ciCdConfigInput: String = "",
+    val ciCdAuditReport: CiCdAuditReport? = null,
+    // Lot défensif universel 6 (DEF-30..DEF-33)
+    val adGpoInput: String = "",
+    val adGpoAuditReport: AdGpoAuditReport? = null,
+    val sqlCodeInput: String = "",
+    val sqlCodeAuditReport: SqlPolicyAuditReport? = null,
+    val webAppConfigInput: String = "",
+    val webAppConfigAuditReport: WebAppConfigAuditReport? = null,
+    val backupScriptInput: String = "",
+    val backupCryptoAuditReport: BackupCryptoAuditReport? = null,
+    // Lot défensif universel 7 (DEF-34..DEF-37 : SAST hors-ligne)
+    val sastBatchSeven: SastBatchSevenState = SastBatchSevenState(),
     val statusBanner: String? = null
 ) {
     val activeScopePolicy: AuditScopePolicy?
@@ -1763,6 +1803,395 @@ class SecurityAssessmentViewModel(application: Application) : AndroidViewModel(a
                     logAuditInput = content,
                     logAuditReport = report,
                     statusBanner = "Logs importés : ${report.findings.size} anomalie(s) détectée(s)."
+                )
+            }
+        }
+    }
+
+    // --- DEF-26 : Auditeur hors-ligne Reverse Proxy (NGINX / Apache / Caddy) ---
+    fun updateReverseProxyConfigInput(text: String) {
+        _uiState.update { it.copy(reverseProxyConfigInput = text) }
+    }
+
+    fun analyzeReverseProxyConfig() {
+        val raw = _uiState.value.reverseProxyConfigInput
+        if (raw.isBlank()) {
+            _uiState.update { it.copy(statusBanner = "Collez ou importez un fichier nginx.conf, apache2.conf ou Caddyfile.") }
+            return
+        }
+        val report = ReverseProxyConfigAuditor.analyzeConfig(raw)
+        _uiState.update {
+            it.copy(
+                reverseProxyAuditReport = report,
+                statusBanner = "Audit ${report.detectedServer} : score ${report.score}/100 (${report.findings.size} alerte(s))."
+            )
+        }
+    }
+
+    fun loadReverseProxyConfigFromUri(uri: Uri) {
+        readSafTextFile(uri, maxChars = 256 * 1024) { content ->
+            val report = ReverseProxyConfigAuditor.analyzeConfig(content)
+            _uiState.update {
+                it.copy(
+                    reverseProxyConfigInput = content,
+                    reverseProxyAuditReport = report,
+                    statusBanner = "Config importée (${report.detectedServer}) : score ${report.score}/100."
+                )
+            }
+        }
+    }
+
+    // --- DEF-27 : Auditeur hors-ligne SSH / WireGuard / OpenVPN ---
+    fun updateSshVpnConfigInput(text: String) {
+        _uiState.update { it.copy(sshVpnConfigInput = text) }
+    }
+
+    fun analyzeSshVpnConfig() {
+        val raw = _uiState.value.sshVpnConfigInput
+        if (raw.isBlank()) {
+            _uiState.update { it.copy(statusBanner = "Collez ou importez un sshd_config, wg0.conf ou fichier .ovpn.") }
+            return
+        }
+        val report = SshAndVpnConfigAuditor.analyzeConfig(raw)
+        _uiState.update {
+            it.copy(
+                sshVpnAuditReport = report,
+                statusBanner = "Audit ${report.detectedFormat} : score ${report.score}/100 (${report.findings.size} alerte(s))."
+            )
+        }
+    }
+
+    fun loadSshVpnConfigFromUri(uri: Uri) {
+        readSafTextFile(uri, maxChars = 256 * 1024) { content ->
+            val report = SshAndVpnConfigAuditor.analyzeConfig(content)
+            _uiState.update {
+                it.copy(
+                    sshVpnConfigInput = content,
+                    sshVpnAuditReport = report,
+                    statusBanner = "Config importée (${report.detectedFormat}) : score ${report.score}/100."
+                )
+            }
+        }
+    }
+
+    // --- DEF-28 : Auditeur hors-ligne Serveur DNS (BIND / Unbound / MikroTik) ---
+    fun updateDnsServerConfigInput(text: String) {
+        _uiState.update { it.copy(dnsServerConfigInput = text) }
+    }
+
+    fun analyzeDnsServerConfig() {
+        val raw = _uiState.value.dnsServerConfigInput
+        if (raw.isBlank()) {
+            _uiState.update { it.copy(statusBanner = "Collez ou importez named.conf, unbound.conf ou export /ip dns.") }
+            return
+        }
+        val report = DnsServerPolicyAuditor.analyzeConfig(raw)
+        _uiState.update {
+            it.copy(
+                dnsServerAuditReport = report,
+                statusBanner = "Audit ${report.detectedServer} : score ${report.score}/100 (${report.findings.size} alerte(s))."
+            )
+        }
+    }
+
+    fun loadDnsServerConfigFromUri(uri: Uri) {
+        readSafTextFile(uri, maxChars = 256 * 1024) { content ->
+            val report = DnsServerPolicyAuditor.analyzeConfig(content)
+            _uiState.update {
+                it.copy(
+                    dnsServerConfigInput = content,
+                    dnsServerAuditReport = report,
+                    statusBanner = "Config DNS importée (${report.detectedServer}) : score ${report.score}/100."
+                )
+            }
+        }
+    }
+
+    // --- DEF-29 : Auditeur hors-ligne Pipelines CI/CD ---
+    fun updateCiCdConfigInput(text: String) {
+        _uiState.update { it.copy(ciCdConfigInput = text) }
+    }
+
+    fun analyzeCiCdConfig() {
+        val raw = _uiState.value.ciCdConfigInput
+        if (raw.isBlank()) {
+            _uiState.update { it.copy(statusBanner = "Collez ou importez un workflow GitHub Actions, GitLab CI ou Jenkinsfile.") }
+            return
+        }
+        val report = CiCdPipelinePolicyAuditor.analyzePipeline(raw)
+        _uiState.update {
+            it.copy(
+                ciCdAuditReport = report,
+                statusBanner = "Audit ${report.detectedPlatform} : score ${report.score}/100 (${report.findings.size} alerte(s))."
+            )
+        }
+    }
+
+    fun loadCiCdConfigFromUri(uri: Uri) {
+        readSafTextFile(uri, maxChars = 256 * 1024) { content ->
+            val report = CiCdPipelinePolicyAuditor.analyzePipeline(content)
+            _uiState.update {
+                it.copy(
+                    ciCdConfigInput = content,
+                    ciCdAuditReport = report,
+                    statusBanner = "Pipeline importé (${report.detectedPlatform}) : score ${report.score}/100."
+                )
+            }
+        }
+    }
+
+    // --- DEF-30 : Auditeur hors-ligne Active Directory & GPO ---
+    fun updateAdGpoInput(text: String) {
+        _uiState.update { it.copy(adGpoInput = text) }
+    }
+
+    fun analyzeAdGpo() {
+        val raw = _uiState.value.adGpoInput
+        if (raw.isBlank()) {
+            _uiState.update { it.copy(statusBanner = "Collez ou importez un export secedit, GPO ou rapport PowerShell.") }
+            return
+        }
+        val report = ActiveDirectoryGpoAuditor.analyzeExport(raw)
+        _uiState.update {
+            it.copy(
+                adGpoAuditReport = report,
+                statusBanner = "Audit AD / GPO : score ${report.score}/100 (${report.findings.size} écart(s))."
+            )
+        }
+    }
+
+    fun loadAdGpoFromUri(uri: Uri) {
+        readSafTextFile(uri, maxChars = 256 * 1024) { content ->
+            val report = ActiveDirectoryGpoAuditor.analyzeExport(content)
+            _uiState.update {
+                it.copy(
+                    adGpoInput = content,
+                    adGpoAuditReport = report,
+                    statusBanner = "Export AD / GPO importé : score ${report.score}/100."
+                )
+            }
+        }
+    }
+
+    // --- DEF-31 : Revue statique SQL & Privilèges (SAST défensif) ---
+    fun updateSqlCodeInput(text: String) {
+        _uiState.update { it.copy(sqlCodeInput = text) }
+    }
+
+    fun analyzeSqlCode() {
+        val raw = _uiState.value.sqlCodeInput
+        if (raw.isBlank()) {
+            _uiState.update { it.copy(statusBanner = "Collez ou importez un fichier .sql ou extrait de requête.") }
+            return
+        }
+        val report = SqlCodePolicyAuditor.analyzeSnippet(raw)
+        _uiState.update {
+            it.copy(
+                sqlCodeAuditReport = report,
+                statusBanner = "Revue SQL : score ${report.score}/100 (${report.findings.size} risque(s))."
+            )
+        }
+    }
+
+    fun loadSqlCodeFromUri(uri: Uri) {
+        readSafTextFile(uri, maxChars = 256 * 1024) { content ->
+            val report = SqlCodePolicyAuditor.analyzeSnippet(content)
+            _uiState.update {
+                it.copy(
+                    sqlCodeInput = content,
+                    sqlCodeAuditReport = report,
+                    statusBanner = "Script SQL importé : score ${report.score}/100."
+                )
+            }
+        }
+    }
+
+    // --- DEF-32 : Auditeur hors-ligne Config Web (php.ini / web.config / CSP) ---
+    fun updateWebAppConfigInput(text: String) {
+        _uiState.update { it.copy(webAppConfigInput = text) }
+    }
+
+    fun analyzeWebAppConfig() {
+        val raw = _uiState.value.webAppConfigInput
+        if (raw.isBlank()) {
+            _uiState.update { it.copy(statusBanner = "Collez ou importez php.ini, web.config, settings.py ou politique CSP.") }
+            return
+        }
+        val report = WebAppConfigPolicyAuditor.analyzeConfig(raw)
+        _uiState.update {
+            it.copy(
+                webAppConfigAuditReport = report,
+                statusBanner = "Audit ${report.detectedStack} : score ${report.score}/100 (${report.findings.size} alerte(s))."
+            )
+        }
+    }
+
+    fun loadWebAppConfigFromUri(uri: Uri) {
+        readSafTextFile(uri, maxChars = 256 * 1024) { content ->
+            val report = WebAppConfigPolicyAuditor.analyzeConfig(content)
+            _uiState.update {
+                it.copy(
+                    webAppConfigInput = content,
+                    webAppConfigAuditReport = report,
+                    statusBanner = "Config web importée (${report.detectedStack}) : score ${report.score}/100."
+                )
+            }
+        }
+    }
+
+    // --- DEF-33 : Auditeur hors-ligne Scripts de Sauvegarde & Chiffrement BDD ---
+    fun updateBackupScriptInput(text: String) {
+        _uiState.update { it.copy(backupScriptInput = text) }
+    }
+
+    fun analyzeBackupScript() {
+        val raw = _uiState.value.backupScriptInput
+        if (raw.isBlank()) {
+            _uiState.update { it.copy(statusBanner = "Collez ou importez un script de sauvegarde BDD (shell/cron).") }
+            return
+        }
+        val report = BackupAndCryptoPolicyAuditor.analyzeScript(raw)
+        _uiState.update {
+            it.copy(
+                backupCryptoAuditReport = report,
+                statusBanner = "Audit sauvegardes : score ${report.score}/100 (${report.findings.size} écart(s))."
+            )
+        }
+    }
+
+    fun loadBackupScriptFromUri(uri: Uri) {
+        readSafTextFile(uri, maxChars = 256 * 1024) { content ->
+            val report = BackupAndCryptoPolicyAuditor.analyzeScript(content)
+            _uiState.update {
+                it.copy(
+                    backupScriptInput = content,
+                    backupCryptoAuditReport = report,
+                    statusBanner = "Script importé : score ${report.score}/100."
+                )
+            }
+        }
+    }
+
+    // --- DEF-34..DEF-37 : Analyse statique SAST hors-ligne (IDOR, XSS, SSRF/Path, Shell/Deser) ---
+    fun updateSastAccessControlInput(text: String) {
+        _uiState.update { it.copy(sastBatchSeven = it.sastBatchSeven.copy(accessControlInput = text)) }
+    }
+
+    fun analyzeSastAccessControl() {
+        val raw = _uiState.value.sastBatchSeven.accessControlInput
+        if (raw.isBlank()) {
+            _uiState.update { it.copy(statusBanner = "Collez ou importez un extrait de contrôleur / route API.") }
+            return
+        }
+        val report = AccessControlSastAuditor.analyzeCode(raw)
+        _uiState.update {
+            it.copy(
+                sastBatchSeven = it.sastBatchSeven.copy(accessControlReport = report),
+                statusBanner = "SAST Accès / IDOR : score ${report.score}/100 (${report.findings.size} alerte(s))."
+            )
+        }
+    }
+
+    fun loadSastAccessControlFromUri(uri: Uri) {
+        readSafTextFile(uri, maxChars = 256 * 1024) { content ->
+            val report = AccessControlSastAuditor.analyzeCode(content)
+            _uiState.update {
+                it.copy(
+                    sastBatchSeven = it.sastBatchSeven.copy(accessControlInput = content, accessControlReport = report),
+                    statusBanner = "Code importé (SAST IDOR) : score ${report.score}/100."
+                )
+            }
+        }
+    }
+
+    fun updateSastXssInput(text: String) {
+        _uiState.update { it.copy(sastBatchSeven = it.sastBatchSeven.copy(xssCodeInput = text)) }
+    }
+
+    fun analyzeSastXss() {
+        val raw = _uiState.value.sastBatchSeven.xssCodeInput
+        if (raw.isBlank()) {
+            _uiState.update { it.copy(statusBanner = "Collez ou importez un extrait JS/React/PHP/Template.") }
+            return
+        }
+        val report = XssAndTemplateSastAuditor.analyzeCode(raw)
+        _uiState.update {
+            it.copy(
+                sastBatchSeven = it.sastBatchSeven.copy(xssReport = report),
+                statusBanner = "SAST Sorties / XSS : score ${report.score}/100 (${report.findings.size} alerte(s))."
+            )
+        }
+    }
+
+    fun loadSastXssFromUri(uri: Uri) {
+        readSafTextFile(uri, maxChars = 256 * 1024) { content ->
+            val report = XssAndTemplateSastAuditor.analyzeCode(content)
+            _uiState.update {
+                it.copy(
+                    sastBatchSeven = it.sastBatchSeven.copy(xssCodeInput = content, xssReport = report),
+                    statusBanner = "Code importé (SAST XSS) : score ${report.score}/100."
+                )
+            }
+        }
+    }
+
+    fun updateSastPathSsrfInput(text: String) {
+        _uiState.update { it.copy(sastBatchSeven = it.sastBatchSeven.copy(pathSsrfInput = text)) }
+    }
+
+    fun analyzeSastPathSsrf() {
+        val raw = _uiState.value.sastBatchSeven.pathSsrfInput
+        if (raw.isBlank()) {
+            _uiState.update { it.copy(statusBanner = "Collez ou importez un extrait I/O fichier, fetch HTTP ou parseur XML.") }
+            return
+        }
+        val report = PathAndSsrfSastAuditor.analyzeCode(raw)
+        _uiState.update {
+            it.copy(
+                sastBatchSeven = it.sastBatchSeven.copy(pathSsrfReport = report),
+                statusBanner = "SAST Path / SSRF / XML : score ${report.score}/100 (${report.findings.size} alerte(s))."
+            )
+        }
+    }
+
+    fun loadSastPathSsrfFromUri(uri: Uri) {
+        readSafTextFile(uri, maxChars = 256 * 1024) { content ->
+            val report = PathAndSsrfSastAuditor.analyzeCode(content)
+            _uiState.update {
+                it.copy(
+                    sastBatchSeven = it.sastBatchSeven.copy(pathSsrfInput = content, pathSsrfReport = report),
+                    statusBanner = "Code importé (SAST Path/SSRF) : score ${report.score}/100."
+                )
+            }
+        }
+    }
+
+    fun updateSastCmdDeserInput(text: String) {
+        _uiState.update { it.copy(sastBatchSeven = it.sastBatchSeven.copy(cmdDeserInput = text)) }
+    }
+
+    fun analyzeSastCmdDeser() {
+        val raw = _uiState.value.sastBatchSeven.cmdDeserInput
+        if (raw.isBlank()) {
+            _uiState.update { it.copy(statusBanner = "Collez ou importez un extrait backend (exec, unserialize, pickle, yaml).") }
+            return
+        }
+        val report = CommandAndDeserSastAuditor.analyzeCode(raw)
+        _uiState.update {
+            it.copy(
+                sastBatchSeven = it.sastBatchSeven.copy(cmdDeserReport = report),
+                statusBanner = "SAST Shell / Désér. : score ${report.score}/100 (${report.findings.size} alerte(s))."
+            )
+        }
+    }
+
+    fun loadSastCmdDeserFromUri(uri: Uri) {
+        readSafTextFile(uri, maxChars = 256 * 1024) { content ->
+            val report = CommandAndDeserSastAuditor.analyzeCode(content)
+            _uiState.update {
+                it.copy(
+                    sastBatchSeven = it.sastBatchSeven.copy(cmdDeserInput = content, cmdDeserReport = report),
+                    statusBanner = "Code importé (SAST Shell/Désér.) : score ${report.score}/100."
                 )
             }
         }
