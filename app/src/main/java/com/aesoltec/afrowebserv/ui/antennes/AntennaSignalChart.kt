@@ -51,6 +51,7 @@ import com.aesoltec.afrowebserv.ui.theme.AfroOutline
 import com.aesoltec.afrowebserv.ui.theme.AfroTextInk
 import com.aesoltec.afrowebserv.ui.theme.AfroTextMuted
 import com.aesoltec.afrowebserv.ui.theme.JetBrainsMonoFontFamily
+import com.aesoltec.afrowebserv.ui.theme.LocalAfroPalette
 import kotlin.math.abs
 import kotlin.math.roundToInt
 
@@ -99,10 +100,12 @@ fun RealTimeSignalStrengthChart(
         }
     }
 
+    val palette = LocalAfroPalette.current
+
     Card(
         shape = RoundedCornerShape(18.dp),
-        colors = CardDefaults.cardColors(containerColor = Color.White),
-        border = BorderStroke(1.dp, AfroOutline),
+        colors = CardDefaults.cardColors(containerColor = palette.surface),
+        border = BorderStroke(palette.cardBorderWidth, if (palette.isAmoledSunlight) palette.primary else palette.outline),
         modifier = modifier
             .fillMaxWidth()
             .testTag("realtime_signal_canvas_card")
@@ -121,13 +124,13 @@ fun RealTimeSignalStrengthChart(
                         text = "Oscilloscope Signal RF Temps Réel",
                         style = MaterialTheme.typography.titleMedium,
                         fontWeight = FontWeight.Bold,
-                        color = AfroTextInk
+                        color = palette.textInk
                     )
                     Text(
                         text = "${samples.size}/60 échantillons · Seuil cible $targetThresholdDbm dBm",
                         style = MaterialTheme.typography.labelSmall,
                         fontFamily = JetBrainsMonoFontFamily,
-                        color = AfroTextMuted
+                        color = palette.textMuted
                     )
                 }
 

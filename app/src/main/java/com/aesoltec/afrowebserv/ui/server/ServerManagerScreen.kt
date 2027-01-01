@@ -123,13 +123,15 @@ fun ServerManagerScreen(
         }
     }
 
-    BackHandler {
+    val navigateUpOrBack: () -> Unit = {
         if (currentDir.canonicalPath != htdocsRoot.canonicalPath) {
             currentDir = currentDir.parentFile ?: htdocsRoot
         } else {
             onNavigateBack()
         }
     }
+
+    BackHandler(onBack = navigateUpOrBack)
 
     Scaffold(
         modifier = modifier.fillMaxSize().testTag("server_manager_screen"),
@@ -148,7 +150,7 @@ fun ServerManagerScreen(
                     }
                 },
                 navigationIcon = {
-                    IconButton(onClick = onNavigateBack) {
+                    IconButton(onClick = navigateUpOrBack) {
                         Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Retour", tint = Color.White)
                     }
                 },

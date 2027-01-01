@@ -37,8 +37,9 @@ import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.CloudDone
 import androidx.compose.material.icons.filled.CloudQueue
 import androidx.compose.material.icons.filled.CloudSync
+import androidx.compose.material.icons.automirrored.filled.OpenInNew
+import androidx.compose.material.icons.filled.CloudUpload
 import androidx.compose.material.icons.filled.ErrorOutline
-import androidx.compose.material.icons.filled.OpenInNew
 import androidx.compose.material.icons.filled.SaveAlt
 import androidx.compose.material.icons.filled.Wifi
 import androidx.compose.material.icons.filled.WifiOff
@@ -88,7 +89,9 @@ import com.aesoltec.afrowebserv.ui.theme.AfroSuccess
 import com.aesoltec.afrowebserv.ui.theme.AfroSuccessContainer
 import com.aesoltec.afrowebserv.ui.theme.AfroTextInk
 import com.aesoltec.afrowebserv.ui.theme.AfroTextMuted
+import com.aesoltec.afrowebserv.data.telemetry.FieldWebhookConfigStore
 import com.aesoltec.afrowebserv.ui.theme.JetBrainsMonoFontFamily
+import com.aesoltec.afrowebserv.ui.theme.LocalAfroPalette
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -186,23 +189,28 @@ fun RoomSyncStatusCard(
 
     val progressFraction = if (totalCount == 0) 1f else (syncedCount.toFloat() / totalCount).coerceIn(0f, 1f)
 
+    val palette = LocalAfroPalette.current
+    var showWebhookDialog by remember { mutableStateOf(false) }
+    val webhookConfigured = remember(showWebhookDialog) { FieldWebhookConfigStore.load(context).isConfigured }
+
     val cardBg = when {
-        isExporting -> AfroInfoContainer
-        pendingCount > 0 -> AfroGoldContainer.copy(alpha = 0.55f)
-        totalCount == 0 -> Color.White
-        else -> AfroGreenContainer.copy(alpha = 0.45f)
+        palette.isAmoledSunlight -> palette.surface
+        isExporting -> palette.infoContainer
+        pendingCount > 0 -> palette.secondaryContainer.copy(alpha = 0.55f)
+        totalCount == 0 -> palette.surface
+        else -> palette.primaryContainer.copy(alpha = 0.45f)
     }
 
     val cardBorder = when {
-        isExporting -> AfroInfo
-        pendingCount > 0 -> AfroGoldDark
-        else -> AfroOutline
+        isExporting -> palette.info
+        pendingCount > 0 -> palette.secondary
+        else -> palette.outline
     }
 
     Card(
         shape = RoundedCornerShape(18.dp),
         colors = CardDefaults.cardColors(containerColor = cardBg),
-        border = BorderStroke(1.dp, cardBorder),
+        border = BorderStroke(palette.cardBorderWidth, cardBorder),
         modifier = modifier
             .fillMaxWidth()
             .testTag("room_sync_status_card")
@@ -450,20 +458,52 @@ fun RoomSyncStatusCard(
 
                 OutlinedButton(
                     onClick = onOpenJournal,
-                    colors = ButtonDefaults.outlinedButtonColors(contentColor = AfroGreenPrimary),
-                    border = BorderStroke(1.dp, AfroGreenPrimary),
+                    colors = ButtonDefaults.outlinedButtonColors(contentColor = palette.primary),
+                    border = BorderStroke(1.dp, palette.primary),
                     shape = RoundedCornerShape(12.dp),
                     modifier = Modifier
                         .weight(1f)
                         .height(48.dp)
                         .testTag("btn_room_sync_view_log")
                 ) {
-                    Icon(Icons.Default.OpenInNew, contentDescription = null, modifier = Modifier.size(16.dp))
+                    Icon(Icons.AutoMirrored.Filled.OpenInNew, contentDescription = null, modifier = Modifier.size(16.dp))
                     Spacer(modifier = Modifier.width(6.dp))
                     Text("Journal", fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
                 }
             }
+
+            OutlinedButton(
+                onClick = { showWebhookDialog = true },
+                colors = ButtonDefaults.outlinedButtonColors(
+                    contentColor = if (webhookConfigured) palette.primary else palette.textInk
+                ),
+                border = BorderStroke(1.dp, if (webhookConfigured) palette.primary else palette.outline),
+                shape = RoundedCornerShape(12.dp),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(48.dp)
+                    .testTag("btn_room_sync_webhook")
+            ) {
+                Icon(Icons.Default.CloudUpload, contentDescription = null, modifier = Modifier.size(16.dp))
+                Spacer(modifier = Modifier.width(6.dp))
+                Text(
+                    text = if (webhookConfigured) "Webhook HTTPS (HMAC actif)" else "Configurer Webhook HTTPS (HMAC-SHA256)",
+                    fontSize = 12.sp,
+                    fontWeight = FontWeight.SemiBold
+                )
+            }
         }
+    }
+
+    if (showWebhookDialog) {
+        WebhookSyncConfigDialog(
+            pendingCount = pendingCount,
+            onDismiss = { showWebhookDialog = false },
+            onSyncResultMessage = { msg, isErr ->
+                feedbackMessage = msg
+                feedbackIsError = isErr
+            }
+        )
     }
 }
 

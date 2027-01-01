@@ -679,34 +679,34 @@ Les fonctionnalités actuelles couvrent déjà Mikhmon local, l’API RouterOS, 
 | `SEC-06` | Sécurité | `[x]` Terminé | 2026-12-30 | Vérifié OK — validation IPv4/IPv6 stricte RFC 4291 dans `NetsUtil.kt` |
 | `SEC-07` | Sécurité | `[~]` Partiel | 2026-12-30 | Ancres `system` OK mais `base-config cleartextTrafficPermitted="true"` (`AUDIT-08`) |
 | `PLAY-01` | Google Play | `[x]` Terminé | 2026-12-30 | Vérifié OK — permissions restreintes retirées du Manifeste |
-| `PLAY-02` | Google Play/APK | `[ ]` À faire | — | `libmactelnet.so` (~4,3 Mo) présent + ELF 16 Ko `libphp.so` à vérifier via NDK |
-| `PLAY-03` | Build Release | `[ ]` À faire | — | Activer R8 (`isMinifyEnabled` / `isShrinkResources`) |
+| `PLAY-02` | Google Play/APK | `[x]` Terminé | 2026-12-31 | `libmactelnet.so` supprimés (-4,19 Mo) + crédit retiré de `MoreScreens.kt` ; audit ELF confirme `libphp.so` `PT_LOAD p_align=0x10000` (64 Ko ≥ 16 Ko) |
+| `PLAY-03` | Build Release | `[~]` Partiel | 2026-12-31 | `proguard-rules.pro` créé + `isMinifyEnabled`/`isShrinkResources = true` sur `release` (`minifyReleaseWithR8` exécuté ; `lintVitalAnalyzeRelease` expiré par mémoire conteneur 512 Mo Metaspace) |
 | `PLAY-04` | Widget | `[x]` Terminé | 2026-12-30 | URL dynamique + `goAsync()` sur `Dispatchers.IO` (`AUDIT-05`) |
-| `ARCH-01` | Architecture | `[ ]` À faire | — | Découper `LocalMikhmonServer.kt` (2 051 l.) |
-| `ARCH-02` | Architecture | `[ ]` À faire | — | Extraire `AfroNavGraph` & supprimer `activeDashboardVm` |
-| `ARCH-03` | Architecture | `[ ]` À faire | — | Modulariser les fichiers > 1 000 l. (`ScannerScreen`, `DhcpTopologyMap`, `SnmpMonitorScreen`) |
+| `ARCH-01` | Architecture | `[x]` Terminé | 2027-01-01 | `LocalMikhmonServer.kt` (2 074 → 425 l.) découpé en `PhpRuntimeManager` (269 l.), `EmbeddedHttpServer` (334 l.), `MikhmonFallbackRouter` (440 l.), `MikhmonFallbackRenderer` (432 l.) et `MikhmonFallbackTabBodies` (330 l.) |
+| `ARCH-02` | Architecture | `[x]` Terminé | 2027-01-01 | `MainActivity.kt` (1 221 → 373 l.), `AfroRoutes`/`AfroNavShell`/`AfroPrimaryDestinations`/`AfroToolDestinations` extraits, `activeDashboardVm` supprimé, `tabBackStack` persistant (`rememberSaveable`) |
+| `ARCH-03` | Architecture | `[~]` Partiel | 2026-12-31 | `HomeScreen.kt` (2 052 → 700 l.) et `MultiWanScreen.kt` (1 863 → 499 l.) découpés en 10 fichiers ; restants : `AntennaAlignmentScreen`, `ScannerScreen`, `SpeedTestScreen`, `AfroBoxScreen`, `SnmpMonitorScreen`, `DhcpTopologyMap` et moteurs |
 | `ARCH-04` | Tests | `[x]` Terminé | 2026-12-30 | Vérifié OK — **45/45 tests JUnit 4 verts** (+5 `SecurityAssessmentEngineTest`) |
 | `ARCH-05` | Architecture/Tests | `[ ]` À faire | — | Worker sync Room HTTPS + `exportSchema=true` + tests Robolectric |
 | `INNOV-01` | Innovation | `[x]` Terminé | 2026-12-30 | Gestionnaire ESC/POS Bluetooth SPP & USB OTG (`58/80 mm`), QR Code `GS ( k`, tickets réseau & rapports scan IP Room |
-| `INNOV-02` | Innovation | `[~]` Partiel | 2026-12-30 | PDF de `mission.md` livré (`MissionPdfReportGenerator`), mais PV site réel + `.rsc` manquent (`INNOV-13`) |
+| `INNOV-02` | Innovation | `[x]` Terminé | 2027-01-01 | PDF de `mission.md` + PV de réception chantier réel (`INNOV-13` : PDF A4 + `.zip` HTML/JSON/CSV/`.rsc` SHA-256) |
 | `INNOV-03` | Innovation | `[ ]` À faire | — | Éditeur visuel de portail captif pour déploiement site |
-| `INNOV-04` | Innovation | `[ ]` À faire | — | Diff `.rsc` + Safe Mode / Auto-Rollback |
+| `INNOV-04` | Innovation | `[x]` Terminé | 2027-01-01 | `SafeModeRollbackGuard` (+3 min + confirmation disarm) dans `ScriptRunnerScreen` + diff `.rsc` existant (`BackupsTerminalScreen`) + 3 tests JUnit 4 |
 | `INNOV-05` | Innovation | `[x]` Terminé | 2026-12-30 | Vérifié OK — garde pare-feu port 53 WAN avant DNS relais + MSS clamp idempotent (`AUDIT-08`) |
-| `INNOV-06` | Innovation | `[ ]` À faire | — | Pointage d’antennes capteurs + calcul Fresnel |
+| `INNOV-06` | Innovation | `[x]` Terminé | 2026-12-31 | Pointage d'antennes PtP/PtMP multi-marques (`PtPLinkCalculator`, `PtPCompassAndCalculatorCard`, boussole capteurs + Fresnel + PDF client) |
 | `INNOV-07` | Innovation | `[x]` Terminé | 2026-12-31 | Carte DHCP + Wi-Fi + `SnmpMonitorScreen` (MIB-II/IF-MIB/HC 64b) + profils OID radio multi-marques (`INNOV-18`) |
 | `INNOV-08` | Innovation | `[x]` Terminé | 2026-12-30 | Vérifié OK — export JSON SAF réel, `NetworkCallback` & `48.dp` (`AUDIT-10`) |
 | `INNOV-09` | Innovation | `[x]` Terminé | 2026-12-30 | Vérifié OK — axe Y recalibré, mémoïsation, TalkBack & état vide (`AUDIT-07`) |
 | `INNOV-10` | Innovation | `[ ]` À faire | — | Fiche Site & transfert chiffré `.afrosite` / QR entre techniciens |
 | `INNOV-11` | Innovation | `[ ]` À faire | — | Corrélation RF ↔ latence/pertes ICMP sur oscilloscope + snapshot PNG |
 | `INNOV-12` | Innovation | `[ ]` À faire | — | Assistant 1-clic d'activation `api-ssl` (8729) & épinglage certificat |
-| `INNOV-13` | Innovation | `[ ]` À faire | — | Vrai PV de réception chantier par site (PDF + `.rsc` `.zip`) |
-| `INNOV-14` | Innovation | `[ ]` À faire | — | Synchronisation réelle Webhook HTTPS signée HMAC pour `FieldLogDatabase` |
+| `INNOV-13` | Innovation | `[x]` Terminé | 2027-01-01 | `PrintHtmlHelper` + `SiteHandoverReportGenerator` (PV A4 PDF, `.zip` HTML/JSON/CSV/`.rsc` + SHA-256 via `FileProvider`) + `SiteHandoverDialog` dans `FieldLogScreen` (+6 tests JUnit 4) |
+| `INNOV-14` | Innovation | `[x]` Terminé | 2026-12-31 | Synchronisation réelle Webhook HTTPS signée HMAC-SHA256 (`FieldTelemetryHmacSigner`, `FieldWebhookConfigStore` chiffré Keystore, `FieldTelemetrySyncWorker` WorkManager, `WebhookSyncConfigDialog`) |
 | `INNOV-15` | Innovation | `[x]` Terminé | 2026-12-31 | Logs Room Rogue DHCP / Evil-Twin / dérogations (`SECURITY_EVENT`), clé SSID+BSSID+GW & comparateur Avant/Après (`DhcpSiteDiffEngine`) |
 | `INNOV-16` | Innovation | `[x]` Terminé | 2026-12-31 | Analyseur spectral universel 2,4/5/6 GHz (`WifiChannelAnalyzer`, arches gaussiennes Canvas, DFS/non-DFS, canal optimal) |
 | `INNOV-17` | Innovation | `[x]` Terminé | 2026-12-31 | Alertes seuils SNMP (`SnmpThresholdMonitor`, hystérésis 2 cycles CPU/RAM/saturation/CRC/drops/RSSI/offline) + log Room `FieldLogRepository` |
 | `INNOV-18` | Innovation | `[x]` Terminé | 2026-12-31 | Registre unifié `SnmpVendorProfiles` (Ubiquiti airMAX, Cambium ePMP, Mimosa, OpenWrt, MikroTik) dans `SnmpClient` & `AntennaAlignmentEngine` |
 | `INNOV-19` | Innovation | `[x]` Terminé | 2026-12-30 | Tous les exporteurs CSV (`AntennaAlignment`, `SpeedTest`, `PingHeatmap`, `SubnetPortScanner`, `DiagnosticCsvExporter`, `FieldLogRepository` + précédents) unifiés via `CsvUtils.quote()` |
-| `INNOV-20` | Innovation | `[~]` Partiel | 2026-12-30 | `/system/backup/save` chiffré `aes-sha256` ; chiffrement `.rsc` locaux & rétention restants |
+| `INNOV-20` | Innovation | `[x]` Terminé | 2027-01-01 | `/system/backup/save` `aes-sha256` + chiffrement local `.rsc` (`KeystorePrefsCrypto` `ENC1:`, sans repli clair) + rétention 10 snapshots/routeur + déchiffrement transparent |
 | `AUDIT-01` | Audit/Sécu | `[x]` Terminé | 2026-12-30 | `useTls` explicite sur `NetworkDiagEngine`, `MikroTikScriptEngine`, `RouterSecurityAuditor`, `RouterOsWizardEngine`, `WizardScreen` + `client.close()` + UI `Reset TLS` dans `SecureStorageScreen` |
 | `AUDIT-02` | Audit/Sécu | `[x]` Terminé | 2026-12-30 | Vérifié OK — `lan_guard.php` (`getenv`, blocage 403 chemins sensibles, redirect 302 sans `?token=`) |
 | `AUDIT-03` | Audit/Sécu | `[x]` Terminé | 2026-12-30 | Vérifié OK — `lastDecryptError`, pas de fallback clair, `Boolean` propagé (`AUDIT-17`) |
@@ -726,7 +726,7 @@ Les fonctionnalités actuelles couvrent déjà Mikhmon local, l’API RouterOS, 
 | `AUDIT-17` | Audit/Sécu | `[x]` Terminé | 2026-12-30 | `lan_guard.php` durci, `KeystorePrefsCrypto` sur SNMP prefs & `Boolean` sur `MikhmonRepository` |
 | `AUDIT-18` | Audit/Fiabilité | `[x]` Terminé | 2026-12-30 | `WeakReference<WebView>` `VoucherPrinter`, helpers CIDR `NetsUtil` (0 `removeSuffix("0/24")`), IDs IPv6 SNMP & batch `pollAll()` |
 | `AUDIT-19` | Audit/Traçabilité | `[x]` Terminé | 2026-12-30 | `RouterHealthViewModel:324` corrigé (`useTls`), SNMP & **30/30 tests** documentés |
-| `AUDIT-20` | Audit/Sécu | `[~]` Partiel | 2026-12-30 | `CsvUtils` + `sensitiveKeys`/suffixes étendus + `/system/backup/save` `aes-sha256` ; `.rsc` locaux chiffrés restants |
+| `AUDIT-20` | Audit/Sécu | `[x]` Terminé | 2027-01-01 | `CsvUtils` + `sensitiveKeys`/suffixes étendus + `/system/backup/save` `aes-sha256` + `.rsc` locaux chiffrés `KeystorePrefsCrypto` & rétention |
 | `AUDIT-21` | Audit/Fiabilité | `[x]` Terminé | 2026-12-30 | `try/finally { destroy() }` `traceFromDevice`, garde IP `traceFromRouter`, regex IPv6 & reco `api-ssl` (8729) |
 | `DEF-01` | Sécurité / Diagnostic | `[x]` Terminé | 2026-12-30 | Scanner TCP & bannières limité en débit (`ServiceExposureEngine`) avec garde périmètre |
 | `DEF-02` | Sécurité / Diagnostic | `[x]` Terminé | 2026-12-30 | Inspecteur passif HTTP/TLS, récursion DNS & SNMP lecture seule (`HttpSecurityHeaderAuditor`, `InfraAndTlsAuditEngine`) |
@@ -1125,3 +1125,143 @@ Les fonctionnalités actuelles couvrent déjà Mikhmon local, l’API RouterOS, 
   - Tests unitaires (`./gradlew :app:testDebugUnitTest --console=plain`) : **OK — 89/89 tests passés** (0 échec, 0 ignoré, 0 erreur).
 - **Points d’attention / Reste à faire** :
   - Les 25 modules défensifs universels (`DEF-01` à `DEF-25`) sont désormais intégrés et testés. Les chantiers transverses restants suivis dans le tableau sont `INNOV-14` (sync Webhook HMAC), `PLAY-02`, `PLAY-03` et `ARCH-01..03`.
+
+#### [2026-12-31] — Alignement Antennes PtP / PtMP multi-marques (SNMP multi-stations, calculateur GPS/Fresnel, boussole & retrait repli Wi-Fi)
+- **Fichiers modifiés / créés** :
+  - `data/network/SnmpVendorProfiles.kt` : ajout de `stationNameOids` (`ubntStaName`), `formatMacFromOidSuffix()` et `parseAllRadioStations()` pour extraire toutes les stations d’un secteur PtMP (RSSI, bruit, SNR, CCQ, nom/MAC) corrélées par suffixe OID.
+  - `data/network/SnmpClient.kt` : capture des `StrVal` dans `SnmpRadioProbe.stringsByOid`, paramètre `maxItemsPerSubtree` et sélection prioritaire du profil constructeur détecté.
+  - `data/network/AntennaAlignmentEngine.kt` : ajout de `fetchSnmpCpeStations()` (jusqu’à 32 stations/sous-arbre) et suppression du repli silencieux vers le Wi-Fi du téléphone en mode SNMP.
+  - `data/network/PtPLinkCalculator.kt` *(nouveau)* : calcul hors-ligne Haversine, azimut A→B / B→A, cardinal, tilt (correction courbure terrestre k = 4/3), zone de Fresnel F1 / 60 %, FSPL, bilan de liaison estimé, parseur de coordonnées et lissage circulaire boussole.
+  - `ui/antennes/PtPCompassAndCalculatorCard.kt` *(nouveau)* : boussole capteurs (`TYPE_ROTATION_VECTOR` + repli accéléromètre/magnétomètre, remappage `DisplayManager`/rotation) avec guidage droite/gauche, calculateur PtP/PtMP avec bouton GPS optionnel, diagramme Fresnel Canvas et report direct vers l’azimut du journal.
+  - `ui/antennes/AntennaAlignmentScreen.kt` : sélection de station PtMP en mode `SNMP_CPE` (comme `MIKROTIK_RADIO`), badge profil constructeur et intégration de `PtPCompassAndCalculatorCard`.
+  - `app/src/test/java/com/aesoltec/afrowebserv/data/network/PtPLinkAndSnmpPtmpTest.kt` *(nouveau)* : 5 tests unitaires JUnit 4 couvrant le parsing PtMP Ubiquiti multi-stations, le rejet des OID non-RF et la géométrie/Fresnel/FSPL/boussole.
+- **Vérifications exécutées** :
+  - Tests unitaires (`./gradlew :app:testDebugUnitTest --console=plain`) : **OK — 94/94 tests passés** (0 échec, 0 erreur, 0 ignoré).
+  - Build & export APK (`./gradlew :app:assembleDebug --console=plain`) : **OK** — `apk/AfroWebServ-v10.20.apk` mis à jour (34 Mo).
+
+#### [2026-12-31] — Rapport d'installation antenne PDF client (graphiques vectoriels, azimut, Fresnel & réception)
+- **Fichiers modifiés / créés** :
+  - `data/network/AntennaInstallationPdfGenerator.kt` *(nouveau)* : générateur PDF A4 natif (`PdfDocument`, sans WebView) avec synthèse KPI validée (`CONFORME` / `À OPTIMISER`), graphique vectoriel RSSI/seuil/CCQ, cadran boussole d'azimut, profil Fresnel + bilan radio (si calculé), tableau paginé des relevés validés et bloc signature technicien/client. Constantes ARGB `const val` compatibles JVM.
+  - `ui/antennes/PtPCompassAndCalculatorCard.kt` : exposition de `onLinkResultChanged` et `onTargetAzimuthChanged` vers l'écran parent.
+  - `ui/antennes/AntennaAlignmentScreen.kt` : boutons **Rapport PDF** dans la barre supérieure et dans la carte Journal, fenêtre de pré-remplissage (client/site, technicien, observations, aperçu de conformité) avec **Partager PDF** (`FileProvider`) et **Enregistrer PDF** (SAF `CreateDocument`).
+  - `app/src/test/java/com/aesoltec/afrowebserv/data/network/AntennaReportSummaryTest.kt` *(nouveau)* : 3 tests unitaires JUnit 4 couvrant la synthèse KPI, la validation du seuil, l'écart réel/théorique, l'extraction d'azimut et la normalisation du nom de fichier.
+- **Vérifications exécutées** :
+  - Tests unitaires (`./gradlew :app:testDebugUnitTest --console=plain`) : **OK — 97/97 tests passés** (0 échec, 0 erreur, 0 ignoré).
+  - Build & export APK (`./gradlew :app:assembleDebug --console=plain`) : **OK** — `apk/AfroWebServ-v10.20.apk` mis à jour (34 Mo).
+
+#### [2026-12-31] — Thème sombre AMOLED Plein Soleil haute visibilité (activable / désactivable)
+- **Fichiers modifiés / créés** :
+  - `ui/theme/ThemePreferences.kt` *(nouveau)* : `AppThemeMode` (`LIGHT`, `SYSTEM`, `AMOLED_SUNLIGHT`) et `ThemeController` persistant (`SharedPreferences`) et réactif (`StateFlow`).
+  - `ui/theme/Color.kt` & `ui/theme/Theme.kt` : palette `AmoledSunlightColorScheme` (fond noir pur `#000000`, émeraude `#00E676`, jaune solaire `#FFD600`, texte `#FFFFFF`, bordures `1.5.dp`), `AfroUiPalette` via `LocalAfroPalette` et adaptation automatique des barres système (`WindowCompat`).
+  - `MainActivity.kt` : initialisation de `ThemeController` dès `onCreate`, observation réactive et adaptation `Scaffold`, `NavigationBar` et `NavigationRail`.
+  - `ui/more/MoreScreens.kt` : carte **Mode AMOLED Plein Soleil** avec `Switch` et sélecteur de mode (`Clair`, `Système`, `AMOLED Soleil`).
+  - `ui/home/HomeScreen.kt` : bouton d’accès rapide dans le bandeau d’accueil (`btn_hero_amoled_toggle`), fond `#000000` et en-tête AMOLED haute visibilité.
+  - `ui/antennes/AntennaAlignmentScreen.kt`, `PtPCompassAndCalculatorCard.kt` & `AntennaSignalChart.kt` : bouton rapide dans la barre supérieure (`btn_topbar_amoled_toggle`) et adaptation des cartes, bordures, textes et badges au contraste plein soleil.
+  - `app/src/test/java/com/aesoltec/afrowebserv/ui/theme/ThemePreferencesTest.kt` *(nouveau)* : 2 tests unitaires JUnit 4 couvrant le parsing persistant et la résolution clair/sombre/AMOLED.
+- **Vérifications exécutées** :
+  - Tests unitaires (`./gradlew :app:testDebugUnitTest --console=plain`) : **OK — 99/99 tests passés** (0 échec, 0 erreur, 0 ignoré).
+  - Build & export APK (`./gradlew :app:assembleDebug --console=plain`) : **OK** — `apk/AfroWebServ-v10.20.apk` mis à jour (34 Mo).
+
+#### [2026-12-31] — Lot / Tâche : `INNOV-14` (Synchronisation Réelle Webhook HTTPS Signée HMAC-SHA256 pour `FieldLogDatabase`)
+- **Fichiers modifiés / créés** :
+  - `data/telemetry/FieldTelemetryHmacSigner.kt` *(nouveau)* : signature déterministe `HMAC-SHA256` (`sha256=<hex>`), vérification temps constant (`MessageDigest.isEqual`), clé d'idempotence SHA-256, confirmation stricte HTTP `200`/`201`, classification des codes retryables (`408`/`429`/`5xx`) et validation stricte d'URL HTTPS (rejet `http://`, identifiants intégrés, loopback/link-local/métadonnées ; RFC1918/CGNAT conditionné à un opt-in explicite).
+  - `data/telemetry/FieldWebhookConfigStore.kt` *(nouveau)* : persistance locale chiffrée AES-256-GCM via `KeystorePrefsCrypto` (URL, secret HMAC, jeton Bearer optionnel, options synchro auto / IP privée, dernier statut).
+  - `data/telemetry/FieldTelemetrySyncWorker.kt` *(nouveau)* : `CoroutineWorker` WorkManager (`NetworkType.CONNECTED`, backoff exponentiel, planification périodique 30 min ou immédiate), `POST` HTTPS avec `instanceFollowRedirects = false`, en-têtes `X-AfroWebServ-Timestamp`, `X-AfroWebServ-Signature`, `X-AfroWebServ-Idempotency-Key`, et passage `SYNCED` strictement après HTTP `200`/`201`.
+  - `data/telemetry/FieldMetricDao.kt` & `FieldLogRepository.kt` : ajout de `getPendingMetricsSnapshot(limit = 200)`.
+  - `ui/telemetry/WebhookSyncConfigDialog.kt` *(nouveau)* & `RoomSyncStatusIndicator.kt` : boîte de configuration compatible AMOLED (champs masqués, interrupteurs HTTPS / IP privée NOC / synchro auto, test/envoi immédiat, effacement) et adaptation palette `LocalAfroPalette` (`btn_room_sync_webhook`). Correction de la dépréciation `Icons.AutoMirrored.Filled.OpenInNew`.
+  - `app/src/test/java/com/aesoltec/afrowebserv/data/telemetry/FieldTelemetryHmacSignerTest.kt` *(nouveau)* : 5 tests unitaires JUnit 4 (HMAC, idempotence, statuts HTTP, blocage loopback/métadonnées, opt-in RFC1918/CGNAT).
+- **Vérifications exécutées** :
+  - Tests unitaires (`./gradlew :app:testDebugUnitTest --console=plain`) : **OK — 104/104 tests passés** (0 échec, 0 erreur, 0 ignoré).
+  - Build & export APK (`./gradlew :app:assembleDebug --console=plain`) : **OK** — `apk/AfroWebServ-v10.20.apk` mis à jour (34 Mo).
+- **Points d’attention / Reste à faire** :
+  - Prochains chantiers ouverts dans le tableau : `PLAY-02` (`libmactelnet.so` / alignement ELF 16 Ko `libphp.so`), `PLAY-03` (R8 release) et `ARCH-01..03` (découpage des gros écrans).
+
+#### [2026-12-31] — Lot / Tâches : `ARCH-03` (`HomeScreen` & `MultiWanScreen`), `PLAY-02` (suppression `libmactelnet.so` + audit ELF `libphp.so`), `PLAY-03` (R8 / `proguard-rules.pro`)
+- **Fichiers modifiés / créés / supprimés** :
+  - `ui/home/HomeScreen.kt` (2 052 → 700 l.) : découpé en `HomeHeroHeader.kt` (463 l.), `HomeStatusCard.kt` (255 l.), `HomeActionComponents.kt` (468 l.) et `HomeDialogs.kt` (376 l.) sans changer les `testTag`s, callbacks ni le thème AMOLED.
+  - `ui/noc/MultiWanScreen.kt` (1 863 → 499 l.) : découpé en `MultiWanConfigTab.kt` (453 l.), `MultiWanMemberCard.kt` (228 l.), `MultiWanSimulationScriptTab.kt` (280 l.) et `MultiWanLiveTab.kt` (505 l.).
+  - `app/src/main/jniLibs/{arm64-v8a,armeabi-v7a}/libmactelnet.so` *(supprimés)* (`PLAY-02`) : 4,19 Mo retirés (0 appel dans le code), mention retirée de `ui/more/MoreScreens.kt`.
+  - `app/proguard-rules.pro` *(nouveau)* & `app/build.gradle.kts` (`PLAY-03`) : activation de `isMinifyEnabled = true` et `isShrinkResources = true` sur `release` (`signingConfigs` intacts) avec règles pour `@Serializable`, `@JavascriptInterface`, Room, WorkManager, `Service`, `BroadcastReceiver` et `AppWidgetProvider`.
+- **Audit ELF 16 Ko (`PLAY-02`)** :
+  - `arm64-v8a/libphp.so` (4,94 Mo) : tous les segments `PT_LOAD` alignés à `0x10000` (64 Ko, conforme Android 15+ / Google Play 16 Ko).
+  - `armeabi-v7a/libphp.so` (4,60 Mo) : tous les segments `PT_LOAD` alignés à `0x10000` (64 Ko).
+- **Vérifications exécutées** :
+  - Tests unitaires (`./gradlew :app:testDebugUnitTest --console=plain`) : **OK — 104/104 tests passés** (0 échec, 0 erreur, 0 ignoré).
+  - Build debug (`./gradlew :app:assembleDebug --console=plain`) : **OK** — `apk/AfroWebServ-v10.20.apk` reconstruit (34 Mo, debug).
+  - Build release R8 (`./gradlew :app:assembleRelease --console=plain`) : **`minifyReleaseWithR8` exécuté**, puis délai expiré pendant `lintVitalAnalyzeRelease` (daemon `MaxMetaspaceSize=512m` dans le conteneur). À relancer en CI ou avec `-Xmx` / `MaxMetaspaceSize` étendu pour valider l'APK `release` final.
+- **Points d’attention / Reste à faire** :
+  - Prochaines cibles d'architecture : `ARCH-01` (`LocalMikhmonServer.kt`, 2 074 l.), `ARCH-02` (`MainActivity.kt` / `AfroNavGraph`), puis les écrans restants (`AntennaAlignmentScreen`, `ScannerScreen`, `SpeedTestScreen`, `AfroBoxScreen`, `SnmpMonitorScreen`, `DhcpTopologyMap`).
+
+#### [2026-12-31] — Vérification & Correction de la navigation Retour + contrôle d’intégrité des binaires natifs
+- **Fichiers modifiés / créés** :
+  - `ui/navigation/TopLevelTabBackStack.kt` *(nouveau)* : pile dédupliquée des onglets principaux (`HOME`, `OUTILS`, `PLUS`) afin que le retour depuis `Plus` revienne sur `Outils` (et non directement sur `Accueil`).
+  - `MainActivity.kt` : intégration de `TopLevelTabBackStack` avec `BackHandler` sur les onglets principaux et remplacement des **28** appels directs `navController.popBackStack()` par `safeNavigateBack()` (protection contre le double-clic provoquant un écran vide).
+  - `ui/server/ServerManagerScreen.kt` : unification du bouton flèche `TopAppBar` et du retour système via `navigateUpOrBack` pour remonter d’abord les sous-dossiers `htdocs` avant de quitter l’écran.
+  - `ui/browser/WebFigScreen.kt` : unification de `navigateBackOrClose` (`webView.goBack()` si possible, sinon fermeture vers l’écran appelant) et remplacement du libellé trompeur « Accueil » (`Icons.Default.Home`) par **« Retour »** (`Icons.AutoMirrored.Filled.ArrowBack`).
+  - `app/src/test/java/com/aesoltec/afrowebserv/ui/navigation/TopLevelTabBackStackTest.kt` *(nouveau)* : 3 tests unitaires JUnit 4 (enchaînement `Accueil → Outils → Plus → Retour → Outils → Retour → Accueil`, déduplication, réinitialisation explicite sur `Accueil`).
+- **Contrôle d’intégrité post-suppression binaire (`PLAY-02`)** :
+  - **0 référence** à `mactelnet` / `mac-telnet` / `libmac` dans le code source, les manifests ou Gradle.
+  - `lib/arm64-v8a/libphp.so` (5 180 872 octets) et `lib/armeabi-v7a/libphp.so` (4 824 304 octets) sont bien présents et intacts dans `apk/AfroWebServ-v10.20.apk`.
+- **Vérifications exécutées** :
+  - Tests unitaires (`./gradlew :app:testDebugUnitTest --console=plain`) : **OK — 107/107 tests passés** (0 échec, 0 erreur, 0 ignoré).
+  - Build debug (`./gradlew :app:assembleDebug --console=plain`) : **OK** — `apk/AfroWebServ-v10.20.apk` mis à jour (34 Mo).
+- **Points d’attention / Reste à faire** :
+  - Prochaines cibles d’architecture : `ARCH-01` (`LocalMikhmonServer.kt`), `ARCH-02` (`MainActivity.kt` / `AfroNavGraph`) et les écrans volumineux restants.
+
+#### [2027-01-01] — Lot / Tâche : `ARCH-02` (Extraction navigation & découplage `MainActivity`)
+- **Fichiers modifiés / créés** :
+  - `ui/navigation/AfroRoutes.kt` *(nouveau, 36 l.)* : regroupe toutes les routes `@Serializable`.
+  - `ui/navigation/AfroNavShell.kt` *(nouveau, 277 l.)* : héberge `AppDocumentActions`, `resolveSiteForRoute()`, la barre/rail adaptative, `TopLevelTabBackStack` sauvegardé via `rememberSaveable` (survit aux rotations), `BackHandler` et `safeNavigateBack()`.
+  - `ui/navigation/AfroPrimaryDestinations.kt` *(nouveau, 214 l.)* : `Home`, `Outils`, `Plus`, `Mission`, `MoreDetail`.
+  - `ui/navigation/AfroToolDestinations.kt` *(nouveau, 318 l.)* : toutes les destinations outils, réseau, antennes, NOC, sécurité, imprimante, stockage et télémétrie.
+  - `MainActivity.kt` (1 221 → 373 l.) : suppression complète de `activeDashboardVm`, des définitions de routes et du `NavHost` ; remplacement par `AppDocumentActions` avec callbacks éphémères nettoyés à chaque résultat.
+- **Vérifications exécutées** :
+  - Tests unitaires (`./gradlew :app:testDebugUnitTest --console=plain`) : **OK — 107/107 tests passés** (0 échec, 0 erreur, 0 ignoré).
+  - Build debug (`./gradlew :app:assembleDebug --console=plain`) : **OK** — `apk/AfroWebServ-v10.20.apk` mis à jour (**32 Mo**).
+- **Points d’attention / Reste à faire** :
+  - Prochaines cibles d’architecture : `ARCH-01` (`LocalMikhmonServer.kt`, 2 074 l.) et les écrans volumineux restants de `ARCH-03` (`ScannerScreen.kt`, `AfroBoxScreen.kt`, `NetworkToolboxEngine.kt`, `RouterOsWizardEngine.kt`).
+
+#### [2027-01-01] — Lot / Tâche : `ARCH-01` (Découpage `LocalMikhmonServer.kt`)
+- **Fichiers modifiés / créés** :
+  - `data/server/PhpRuntimeManager.kt` *(nouveau, 269 l.)* : cycle de vie `libphp.so`, génération `lan_guard.php`, parsing des logs PHP, détection de disponibilité de port et arrêt propre (`destroy()`/`destroyForcibly()`).
+  - `data/server/EmbeddedHttpServer.kt` *(nouveau, 334 l.)* : `ServerSocket` de repli Kotlin, parsing HTTP/1.1, authentification LAN à temps constant + `Set-Cookie`, service statique sécurisé `htdocs/` et assets autorisés.
+  - `data/server/MikhmonFallbackRouter.kt` *(nouveau, 440 l.)* : routage complet, endpoint JSON `/routers.php`, contrôleurs POST (`save_admin`, `save_session`, `delete_session`, `add_user`, `generate_batch`, `delete_user`, `kick_active`, `ppp_toggle`, `ppp_kick`) et résolution de site.
+  - `data/server/MikhmonFallbackRenderer.kt` *(nouveau, 432 l.)* : thèmes HTML, helpers `esc`/`urlEnc`/`slugify`, hub serveur, liste des sessions admin, coquille Mikhmon, listing dossier, notice PHP et page 404.
+  - `data/server/MikhmonFallbackTabBodies.kt` *(nouveau, 330 l.)* : rendus HTML des onglets Dashboard, Tickets, Générer, Actifs, DHCP, PPPoE, Impression et Hors ligne.
+  - `data/server/LocalMikhmonServer.kt` (2 074 → 425 l.) : façade publique conservant intégralement l’API et la protection `lan_guard.php`.
+- **Vérifications exécutées** :
+  - Tests unitaires (`./gradlew :app:testDebugUnitTest --console=plain`) : **OK — 107/107 tests passés** (0 échec, 0 erreur, 0 ignoré).
+  - Build debug (`./gradlew :app:assembleDebug --console=plain`) : **OK** — `apk/AfroWebServ-v10.20.apk` mis à jour (**31 Mo**), `lib/arm64-v8a/libphp.so` et `lib/armeabi-v7a/libphp.so` vérifiés intacts.
+- **Points d’attention / Reste à faire** :
+  - Prochaines cibles : `ARCH-03` (`ScannerScreen.kt` 1 517 l., `AfroBoxScreen.kt` 1 300 l., `NetworkToolboxEngine.kt` 1 422 l., `RouterOsWizardEngine.kt` 1 576 l.) ou les innovations terrain (`INNOV-03`, `INNOV-04`, `INNOV-10..13`).
+
+#### [2027-01-01] — Lot / Tâches : `INNOV-13` / `INNOV-02` (PV de Réception Chantier PDF A4 + Bundle `.zip` / `.rsc`)
+- **Fichiers modifiés / créés** :
+  - `data/report/PrintHtmlHelper.kt` *(nouveau)* : helper partagé d’impression HTML→PDF A4 via `PrintManager` (référence faible anti-fuite `WebView`, JavaScript et accès fichier désactivés) et échappement HTML centralisé.
+  - `data/report/SiteHandoverReportGenerator.kt` *(nouveau)* : agrège les mesures réelles Room (`FieldMetricEntity`, multi-constructeurs), calcule le statut (`CONFORME`, `À SURVEILLER`, `DONNÉES INSUFFISANTES`), génère le PV HTML/PDF A4 avec double signature client/technicien, empaquette `pv-reception.html` + `mesures-terrain.json` + `resume-chantier.csv` (`CsvUtils`) + sauvegarde `.rsc` optionnelle (avec empreinte SHA-256) et partage l’archive `.zip` via `FileProvider`.
+  - `ui/telemetry/SiteHandoverDialog.kt` *(nouveau)* : dialogue compatible AMOLED (`LocalAfroPalette`) pour renseigner site, client, technicien, équipement cible, observations et `.rsc` optionnel.
+  - `ui/telemetry/FieldLogScreen.kt` : ajout du bouton **« Générer le PV de Réception (PDF / .zip + .rsc) »** (`btn_field_log_handover_pv`).
+  - `app/src/test/java/com/aesoltec/afrowebserv/data/report/SiteHandoverReportGeneratorTest.kt` *(nouveau)* : 6 tests unitaires JUnit 4 (agrégation conforme/vide/alerte, échappement XSS + hash `.rsc`, neutralisation formules CSV, SHA-256).
+- **Vérifications exécutées** :
+  - Tests unitaires (`./gradlew :app:testDebugUnitTest --console=plain`) : **OK — 113/113 tests passés** (0 échec, 0 erreur, 0 ignoré).
+  - Build debug (`./gradlew :app:assembleDebug --console=plain`) : **OK** — `apk/AfroWebServ-v10.20.apk` mis à jour (**32 Mo**).
+- **Points d’attention / Reste à faire** :
+  - Prochaines innovations/cibles : `INNOV-04` (diff `.rsc` + auto-rollback), `INNOV-10` (fiche site chiffrée `.afrosite`), `INNOV-11` (corrélation RF ↔ ICMP + snapshot PNG) ou `INNOV-12` (activation 1-clic `api-ssl` 8729).
+
+#### [2027-01-01] — Lot / Tâches : `INNOV-04`, `INNOV-20`, `AUDIT-20` (Auto-Rollback Safe Mode + Coffre local `.rsc` chiffré & rétention)
+- **Fichiers modifiés / créés** :
+  - `data/routeros/SafeModeRollbackGuard.kt` *(nouveau, `INNOV-04`)* : garde Safe Mode / Auto-Rollback pour scripts RouterOS critiques (détection `isCriticalScript()`, checkpoint horodaté, délai par défaut 3 min borné `2..15`, scripts armement/désarmement via `/system/scheduler` + backup préalable, exécution via `RouterOsApiClient.forSite`).
+  - `ui/noc/ScriptRunnerScreen.kt` (`INNOV-04`) : option Safe Mode activée par défaut (`chk_auto_rollback`) sur les scripts critiques mono-routeur en direct, armement préalable et carte d’alerte ambrée (`card_armed_rollback`) avec bouton **« Confirmer & annuler l'auto-rollback »** (`btn_disarm_rollback`, `48.dp`).
+  - `data/routeros/RouterBackupEngine.kt` (`INNOV-20`, `AUDIT-20`) : chiffrement local des snapshots `.rsc` via `KeystorePrefsCrypto.encrypt(...)` (AES-256-GCM, préfixe `ENC1:`, échec explicite sans repli en clair), lecture/déchiffrement transparent `readSnapshotFile(file)` rétrocompatible avec les anciens `.rsc` en clair, et rétention automatique (`DEFAULT_MAX_SNAPSHOTS_PER_ROUTER = 10` via `pruneOldSnapshots()`).
+  - `data/report/SiteHandoverReportGenerator.kt` (`INNOV-20`, `AUDIT-20`) : lecture des `.rsc` via `RouterBackupEngine.readSnapshotFile(file)` lors de la création des bundles `.zip` de réception, et nettoyage de 2 avertissements Kotlin `!= null` redondants.
+  - `app/src/test/java/com/aesoltec/afrowebserv/data/routeros/SafeModeRollbackGuardTest.kt` *(nouveau)* : 3 tests unitaires JUnit 4 couvrant la détection de criticité, la génération du script d’armement/désarmement et le bornage du délai.
+- **Vérifications exécutées** :
+  - Tests unitaires (`./gradlew :app:testDebugUnitTest --console=plain`) : **OK — 116/116 tests passés** (0 échec, 0 erreur, 0 ignoré).
+  - Build debug (`./gradlew :app:assembleDebug --console=plain`) : **OK** — `apk/AfroWebServ-v10.20.apk` mis à jour (**32 Mo**).
+- **Points d’attention / Reste à faire** :
+  - Prochaines innovations/cibles : `INNOV-10` (fiche site chiffrée `.afrosite` / QR), `INNOV-11` (corrélation RF ↔ ICMP + snapshot PNG), `INNOV-12` (assistant 1-clic `api-ssl` 8729), ou poursuite d’`ARCH-03` (`ScannerScreen.kt`, `AfroBoxScreen.kt`, `NetworkToolboxEngine.kt`, `RouterOsWizardEngine.kt`).
+
+
+
+
+

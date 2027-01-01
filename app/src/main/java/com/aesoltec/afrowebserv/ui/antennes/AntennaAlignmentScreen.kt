@@ -30,12 +30,17 @@ import androidx.compose.material.icons.automirrored.filled.VolumeUp
 import androidx.compose.material.icons.filled.DeleteOutline
 import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.GraphicEq
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.material.icons.filled.Contrast
 import androidx.compose.material.icons.filled.Pause
+import androidx.compose.material.icons.filled.PictureAsPdf
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.RestartAlt
 import androidx.compose.material.icons.filled.Router
 import androidx.compose.material.icons.filled.Save
+import androidx.compose.material.icons.filled.Share
 import androidx.compose.material.icons.filled.Wifi
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
@@ -94,13 +99,19 @@ import com.aesoltec.afrowebserv.data.network.AcousticAlignmentBeeper
 import com.aesoltec.afrowebserv.data.network.AlignmentLogEntry
 import com.aesoltec.afrowebserv.data.network.AlignmentLogStore
 import com.aesoltec.afrowebserv.data.network.AntennaAlignmentEngine
+import com.aesoltec.afrowebserv.data.network.AntennaInstallationPdfGenerator
+import com.aesoltec.afrowebserv.data.network.AntennaReportInput
+import com.aesoltec.afrowebserv.data.network.AntennaReportSummary
+import com.aesoltec.afrowebserv.data.network.PtPLinkResult
 import com.aesoltec.afrowebserv.data.network.RadioLinkReading
+import com.aesoltec.afrowebserv.data.network.SignalSampleSnapshot
 import com.aesoltec.afrowebserv.data.network.SignalSourceMode
 import androidx.compose.runtime.rememberCoroutineScope
 import com.aesoltec.afrowebserv.data.routeros.RouterOsApiClient
 import com.aesoltec.afrowebserv.data.telemetry.FieldLogRepository
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import com.aesoltec.afrowebserv.ui.theme.AfroBackground
 import com.aesoltec.afrowebserv.ui.theme.AfroError
 import com.aesoltec.afrowebserv.ui.theme.AfroErrorContainer
@@ -118,6 +129,8 @@ import com.aesoltec.afrowebserv.ui.theme.AfroSuccessContainer
 import com.aesoltec.afrowebserv.ui.theme.AfroTextInk
 import com.aesoltec.afrowebserv.ui.theme.AfroTextMuted
 import com.aesoltec.afrowebserv.ui.theme.JetBrainsMonoFontFamily
+import com.aesoltec.afrowebserv.ui.theme.LocalAfroPalette
+import com.aesoltec.afrowebserv.ui.theme.ThemeController
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import kotlin.math.PI
@@ -181,6 +194,82 @@ fun AntennaAlignmentScreen(
     var logs by remember { mutableStateOf(AlignmentLogStore.load(context)) }
     var showClearConfirm by remember { mutableStateOf(false) }
     var refreshNonce by remember { mutableIntStateOf(0) }
+
+    // PDF installation report state
+    var latestPtpResult by remember { mutableStateOf<PtPLinkResult?>(null) }
+    var lockedTargetAzimuthDeg by remember { mutableStateOf<Double?>(null) }
+    var showPdfReportDialog by remember { mutableStateOf(false) }
+    var reportClientName by remember { mutableStateOf("") }
+    var reportTechName by remember { mutableStateOf("Technicien Installateur") }
+    var reportNote by remember { mutableStateOf("") }
+    var isGeneratingPdf by remember { mutableStateOf(false) }
+
+    fun buildCurrentPdfInput(): AntennaReportInput {
+        val reading = currentReading
+        val fallbackSite = selectedSite?.name ?: reading?.targetName ?: logs.firstOrNull()?.targetName.orEmpty()
+        val effectiveAzimuth = azimuthText.trim().ifBlank {
+            logs.firstOrNull()?.azimuthLabel.orEmpty()
+        }
+        return AntennaReportInput(
+            clientOrSiteName = reportClientName.trim().ifBlank { fallbackSite },
+            technicianName = reportTechName.trim().ifBlank { "Technicien Installateur" },
+            equipmentLabel = reading?.targetName ?: logs.firstOrNull()?.targetName.orEmpty(),
+            vendorOrSourceLabel = reading?.interfaceName?.ifBlank { reading.sourceMode.label }
+                ?: logs.firstOrNull()?.sourceLabel.orEmpty(),
+            targetMacOrIp = reading?.macOrBssid ?: logs.firstOrNull()?.macOrBssid.orEmpty(),
+            channelInfo = reading?.channelInfo ?: logs.firstOrNull()?.rateOrFreq.orEmpty(),
+            azimuthLabel = effectiveAzimuth,
+            note = reportNote.trim().ifBlank { noteText.trim() },
+            targetThresholdDbm = targetThresholdDbm,
+            peakRssiDbm = peakRssiDbm,
+            latestReading = reading,
+            samples = sampleHistory.map {
+                SignalSampleSnapshot(
+                    rssiDbm = it.rssiDbm,
+                    snrDb = it.snrDb,
+                    ccqPercent = it.ccqPercent,
+                    timestampMs = it.timestampMs
+                )
+            },
+            logs = logs,
+            ptpLinkResult = latestPtpResult,
+            targetAzimuthDeg = lockedTargetAzimuthDeg
+        )
+    }
+
+    val canExportPdf = currentReading != null || sampleHistory.isNotEmpty() || logs.isNotEmpty()
+
+    val savePdfLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.CreateDocument("application/pdf")
+    ) { uri ->
+        if (uri == null) return@rememberLauncherForActivityResult
+        isGeneratingPdf = true
+        scope.launch {
+            val result = runCatching {
+                val input = buildCurrentPdfInput()
+                withContext(Dispatchers.IO) {
+                    context.contentResolver.openOutputStream(uri)?.use { out ->
+                        AntennaInstallationPdfGenerator.writePdfToStream(out, input)
+                    } ?: error("Flux de sortie PDF indisponible")
+                }
+            }
+            isGeneratingPdf = false
+            showPdfReportDialog = false
+            result.onSuccess {
+                Toast.makeText(context, "Rapport PDF enregistré avec succès.", Toast.LENGTH_SHORT).show()
+            }.onFailure { e ->
+                Toast.makeText(context, "Erreur PDF : ${e.message}", Toast.LENGTH_LONG).show()
+            }
+        }
+    }
+
+    fun openPdfDialog() {
+        if (reportClientName.isBlank()) {
+            reportClientName = selectedSite?.name ?: currentReading?.targetName ?: logs.firstOrNull()?.targetName.orEmpty()
+        }
+        reportNote = noteText
+        showPdfReportDialog = true
+    }
 
     fun resetSessionStats() {
         signalHistory.clear()
@@ -285,18 +374,20 @@ fun AntennaAlignmentScreen(
                     SignalSourceMode.SNMP_CPE -> {
                         client?.close()
                         client = null
-                        val (reading, err) = AntennaAlignmentEngine.fetchSnmpCpeSignal(
+                        val (stations, err) = AntennaAlignmentEngine.fetchSnmpCpeStations(
                             host = snmpHost,
-                            community = snmpCommunity,
-                            context = context
+                            community = snmpCommunity
                         )
-                        if (reading == null) {
+                        if (stations.isEmpty()) {
                             statusError = err
                             availableStations = emptyList()
                         } else {
                             statusError = null
-                            availableStations = listOf(reading)
-                            nextReading = reading
+                            availableStations = stations
+                            nextReading = stations.firstOrNull { it.id == selectedStationId } ?: stations.first()
+                            if (selectedStationId != nextReading.id) {
+                                selectedStationId = nextReading.id
+                            }
                         }
                     }
                     SignalSourceMode.MIKROTIK_RADIO -> {
@@ -373,8 +464,10 @@ fun AntennaAlignmentScreen(
         }
     }
 
+    val palette = LocalAfroPalette.current
+
     Scaffold(
-        containerColor = AfroBackground,
+        containerColor = palette.background,
         topBar = {
             TopAppBar(
                 title = {
@@ -387,7 +480,7 @@ fun AntennaAlignmentScreen(
                         )
                         Text(
                             text = if (isLive) "Mesure temps réel · Bip acoustique & journal" else "Mesure en pause",
-                            color = Color.White.copy(alpha = 0.85f),
+                            color = if (palette.isAmoledSunlight) palette.textMuted else Color.White.copy(alpha = 0.85f),
                             style = MaterialTheme.typography.labelMedium
                         )
                     }
@@ -398,6 +491,23 @@ fun AntennaAlignmentScreen(
                     }
                 },
                 actions = {
+                    IconButton(
+                        onClick = {
+                            val next = ThemeController.toggleAmoledSunlight(context)
+                            Toast.makeText(
+                                context,
+                                if (next.name == "AMOLED_SUNLIGHT") "Mode AMOLED Plein Soleil activé" else "Thème clair restauré",
+                                Toast.LENGTH_SHORT
+                            ).show()
+                        },
+                        modifier = Modifier.testTag("btn_topbar_amoled_toggle")
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.Contrast,
+                            contentDescription = if (palette.isAmoledSunlight) "Désactiver AMOLED plein soleil" else "Activer AMOLED plein soleil",
+                            tint = if (palette.isAmoledSunlight) palette.secondary else Color.White
+                        )
+                    }
                     IconButton(
                         onClick = { isAudioEnabled = !isAudioEnabled },
                         modifier = Modifier.testTag("btn_topbar_audio_toggle")
@@ -419,13 +529,24 @@ fun AntennaAlignmentScreen(
                         )
                     }
                     IconButton(
+                        onClick = { openPdfDialog() },
+                        enabled = canExportPdf,
+                        modifier = Modifier.testTag("btn_topbar_export_pdf")
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.PictureAsPdf,
+                            contentDescription = "Générer le rapport PDF client",
+                            tint = if (canExportPdf) Color.White else Color.White.copy(alpha = 0.45f)
+                        )
+                    }
+                    IconButton(
                         onClick = { refreshNonce++ },
                         modifier = Modifier.testTag("btn_topbar_refresh_signal")
                     ) {
                         Icon(Icons.Default.Refresh, contentDescription = "Rafraîchir", tint = Color.White)
                     }
                 },
-                colors = TopAppBarDefaults.topAppBarColors(containerColor = AfroGreenPrimary)
+                colors = TopAppBarDefaults.topAppBarColors(containerColor = palette.topBarContainer)
             )
         },
         modifier = modifier.testTag("antenna_alignment_screen")
@@ -441,8 +562,8 @@ fun AntennaAlignmentScreen(
             item {
                 Card(
                     shape = RoundedCornerShape(18.dp),
-                    colors = CardDefaults.cardColors(containerColor = Color.White),
-                    border = BorderStroke(1.dp, AfroOutline)
+                    colors = CardDefaults.cardColors(containerColor = palette.surface),
+                    border = BorderStroke(palette.cardBorderWidth, palette.outline)
                 ) {
                     Column(
                         modifier = Modifier.padding(14.dp),
@@ -452,7 +573,7 @@ fun AntennaAlignmentScreen(
                             text = "Source de mesure RF (Multi-marques)",
                             style = MaterialTheme.typography.titleMedium,
                             fontWeight = FontWeight.Bold,
-                            color = AfroTextInk
+                            color = palette.textInk
                         )
 
                         Row(
@@ -485,6 +606,7 @@ fun AntennaAlignmentScreen(
                                 selected = sourceMode == SignalSourceMode.SNMP_CPE,
                                 onClick = {
                                     sourceMode = SignalSourceMode.SNMP_CPE
+                                    selectedStationId = null
                                     signalHistory.clear()
                                     sampleHistory.clear()
                                     peakRssiDbm = null
@@ -574,37 +696,53 @@ fun AntennaAlignmentScreen(
                             }
                         }
 
-                        if (sourceMode == SignalSourceMode.MIKROTIK_RADIO && availableStations.size > 1) {
-                            Text(
-                                text = "Station / Liaison cible (${availableStations.size}) :",
-                                style = MaterialTheme.typography.labelMedium,
-                                color = AfroTextMuted
-                            )
-                            Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .horizontalScroll(rememberScrollState()),
-                                horizontalArrangement = Arrangement.spacedBy(8.dp)
-                            ) {
-                                availableStations.forEach { station ->
-                                    val active = station.id == currentReading?.id
-                                    FilterChip(
-                                        selected = active,
-                                        onClick = {
-                                            selectedStationId = station.id
-                                            currentReading = station
-                                            signalHistory.clear()
-                                            peakRssiDbm = station.rssiDbm
-                                        },
-                                        label = {
-                                            Text(
-                                                "${station.targetName} (${station.rssiDbm} dBm)",
-                                                fontSize = 12.sp,
-                                                fontFamily = JetBrainsMonoFontFamily
-                                            )
-                                        }
-                                    )
+                        if ((sourceMode == SignalSourceMode.MIKROTIK_RADIO || sourceMode == SignalSourceMode.SNMP_CPE) && availableStations.isNotEmpty()) {
+                            if (availableStations.size > 1) {
+                                val vendorLabel = availableStations.firstOrNull()?.interfaceName.orEmpty()
+                                Text(
+                                    text = if (sourceMode == SignalSourceMode.SNMP_CPE && vendorLabel.isNotBlank()) {
+                                        "Stations PtMP détectées · $vendorLabel (${availableStations.size}) :"
+                                    } else {
+                                        "Station / Liaison cible (${availableStations.size}) :"
+                                    },
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = AfroTextMuted
+                                )
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .horizontalScroll(rememberScrollState()),
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                ) {
+                                    availableStations.forEach { station ->
+                                        val active = station.id == currentReading?.id
+                                        FilterChip(
+                                            selected = active,
+                                            onClick = {
+                                                selectedStationId = station.id
+                                                currentReading = station
+                                                signalHistory.clear()
+                                                sampleHistory.clear()
+                                                peakRssiDbm = station.rssiDbm
+                                            },
+                                            label = {
+                                                Text(
+                                                    "${station.targetName} (${station.rssiDbm} dBm)",
+                                                    fontSize = 12.sp,
+                                                    fontFamily = JetBrainsMonoFontFamily
+                                                )
+                                            },
+                                            modifier = Modifier.testTag("chip_station_${station.targetName}")
+                                        )
+                                    }
                                 }
+                            } else if (sourceMode == SignalSourceMode.SNMP_CPE) {
+                                val only = availableStations.first()
+                                Text(
+                                    text = "Profil détecté : ${only.interfaceName} · Station unique (${only.targetName})",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = AfroGreenDark
+                                )
                             }
                         }
 
@@ -646,6 +784,19 @@ fun AntennaAlignmentScreen(
                 )
             }
 
+            // 2c. Live Compass & PtP/PtMP Geometry Calculator (GPS, azimuth, tilt, Fresnel, FSPL)
+            item {
+                PtPCompassAndCalculatorCard(
+                    isScreenVisible = isScreenVisible,
+                    onApplyAzimuthLabel = { azLabel ->
+                        azimuthText = azLabel
+                        Toast.makeText(context, "Azimut reporté : $azLabel", Toast.LENGTH_SHORT).show()
+                    },
+                    onLinkResultChanged = { latestPtpResult = it },
+                    onTargetAzimuthChanged = { lockedTargetAzimuthDeg = it }
+                )
+            }
+
             // 3. Acoustic Signal Feedback Card
             item {
                 val rssi = currentReading?.rssiDbm
@@ -655,10 +806,10 @@ fun AntennaAlignmentScreen(
 
                 Card(
                     shape = RoundedCornerShape(18.dp),
-                    colors = CardDefaults.cardColors(containerColor = Color.White),
+                    colors = CardDefaults.cardColors(containerColor = palette.surface),
                     border = BorderStroke(
-                        1.dp,
-                        if (isAudioEnabled) AfroGoldSecondary else AfroOutline
+                        palette.cardBorderWidth,
+                        if (isAudioEnabled) palette.secondary else palette.outline
                     )
                 ) {
                     Column(
@@ -673,13 +824,13 @@ fun AntennaAlignmentScreen(
                                 modifier = Modifier
                                     .size(44.dp)
                                     .clip(RoundedCornerShape(12.dp))
-                                    .background(if (isAudioEnabled) AfroGoldContainer else AfroGreenContainer),
+                                    .background(if (isAudioEnabled) palette.secondaryContainer else palette.primaryContainer),
                                 contentAlignment = Alignment.Center
                             ) {
                                 Icon(
                                     imageVector = Icons.Default.GraphicEq,
                                     contentDescription = null,
-                                    tint = if (isAudioEnabled) AfroGoldDark else AfroGreenPrimary
+                                    tint = if (isAudioEnabled) palette.secondary else palette.primary
                                 )
                             }
                             Spacer(modifier = Modifier.width(12.dp))
@@ -688,7 +839,7 @@ fun AntennaAlignmentScreen(
                                     text = "Retour Acoustique d'Alignement",
                                     style = MaterialTheme.typography.titleMedium,
                                     fontWeight = FontWeight.Bold,
-                                    color = AfroTextInk
+                                    color = palette.textInk
                                 )
                                 Text(
                                     text = if (isAudioEnabled && profile != null) {
@@ -765,8 +916,8 @@ fun AntennaAlignmentScreen(
             item {
                 Card(
                     shape = RoundedCornerShape(18.dp),
-                    colors = CardDefaults.cardColors(containerColor = Color.White),
-                    border = BorderStroke(1.dp, AfroOutline)
+                    colors = CardDefaults.cardColors(containerColor = palette.surface),
+                    border = BorderStroke(palette.cardBorderWidth, palette.outline)
                 ) {
                     Column(
                         modifier = Modifier.padding(16.dp),
@@ -776,7 +927,7 @@ fun AntennaAlignmentScreen(
                             text = "Enregistrement & Journal d'Alignement",
                             style = MaterialTheme.typography.titleMedium,
                             fontWeight = FontWeight.Bold,
-                            color = AfroTextInk
+                            color = palette.textInk
                         )
 
                         Row(
@@ -873,6 +1024,21 @@ fun AntennaAlignmentScreen(
                                 Text("JSON")
                             }
                         }
+
+                        Button(
+                            onClick = { openPdfDialog() },
+                            enabled = canExportPdf,
+                            colors = ButtonDefaults.buttonColors(containerColor = AfroGoldDark),
+                            shape = RoundedCornerShape(14.dp),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(48.dp)
+                                .testTag("btn_export_alignment_pdf")
+                        ) {
+                            Icon(Icons.Default.PictureAsPdf, contentDescription = null, modifier = Modifier.size(18.dp))
+                            Spacer(modifier = Modifier.width(8.dp))
+                            Text("Générer rapport PDF client (graphique + azimut)", fontWeight = FontWeight.Bold)
+                        }
                     }
                 }
             }
@@ -888,11 +1054,11 @@ fun AntennaAlignmentScreen(
                         text = "Mesures enregistrées (${logs.size})",
                         style = MaterialTheme.typography.titleMedium,
                         fontWeight = FontWeight.Bold,
-                        color = AfroTextInk
+                        color = palette.textInk
                     )
                     if (logs.isNotEmpty()) {
                         TextButton(onClick = { showClearConfirm = true }) {
-                            Text("Tout effacer", color = AfroError, fontWeight = FontWeight.SemiBold)
+                            Text("Tout effacer", color = palette.error, fontWeight = FontWeight.SemiBold)
                         }
                     }
                 }
@@ -902,8 +1068,8 @@ fun AntennaAlignmentScreen(
                 item {
                     Card(
                         shape = RoundedCornerShape(16.dp),
-                        colors = CardDefaults.cardColors(containerColor = Color.White),
-                        border = BorderStroke(1.dp, AfroOutline)
+                        colors = CardDefaults.cardColors(containerColor = palette.surface),
+                        border = BorderStroke(palette.cardBorderWidth, palette.outline)
                     ) {
                         Column(
                             modifier = Modifier
@@ -915,18 +1081,18 @@ fun AntennaAlignmentScreen(
                             Icon(
                                 imageVector = Icons.Default.GraphicEq,
                                 contentDescription = null,
-                                tint = AfroTextMuted,
+                                tint = palette.textMuted,
                                 modifier = Modifier.size(32.dp)
                             )
                             Text(
                                 text = "Aucune mesure d'alignement enregistrée",
                                 fontWeight = FontWeight.SemiBold,
-                                color = AfroTextInk
+                                color = palette.textInk
                             )
                             Text(
                                 text = "Ajustez l'orientation de l'antenne, écoutez le bip de crête puis appuyez sur « Enregistrer point ».",
                                 style = MaterialTheme.typography.bodySmall,
-                                color = AfroTextMuted
+                                color = palette.textMuted
                             )
                         }
                     }
@@ -963,6 +1129,125 @@ fun AntennaAlignmentScreen(
             },
             dismissButton = {
                 TextButton(onClick = { showClearConfirm = false }) { Text("Annuler") }
+            }
+        )
+    }
+
+    if (showPdfReportDialog) {
+        val previewSummary = remember(
+            currentReading, peakRssiDbm, targetThresholdDbm, sampleHistory.size, logs.size, latestPtpResult
+        ) {
+            AntennaReportSummary.compute(buildCurrentPdfInput())
+        }
+        AlertDialog(
+            onDismissRequest = { if (!isGeneratingPdf) showPdfReportDialog = false },
+            title = {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Icon(Icons.Default.PictureAsPdf, contentDescription = null, tint = AfroGreenPrimary)
+                    Text("Rapport PDF client", fontWeight = FontWeight.Bold)
+                }
+            },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Surface(
+                        color = if (previewSummary.isThresholdMet) AfroSuccessContainer else AfroGoldContainer,
+                        shape = RoundedCornerShape(10.dp),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Text(
+                            text = buildString {
+                                append("Statut : ${previewSummary.validationLabel}")
+                                previewSummary.bestRssiDbm?.let { append(" · Pic $it dBm") }
+                                append(" · ${previewSummary.sampleCount} éch. / ${previewSummary.logCount} pt(s)")
+                                if (latestPtpResult != null) append(" · Fresnel inclus")
+                            },
+                            style = MaterialTheme.typography.bodySmall,
+                            fontWeight = FontWeight.SemiBold,
+                            color = if (previewSummary.isThresholdMet) AfroSuccess else AfroGoldDark,
+                            modifier = Modifier.padding(10.dp)
+                        )
+                    }
+                    OutlinedTextField(
+                        value = reportClientName,
+                        onValueChange = { reportClientName = it },
+                        label = { Text("Client / Nom du site") },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth().testTag("input_pdf_client_name")
+                    )
+                    OutlinedTextField(
+                        value = reportTechName,
+                        onValueChange = { reportTechName = it },
+                        label = { Text("Technicien installateur") },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth().testTag("input_pdf_tech_name")
+                    )
+                    OutlinedTextField(
+                        value = reportNote,
+                        onValueChange = { reportNote = it },
+                        label = { Text("Observations de recette") },
+                        maxLines = 2,
+                        modifier = Modifier.fillMaxWidth().testTag("input_pdf_notes")
+                    )
+                    Text(
+                        text = "Le PDF A4 inclut le graphique RSSI/CCQ, la boussole d'azimut, le profil Fresnel (si calculé), les relevés validés et le bloc signature.",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = AfroTextMuted
+                    )
+                }
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        isGeneratingPdf = true
+                        scope.launch {
+                            val result = runCatching {
+                                AntennaInstallationPdfGenerator.generateToCacheAndGetShareIntent(
+                                    context = context,
+                                    input = buildCurrentPdfInput()
+                                )
+                            }
+                            isGeneratingPdf = false
+                            showPdfReportDialog = false
+                            result.onSuccess { shareIntent ->
+                                context.startActivity(
+                                    android.content.Intent.createChooser(shareIntent, "Partager le rapport PDF")
+                                )
+                            }.onFailure { e ->
+                                Toast.makeText(context, "Erreur PDF : ${e.message}", Toast.LENGTH_LONG).show()
+                            }
+                        }
+                    },
+                    enabled = !isGeneratingPdf,
+                    colors = ButtonDefaults.buttonColors(containerColor = AfroGreenPrimary),
+                    modifier = Modifier.testTag("btn_pdf_share")
+                ) {
+                    Icon(Icons.Default.Share, contentDescription = null, modifier = Modifier.size(16.dp))
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Text(if (isGeneratingPdf) "Génération…" else "Partager PDF")
+                }
+            },
+            dismissButton = {
+                Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                    TextButton(
+                        onClick = {
+                            val suggested = AntennaInstallationPdfGenerator.buildSuggestedFilename(reportClientName)
+                            savePdfLauncher.launch(suggested)
+                        },
+                        enabled = !isGeneratingPdf,
+                        modifier = Modifier.testTag("btn_pdf_save_saf")
+                    ) {
+                        Text("Enregistrer")
+                    }
+                    TextButton(
+                        onClick = { showPdfReportDialog = false },
+                        enabled = !isGeneratingPdf
+                    ) {
+                        Text("Fermer")
+                    }
+                }
             }
         )
     }
@@ -1331,23 +1616,24 @@ private fun AlignmentLogCard(
     entry: AlignmentLogEntry,
     onDelete: () -> Unit
 ) {
+    val palette = LocalAfroPalette.current
     val badgeBg = when {
-        entry.rssiDbm >= -55 -> AfroSuccessContainer
-        entry.rssiDbm >= -68 -> AfroGreenContainer
-        entry.rssiDbm >= -78 -> AfroGoldContainer
-        else -> AfroErrorContainer
+        entry.rssiDbm >= -55 -> palette.successContainer
+        entry.rssiDbm >= -68 -> palette.primaryContainer
+        entry.rssiDbm >= -78 -> palette.secondaryContainer
+        else -> palette.errorContainer
     }
     val badgeFg = when {
-        entry.rssiDbm >= -55 -> AfroSuccess
-        entry.rssiDbm >= -68 -> AfroGreenDark
-        entry.rssiDbm >= -78 -> AfroGoldDark
-        else -> AfroError
+        entry.rssiDbm >= -55 -> palette.success
+        entry.rssiDbm >= -68 -> palette.primary
+        entry.rssiDbm >= -78 -> palette.secondary
+        else -> palette.error
     }
 
     Card(
         shape = RoundedCornerShape(16.dp),
-        colors = CardDefaults.cardColors(containerColor = Color.White),
-        border = BorderStroke(1.dp, AfroOutline),
+        colors = CardDefaults.cardColors(containerColor = palette.surface),
+        border = BorderStroke(palette.cardBorderWidth, palette.outline),
         modifier = Modifier.fillMaxWidth()
     ) {
         Row(

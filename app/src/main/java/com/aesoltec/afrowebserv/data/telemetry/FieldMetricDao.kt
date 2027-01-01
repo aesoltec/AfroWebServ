@@ -17,6 +17,9 @@ interface FieldMetricDao {
     @Query("SELECT * FROM field_metrics WHERE syncStatus = 'PENDING' ORDER BY createdAtMs ASC")
     fun getPendingMetrics(): Flow<List<FieldMetricEntity>>
 
+    @Query("SELECT * FROM field_metrics WHERE syncStatus = 'PENDING' ORDER BY createdAtMs ASC LIMIT :limit")
+    suspend fun getPendingMetricsSnapshot(limit: Int = 200): List<FieldMetricEntity>
+
     @Query("SELECT COUNT(*) FROM field_metrics WHERE syncStatus = 'PENDING'")
     fun getPendingCount(): Flow<Int>
 

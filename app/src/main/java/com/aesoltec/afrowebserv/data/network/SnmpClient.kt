@@ -537,6 +537,7 @@ object SnmpClient {
         val sysName: String = "",
         val sysDescr: String = "",
         val valuesByOid: Map<String, Long> = emptyMap(),
+        val stringsByOid: Map<String, String> = emptyMap(),
         val responseMs: Long = 0L
     )
 
@@ -545,7 +546,9 @@ object SnmpClient {
         community: String = "public",
         port: Int = 161,
         timeoutMs: Int = 1400,
-        subtreeOids: List<String>
+        subtreeOids: List<String>,
+        maxItemsPerSubtree: Int = 8,
+        preferMatchedVendorProfile: Boolean = false
     ): SnmpRadioProbe = withContext(Dispatchers.IO) {
         val targetHost = host.trim()
         if (targetHost.isEmpty()) return@withContext SnmpRadioProbe(reachable = false)
@@ -554,25 +557,51 @@ object SnmpClient {
             val address = InetAddress.getByName(targetHost)
             DatagramSocket().use { socket ->
                 socket.soTimeout = timeoutMs
+                val comm = community.ifBlank { "public" }
                 val sysVars = sendGet(
-                    socket, address, port, community.ifBlank { "public" },
+                    socket, address, port, comm,
                     listOf(OID_SYS_NAME, OID_SYS_DESCR)
                 )
                 if (sysVars.isEmpty()) return@withContext SnmpRadioProbe(reachable = false)
                 val sysName = (sysVars.firstOrNull { it.oid == OID_SYS_NAME }?.value as? BerValue.StrVal)?.value.orEmpty()
                 val sysDescr = (sysVars.firstOrNull { it.oid == OID_SYS_DESCR }?.value as? BerValue.StrVal)?.value.orEmpty()
                 val foundInts = linkedMapOf<String, Long>()
-                for (oid in subtreeOids) {
-                    walkSubtree(socket, address, port, community.ifBlank { "public" }, oid, 8).forEach { vb ->
-                        val v = (vb.value as? BerValue.IntVal)?.value
-                        if (v != null) foundInts[vb.oid] = v
+                val foundStrings = linkedMapOf<String, String>()
+
+                fun walkList(oids: List<String>) {
+                    for (oid in oids) {
+                        walkSubtree(socket, address, port, comm, oid, maxItemsPerSubtree).forEach { vb ->
+                            when (val v = vb.value) {
+                                is BerValue.IntVal -> foundInts[vb.oid] = v.value
+                                is BerValue.StrVal -> if (v.value.isNotBlank()) foundStrings[vb.oid] = v.value.trim()
+                                else -> {}
+                            }
+                        }
                     }
                 }
+
+                val matched = if (preferMatchedVendorProfile) {
+                    SnmpVendorProfiles.matchProfile(sysDescr, sysName)
+                } else {
+                    null
+                }
+                if (matched != null && matched.vendor != SnmpRadioVendor.OPENWRT) {
+                    walkList(matched.allSubtreeOids)
+                    // Fallback to the full caller list only if the matched OEM OIDs returned no RSSI/values
+                    if (foundInts.isEmpty()) {
+                        val remaining = subtreeOids.filterNot { it in matched.allSubtreeOids }
+                        walkList(remaining)
+                    }
+                } else {
+                    walkList(subtreeOids)
+                }
+
                 SnmpRadioProbe(
                     reachable = true,
                     sysName = sysName.ifBlank { targetHost },
                     sysDescr = sysDescr,
                     valuesByOid = foundInts,
+                    stringsByOid = foundStrings,
                     responseMs = (System.currentTimeMillis() - t0).coerceAtLeast(1L)
                 )
             }

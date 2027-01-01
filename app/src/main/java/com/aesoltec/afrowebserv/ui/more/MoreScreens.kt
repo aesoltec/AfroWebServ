@@ -61,11 +61,21 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.aesoltec.afrowebserv.R
+import androidx.compose.material.icons.filled.Contrast
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.FilterChipDefaults
+import androidx.compose.material3.Switch
+import androidx.compose.material3.SwitchDefaults
+import androidx.compose.runtime.getValue
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.aesoltec.afrowebserv.ui.theme.AppThemeMode
 import com.aesoltec.afrowebserv.ui.theme.AfroBackground
 import com.aesoltec.afrowebserv.ui.theme.AfroGreenPrimary
 import com.aesoltec.afrowebserv.ui.theme.AfroOutline
 import com.aesoltec.afrowebserv.ui.theme.AfroTextInk
 import com.aesoltec.afrowebserv.ui.theme.AfroTextMuted
+import com.aesoltec.afrowebserv.ui.theme.LocalAfroPalette
+import com.aesoltec.afrowebserv.ui.theme.ThemeController
 
 const val TEL1 = "+22654947878"
 const val TEL2 = "+22678010590"
@@ -92,10 +102,14 @@ fun PlusHubScreen(
     onOpenMission: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
+    val context = LocalContext.current
+    val palette = LocalAfroPalette.current
+    val currentThemeMode by ThemeController.modeFlow.collectAsStateWithLifecycle()
+
     LazyColumn(
         modifier = modifier
             .fillMaxSize()
-            .background(AfroBackground)
+            .background(palette.background)
             .statusBarsPadding()
             .testTag("plus_hub_screen"),
         contentPadding = PaddingValues(16.dp),
@@ -106,13 +120,83 @@ fun PlusHubScreen(
                 Text(
                     text = "Plus d'Informations",
                     style = MaterialTheme.typography.headlineMedium,
-                    color = AfroTextInk
+                    color = palette.textInk
                 )
                 Text(
                     text = "AfroWebServ v${BuildConfig.VERSION_NAME} • AESOLTEC AFRIQUE",
                     style = MaterialTheme.typography.bodyMedium,
-                    color = AfroTextMuted
+                    color = palette.textMuted
                 )
+            }
+        }
+
+        item {
+            Card(
+                shape = RoundedCornerShape(16.dp),
+                colors = CardDefaults.cardColors(containerColor = palette.surface),
+                border = androidx.compose.foundation.BorderStroke(palette.cardBorderWidth, palette.outline),
+                modifier = Modifier.fillMaxWidth().testTag("card_amoled_theme_settings")
+            ) {
+                Column(
+                    modifier = Modifier.padding(14.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.Contrast,
+                            contentDescription = null,
+                            tint = palette.secondary,
+                            modifier = Modifier.size(24.dp)
+                        )
+                        Spacer(modifier = Modifier.width(12.dp))
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = "Mode AMOLED Plein Soleil",
+                                fontWeight = FontWeight.Bold,
+                                color = palette.textInk
+                            )
+                            Text(
+                                text = currentThemeMode.subtitle,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = palette.textMuted
+                            )
+                        }
+                        Switch(
+                            checked = currentThemeMode == AppThemeMode.AMOLED_SUNLIGHT,
+                            onCheckedChange = { enabled ->
+                                ThemeController.setMode(
+                                    context,
+                                    if (enabled) AppThemeMode.AMOLED_SUNLIGHT else AppThemeMode.LIGHT
+                                )
+                            },
+                            colors = SwitchDefaults.colors(
+                                checkedThumbColor = Color.Black,
+                                checkedTrackColor = palette.primary
+                            ),
+                            modifier = Modifier.testTag("switch_amoled_sunlight")
+                        )
+                    }
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        AppThemeMode.entries.forEach { mode ->
+                            FilterChip(
+                                selected = currentThemeMode == mode,
+                                onClick = { ThemeController.setMode(context, mode) },
+                                label = { Text(mode.label, fontSize = 11.sp, fontWeight = FontWeight.SemiBold) },
+                                colors = FilterChipDefaults.filterChipColors(
+                                    selectedContainerColor = palette.primary,
+                                    selectedLabelColor = palette.onPrimary
+                                ),
+                                modifier = Modifier.weight(1f).testTag("chip_theme_${mode.name}")
+                            )
+                        }
+                    }
+                }
             }
         }
 
@@ -548,10 +632,6 @@ fun LibresScreen(onNavigateBack: () -> Unit) {
             DocBlock(
                 title = "PHP",
                 body = "Sous licence PHP 3.01, accessible sur https://www.php.net."
-            )
-            DocBlock(
-                title = "Client MAC-Telnet",
-                body = "kamilakis/mactelnet, licence GPL-3.0, adapté pour les environnements mobiles."
             )
             Button(
                 onClick = {

@@ -17,10 +17,11 @@ data class SnmpRadioProfile(
     val rssiOids: List<String>,
     val noiseFloorOids: List<String> = emptyList(),
     val snrOids: List<String> = emptyList(),
-    val ccqOids: List<String> = emptyList()
+    val ccqOids: List<String> = emptyList(),
+    val stationNameOids: List<String> = emptyList()
 ) {
     val allSubtreeOids: List<String>
-        get() = (rssiOids + noiseFloorOids + snrOids + ccqOids).distinct()
+        get() = (rssiOids + noiseFloorOids + snrOids + ccqOids + stationNameOids).distinct()
 }
 
 data class SnmpRadioTelemetry(
@@ -38,9 +39,24 @@ data class SnmpRadioTelemetry(
         get() = snrDb ?: if (rssiDbm != null && noiseFloorDbm != null) (rssiDbm - noiseFloorDbm).coerceIn(0, 80) else null
 }
 
+data class SnmpRadioStation(
+    val vendor: SnmpRadioVendor,
+    val stationKey: String,
+    val stationName: String? = null,
+    val macAddress: String? = null,
+    val rssiDbm: Int,
+    val noiseFloorDbm: Int? = null,
+    val snrDb: Int? = null,
+    val ccqPct: Int? = null,
+    val sourceOid: String = ""
+) {
+    val computedSnrDb: Int?
+        get() = snrDb ?: if (noiseFloorDbm != null) (rssiDbm - noiseFloorDbm).coerceIn(0, 80) else null
+}
+
 /**
- * Registre partagé et multi-marques des profils OID radio SNMP (`INNOV-18`).
- * Consommé à la fois par `SnmpClient.pollRouter()` et `AntennaAlignmentEngine.fetchSnmpCpeSignal()`.
+ * Registre partagé et multi-marques des profils OID radio SNMP (`INNOV-18` + PtMP multi-stations).
+ * Consommé à la fois par `SnmpClient.pollRouter()` et `AntennaAlignmentEngine.fetchSnmpCpeStations()`.
  */
 object SnmpVendorProfiles {
 
@@ -52,7 +68,8 @@ object SnmpVendorProfiles {
             "1.3.6.1.4.1.41112.1.4.1.1.7"  // ubntWlRssi
         ),
         noiseFloorOids = listOf("1.3.6.1.4.1.41112.1.4.5.1.8"), // ubntStaNoiseFloor
-        ccqOids = listOf("1.3.6.1.4.1.41112.1.4.5.1.7") // ubntStaCcq
+        ccqOids = listOf("1.3.6.1.4.1.41112.1.4.5.1.7"),        // ubntStaCcq
+        stationNameOids = listOf("1.3.6.1.4.1.41112.1.4.5.1.2") // ubntStaName
     )
 
     val CAMBIUM_PROFILE = SnmpRadioProfile(
@@ -130,6 +147,7 @@ object SnmpVendorProfiles {
                 UBIQUITI_PROFILE.rssiOids.first(),
                 UBIQUITI_PROFILE.noiseFloorOids.first(),
                 UBIQUITI_PROFILE.ccqOids.first(),
+                UBIQUITI_PROFILE.stationNameOids.first(),
                 CAMBIUM_PROFILE.rssiOids.first(),
                 CAMBIUM_PROFILE.snrOids.first(),
                 MIMOSA_PROFILE.rssiOids.first(),
@@ -137,6 +155,115 @@ object SnmpVendorProfiles {
                 MIKROTIK_PROFILE.rssiOids.last()
             ).distinct()
         }
+    }
+
+    /**
+     * Extrait une adresse MAC lisible à partir d'un suffixe d'index OID SNMP
+     * (ex. Ubiquiti `5.0.21.109.1.2.3` ou `0.21.109.1.2.3` -> `00:15:6D:01:02:03`).
+     */
+    fun formatMacFromOidSuffix(suffix: String): String? {
+        if (suffix.isBlank()) return null
+        val parts = suffix.split(".").mapNotNull { it.toIntOrNull() }
+        val macBytes = when {
+            parts.size == 6 && parts.all { it in 0..255 } -> parts
+            parts.size == 7 && parts.drop(1).all { it in 0..255 } -> parts.drop(1)
+            else -> null
+        } ?: return null
+        return macBytes.joinToString(":") { b -> "%02X".format(Locale.US, b) }
+    }
+
+    private fun extractSuffix(oid: String, baseOids: List<String>): String? {
+        for (base in baseOids) {
+            val prefix = "$base."
+            if (oid.startsWith(prefix)) return oid.removePrefix(prefix)
+            if (oid == base) return ""
+        }
+        return null
+    }
+
+    /**
+     * Extrait **toutes** les stations radio exposées par un équipement SNMP (mode PtMP / secteur).
+     * Les métriques (RSSI, bruit, SNR, CCQ, nom de station) sont corrélées par suffixe d'index OID.
+     */
+    fun parseAllRadioStations(
+        valuesByOid: Map<String, Long>,
+        stringsByOid: Map<String, String> = emptyMap(),
+        sysDescr: String = "",
+        sysName: String = ""
+    ): List<SnmpRadioStation> {
+        if (valuesByOid.isEmpty()) return emptyList()
+
+        val matchedProfile = matchProfile(sysDescr, sysName)
+        val probeOrder = if (matchedProfile != null) {
+            listOf(matchedProfile) + ALL_PROFILES.filterNot { it.vendor == matchedProfile.vendor }
+        } else {
+            ALL_PROFILES
+        }
+
+        for (profile in probeOrder) {
+            val rssiBySuffix = linkedMapOf<String, Pair<Int, String>>()
+            val noiseBySuffix = mutableMapOf<String, Int>()
+            val snrBySuffix = mutableMapOf<String, Int>()
+            val ccqBySuffix = mutableMapOf<String, Int>()
+            val nameBySuffix = mutableMapOf<String, String>()
+
+            valuesByOid.forEach { (oid, value) ->
+                val rssiSuffix = extractSuffix(oid, profile.rssiOids)
+                if (rssiSuffix != null && value in -120L..-10L) {
+                    rssiBySuffix.putIfAbsent(rssiSuffix, value.toInt() to oid)
+                }
+                val noiseSuffix = extractSuffix(oid, profile.noiseFloorOids)
+                if (noiseSuffix != null && value in -130L..-50L) {
+                    noiseBySuffix.putIfAbsent(noiseSuffix, value.toInt())
+                }
+                val snrSuffix = extractSuffix(oid, profile.snrOids)
+                if (snrSuffix != null && value in 0L..80L) {
+                    snrBySuffix.putIfAbsent(snrSuffix, value.toInt())
+                }
+                val ccqSuffix = extractSuffix(oid, profile.ccqOids)
+                if (ccqSuffix != null && value in 0L..100L) {
+                    ccqBySuffix.putIfAbsent(ccqSuffix, value.toInt())
+                }
+            }
+
+            if (profile.stationNameOids.isNotEmpty()) {
+                stringsByOid.forEach { (oid, value) ->
+                    val nameSuffix = extractSuffix(oid, profile.stationNameOids)
+                    val clean = value.trim()
+                    if (nameSuffix != null && clean.isNotBlank()) {
+                        nameBySuffix.putIfAbsent(nameSuffix, clean)
+                    }
+                }
+            }
+
+            if (rssiBySuffix.isNotEmpty()) {
+                val stations = rssiBySuffix.entries.mapIndexed { idx, (suffix, rssiPair) ->
+                    val (rssiDbm, sourceOid) = rssiPair
+                    val mac = formatMacFromOidSuffix(suffix)
+                    val name = nameBySuffix[suffix]?.takeIf { it.isNotBlank() }
+                        ?: if (rssiBySuffix.size == 1 && sysName.isNotBlank()) {
+                            sysName
+                        } else {
+                            mac ?: "Station #${idx + 1}"
+                        }
+                    SnmpRadioStation(
+                        vendor = profile.vendor,
+                        stationKey = suffix.ifBlank { "scalar_$idx" },
+                        stationName = name,
+                        macAddress = mac,
+                        rssiDbm = rssiDbm,
+                        noiseFloorDbm = noiseBySuffix[suffix] ?: if (rssiBySuffix.size == 1) noiseBySuffix.values.firstOrNull() else null,
+                        snrDb = snrBySuffix[suffix] ?: if (rssiBySuffix.size == 1) snrBySuffix.values.firstOrNull() else null,
+                        ccqPct = ccqBySuffix[suffix] ?: if (rssiBySuffix.size == 1) ccqBySuffix.values.firstOrNull() else null,
+                        sourceOid = sourceOid
+                    )
+                }.sortedByDescending { it.rssiDbm }
+
+                return stations
+            }
+        }
+
+        return emptyList()
     }
 
     fun parseRadioTelemetry(

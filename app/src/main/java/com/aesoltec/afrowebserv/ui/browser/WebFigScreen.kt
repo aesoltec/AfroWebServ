@@ -148,13 +148,15 @@ fun WebFigScreen(
         resolvedTargetUrl = target
     }
 
-    BackHandler {
+    val navigateBackOrClose: () -> Unit = {
         if (webViewInstance?.canGoBack() == true) {
             webViewInstance?.goBack()
         } else {
             onClose()
         }
     }
+
+    BackHandler(onBack = navigateBackOrClose)
 
     val isLocalMikhmon = remember(initialUrl, urlText) {
         val u = urlText.ifBlank { initialUrl }
@@ -184,7 +186,7 @@ fun WebFigScreen(
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     OutlinedButton(
-                        onClick = onClose,
+                        onClick = navigateBackOrClose,
                         shape = RoundedCornerShape(16.dp),
                         colors = ButtonDefaults.outlinedButtonColors(
                             containerColor = Color.White,
@@ -194,9 +196,9 @@ fun WebFigScreen(
                         contentPadding = PaddingValues(horizontal = 6.dp),
                         modifier = Modifier.weight(1f).height(48.dp).testTag("btn_webfig_close")
                     ) {
-                        Icon(Icons.Default.Home, contentDescription = null, modifier = Modifier.size(16.dp))
+                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = null, modifier = Modifier.size(16.dp))
                         Spacer(modifier = Modifier.width(4.dp))
-                        Text("Accueil", fontSize = 12.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
+                        Text("Retour", fontSize = 12.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
                     }
                     OutlinedButton(
                         onClick = { webViewInstance?.reload() },

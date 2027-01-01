@@ -71,6 +71,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.aesoltec.afrowebserv.data.mikhmon.MikhmonSite
 import com.aesoltec.afrowebserv.data.routeros.MikroTikScriptEngine
+import com.aesoltec.afrowebserv.data.routeros.RollbackCheckpoint
+import com.aesoltec.afrowebserv.data.routeros.SafeModeRollbackGuard
 import com.aesoltec.afrowebserv.data.routeros.SavedMikroTikScript
 import com.aesoltec.afrowebserv.data.routeros.ScriptAuditEntry
 import com.aesoltec.afrowebserv.data.routeros.ScriptExecutionMode
@@ -131,6 +133,9 @@ fun ScriptRunnerScreen(
     var liveLogLines by remember { mutableStateOf<List<String>>(emptyList()) }
     var statusBanner by remember { mutableStateOf<String?>(null) }
     var showDangerConfirm by remember { mutableStateOf(false) }
+    var autoRollbackEnabled by remember { mutableStateOf(true) }
+    var armedCheckpoint by remember { mutableStateOf<Pair<MikhmonSite, RollbackCheckpoint>?>(null) }
+    var isDisarmingRollback by remember { mutableStateOf(false) }
 
     // Vault & Audit state
     var savedScripts by remember { mutableStateOf(ScriptVaultStore.loadScripts(context)) }
@@ -181,6 +186,16 @@ fun ScriptRunnerScreen(
             val logAcc = liveLogLines.toMutableList()
 
             for (targetSite in targets) {
+                if (autoRollbackEnabled && !dryRun && targets.size == 1 && SafeModeRollbackGuard.isCriticalScript(scriptText)) {
+                    logAcc.add("🛡 Armement de l'auto-rollback (+${SafeModeRollbackGuard.DEFAULT_DELAY_MINUTES} min) sur ${targetSite.name}…")
+                    liveLogLines = logAcc.toList()
+                    val (cp, armMsg) = SafeModeRollbackGuard.armRollback(targetSite)
+                    logAcc.add(if (cp != null) "✓ $armMsg" else "⚠ $armMsg")
+                    liveLogLines = logAcc.toList()
+                    if (cp != null) {
+                        armedCheckpoint = targetSite to cp
+                    }
+                }
                 logAcc.add("▶ Cible : ${targetSite.name} (${targetSite.ip})")
                 liveLogLines = logAcc.toList()
 
@@ -522,6 +537,31 @@ fun ScriptRunnerScreen(
                                         }
                                     }
 
+                                    if (!dryRun && !runOnFleet && SafeModeRollbackGuard.isCriticalScript(scriptText)) {
+                                        Surface(
+                                            color = AfroWarningBg,
+                                            shape = RoundedCornerShape(10.dp),
+                                            modifier = Modifier.fillMaxWidth()
+                                        ) {
+                                            Row(
+                                                verticalAlignment = Alignment.CenterVertically,
+                                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
+                                            ) {
+                                                Checkbox(
+                                                    checked = autoRollbackEnabled,
+                                                    onCheckedChange = { autoRollbackEnabled = it },
+                                                    modifier = Modifier.testTag("chk_auto_rollback")
+                                                )
+                                                Text(
+                                                    text = "Safe Mode : armer un auto-rollback (+3 min) avant exécution critique",
+                                                    fontSize = 11.sp,
+                                                    fontWeight = FontWeight.SemiBold,
+                                                    color = AfroWarningText
+                                                )
+                                            }
+                                        }
+                                    }
+
                                     Button(
                                         onClick = {
                                             if (analysis.riskLevel == ScriptRiskLevel.HIGH && !dryRun) {
@@ -551,6 +591,52 @@ fun ScriptRunnerScreen(
                                                     selectedMode == ScriptExecutionMode.SYSTEM_SCRIPT -> "Déployer dans /system/script"
                                                     else -> "Exécuter sur le routeur"
                                                 },
+                                                fontWeight = FontWeight.Bold
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+                        }
+
+                        armedCheckpoint?.let { (armedSite, cp) ->
+                            item {
+                                Surface(
+                                    color = AfroWarningBg,
+                                    shape = RoundedCornerShape(12.dp),
+                                    modifier = Modifier.fillMaxWidth().testTag("card_armed_rollback")
+                                ) {
+                                    Column(
+                                        modifier = Modifier.padding(12.dp),
+                                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                                    ) {
+                                        Text(
+                                            text = "🛡 Auto-rollback actif sur ${armedSite.name} (+${cp.delayMinutes} min)",
+                                            fontWeight = FontWeight.Bold,
+                                            fontSize = 13.sp,
+                                            color = AfroWarningText
+                                        )
+                                        Text(
+                                            text = "Si le routeur reste joignable et conforme, confirmez pour annuler le scheduler « ${cp.schedulerName} » et nettoyer le checkpoint.",
+                                            fontSize = 11.sp,
+                                            color = AfroWarningText
+                                        )
+                                        Button(
+                                            onClick = {
+                                                isDisarmingRollback = true
+                                                scope.launch {
+                                                    val (ok, msg) = SafeModeRollbackGuard.disarmRollback(armedSite, cp)
+                                                    isDisarmingRollback = false
+                                                    statusBanner = if (ok) "✓ $msg" else "⚠ $msg"
+                                                    if (ok) armedCheckpoint = null
+                                                }
+                                            },
+                                            enabled = !isDisarmingRollback,
+                                            colors = ButtonDefaults.buttonColors(containerColor = AfroGreenPrimary),
+                                            modifier = Modifier.fillMaxWidth().height(48.dp).testTag("btn_disarm_rollback")
+                                        ) {
+                                            Text(
+                                                text = if (isDisarmingRollback) "Annulation en cours…" else "Confirmer & annuler l'auto-rollback",
                                                 fontWeight = FontWeight.Bold
                                             )
                                         }

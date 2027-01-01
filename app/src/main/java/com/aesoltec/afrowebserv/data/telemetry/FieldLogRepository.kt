@@ -17,6 +17,9 @@ class FieldLogRepository(private val dao: FieldMetricDao) {
 
     fun observePendingMetrics(): Flow<List<FieldMetricEntity>> = dao.getPendingMetrics()
 
+    suspend fun getPendingMetricsSnapshot(limit: Int = 200): List<FieldMetricEntity> =
+        dao.getPendingMetricsSnapshot(limit)
+
     suspend fun logAntennaMeasurement(
         siteId: String,
         siteName: String,

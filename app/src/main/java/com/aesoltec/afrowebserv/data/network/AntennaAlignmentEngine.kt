@@ -366,51 +366,68 @@ object AntennaAlignmentEngine {
         }
     }
 
-    suspend fun fetchSnmpCpeSignal(
+    suspend fun fetchSnmpCpeStations(
         host: String,
-        community: String = "public",
-        context: Context? = null
-    ): Pair<RadioLinkReading?, String?> = withContext(Dispatchers.IO) {
+        community: String = "public"
+    ): Pair<List<RadioLinkReading>, String?> = withContext(Dispatchers.IO) {
         val cleanHost = host.trim()
         if (cleanHost.isEmpty()) {
-            return@withContext null to "Saisissez l'IP de l'antenne, borne Wi-Fi ou passerelle."
+            return@withContext emptyList<RadioLinkReading>() to "Saisissez l'IP de l'antenne, borne Wi-Fi ou secteur AP."
         }
-        // Shared multi-vendor RF OID profiles (Ubiquiti airMAX, Cambium ePMP, Mimosa, OpenWrt, MikroTik)
+        // Multi-vendor RF OID profiles (Ubiquiti airMAX, Cambium ePMP, Mimosa, OpenWrt, MikroTik)
         val probe = SnmpClient.probeCustomOids(
             host = cleanHost,
             community = community.ifBlank { "public" },
-            subtreeOids = SnmpVendorProfiles.allRadioSubtreeOids()
+            subtreeOids = SnmpVendorProfiles.allRadioSubtreeOids(),
+            maxItemsPerSubtree = 32,
+            preferMatchedVendorProfile = true
         )
         if (!probe.reachable) {
-            return@withContext null to "SNMP injoignable sur $cleanHost:161 (communauté '${community.ifBlank { "public" }}'). Basculez sur « Wi-Fi Appareil » ou activez SNMP sur la CPE."
+            return@withContext emptyList<RadioLinkReading>() to "SNMP injoignable sur $cleanHost:161 (communauté '${community.ifBlank { "public" }}'). Basculez sur « Wi-Fi Appareil » ou activez SNMP sur la CPE/AP."
         }
 
-        val radio = SnmpVendorProfiles.parseRadioTelemetry(probe.valuesByOid, probe.sysDescr, probe.sysName)
-        val rssiCandidate = radio?.rssiDbm
-        val ccqCandidate = radio?.ccqPct
-
-        val localWifi = context?.let { readDeviceWifiSignal(it) }
-        val finalRssi = rssiCandidate ?: localWifi?.rssiDbm
-        if (finalRssi == null) {
-            return@withContext null to "${probe.sysName} joignable en SNMP (${probe.responseMs} ms), mais aucune OID RSSI radio exposée."
-        }
-
-        val reading = RadioLinkReading(
-            id = "snmp_$cleanHost",
-            sourceMode = SignalSourceMode.SNMP_CPE,
-            targetName = probe.sysName.ifBlank { cleanHost },
-            macOrBssid = cleanHost,
-            interfaceName = radio?.vendor?.label ?: "SNMP (${probe.responseMs} ms)",
-            rssiDbm = finalRssi,
-            snrDb = radio?.computedSnrDb ?: localWifi?.snrDb,
-            noiseFloorDbm = radio?.noiseFloorDbm,
-            txCcq = ccqCandidate,
-            txRate = if (rssiCandidate != null) "MIB RF" else (localWifi?.txRate ?: "SNMP"),
-            rxRate = "${probe.responseMs} ms RTT",
-            channelInfo = probe.sysDescr.lineSequence().firstOrNull()?.take(36) ?: "SNMP v2c",
-            uptime = "En ligne",
-            timestampMs = System.currentTimeMillis()
+        val stations = SnmpVendorProfiles.parseAllRadioStations(
+            valuesByOid = probe.valuesByOid,
+            stringsByOid = probe.stringsByOid,
+            sysDescr = probe.sysDescr,
+            sysName = probe.sysName
         )
-        reading to null
+        if (stations.isEmpty()) {
+            return@withContext emptyList<RadioLinkReading>() to "${probe.sysName} joignable en SNMP (${probe.responseMs} ms), mais aucune OID RSSI radio exposée. Aucun repli sur le Wi-Fi du téléphone pour éviter toute mesure trompeuse."
+        }
+
+        val now = System.currentTimeMillis()
+        val descrShort = probe.sysDescr.lineSequence().firstOrNull()?.take(36) ?: "SNMP v2c"
+        val readings = stations.map { sta ->
+            val displayTarget = sta.stationName?.takeIf { it.isNotBlank() }
+                ?: sta.macAddress
+                ?: probe.sysName.ifBlank { cleanHost }
+            RadioLinkReading(
+                id = "snmp_${cleanHost}_${sta.stationKey}",
+                sourceMode = SignalSourceMode.SNMP_CPE,
+                targetName = displayTarget,
+                macOrBssid = sta.macAddress ?: cleanHost,
+                interfaceName = sta.vendor.label,
+                rssiDbm = sta.rssiDbm,
+                snrDb = sta.computedSnrDb,
+                noiseFloorDbm = sta.noiseFloorDbm,
+                txCcq = sta.ccqPct,
+                txRate = if (stations.size > 1) "PtMP · ${stations.size} sta." else "MIB RF",
+                rxRate = "${probe.responseMs} ms RTT",
+                channelInfo = descrShort,
+                uptime = "En ligne",
+                timestampMs = now
+            )
+        }
+        readings to null
+    }
+
+    suspend fun fetchSnmpCpeSignal(
+        host: String,
+        community: String = "public",
+        @Suppress("UNUSED_PARAMETER") context: Context? = null
+    ): Pair<RadioLinkReading?, String?> {
+        val (stations, err) = fetchSnmpCpeStations(host = host, community = community)
+        return stations.firstOrNull() to err
     }
 }

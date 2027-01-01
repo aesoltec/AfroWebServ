@@ -1,6 +1,7 @@
 package com.aesoltec.afrowebserv.data.routeros
 
 import android.content.Context
+import com.aesoltec.afrowebserv.data.security.KeystorePrefsCrypto
 import com.aesoltec.afrowebserv.data.util.CsvUtils
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -86,8 +87,17 @@ object RouterBackupEngine {
         "system_users" to "/user/print"
     )
 
+    const val DEFAULT_MAX_SNAPSHOTS_PER_ROUTER = 10
+
     private fun backupRoot(context: Context): File {
         return File(context.filesDir, "router_backups").apply { mkdirs() }
+    }
+
+    private fun pruneOldSnapshots(dir: File, maxKeep: Int = DEFAULT_MAX_SNAPSHOTS_PER_ROUTER) {
+        val files = dir.listFiles { f -> f.isFile && f.name.endsWith(".rsc") }
+            ?.sortedByDescending { it.lastModified() }
+            ?: return
+        files.drop(maxKeep.coerceAtLeast(1)).forEach { runCatching { it.delete() } }
     }
 
     private fun safeKey(raw: String): String {
@@ -201,13 +211,19 @@ object RouterBackupEngine {
 
             val dir = File(backupRoot(context), safeKey(routerKey)).apply { mkdirs() }
             val file = File(dir, "snapshot_$stamp.rsc")
-            file.writeText(sb.toString(), Charsets.UTF_8)
+            val encryptedPayload = runCatching {
+                KeystorePrefsCrypto.encrypt(sb.toString())
+            }.getOrElse { err ->
+                return@withContext false to "Échec du chiffrement local (Keystore) : ${err.message}"
+            }
+            file.writeText(encryptedPayload, Charsets.UTF_8)
+            pruneOldSnapshots(dir, DEFAULT_MAX_SNAPSHOTS_PER_ROUTER)
 
             val encNote = if (alsoSaveOnRouter) {
                 if (encryptedBackup) " + backup .backup chiffré (aes-sha256) créé sur le routeur."
                 else " + backup .backup créé sur le routeur."
             } else ""
-            true to "Sauvegarde enregistrée (${file.name}, ${file.length()} o)$encNote"
+            true to "Sauvegarde locale chiffrée enregistrée (${file.name}, ${file.length()} o)$encNote"
         } catch (e: Exception) {
             false to "Erreur backup : ${e.message}"
         } finally {
@@ -524,8 +540,20 @@ object RouterBackupEngine {
         if (meta.file.exists()) meta.file.delete()
     }
 
-    fun readSnapshot(meta: BackupSnapshotMeta): String {
-        return runCatching { meta.file.readText(Charsets.UTF_8) }.getOrDefault("")
+    fun readSnapshot(meta: BackupSnapshotMeta): String = readSnapshotFile(meta.file)
+
+    /**
+     * Reads a local `.rsc` snapshot file, transparently decrypting `ENC1:` Keystore-encrypted
+     * payloads while preserving backward compatibility with legacy plaintext `.rsc` files.
+     */
+    fun readSnapshotFile(file: File): String {
+        val raw = runCatching { file.readText(Charsets.UTF_8) }.getOrDefault("")
+        if (raw.isEmpty()) return ""
+        return if (KeystorePrefsCrypto.isEncryptedValue(raw)) {
+            KeystorePrefsCrypto.decrypt(raw).orEmpty()
+        } else {
+            raw
+        }
     }
 
     /**

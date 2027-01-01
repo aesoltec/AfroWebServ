@@ -29,6 +29,7 @@ import androidx.compose.material.icons.filled.CloudDone
 import androidx.compose.material.icons.filled.CloudQueue
 import androidx.compose.material.icons.filled.Code
 import androidx.compose.material.icons.filled.DeleteOutline
+import androidx.compose.material.icons.filled.Description
 import androidx.compose.material.icons.filled.DoneAll
 import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.Storage
@@ -102,6 +103,7 @@ fun FieldLogScreen(
     val context = LocalContext.current
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
     var showClearDialog by remember { mutableStateOf(false) }
+    var showHandoverDialog by remember { mutableStateOf(false) }
 
     BackHandler { onNavigateBack() }
 
@@ -294,6 +296,28 @@ fun FieldLogScreen(
                                 Text("Marquer synchro", fontWeight = FontWeight.Bold, fontSize = 12.sp)
                             }
                         }
+
+                        OutlinedButton(
+                            onClick = { showHandoverDialog = true },
+                            colors = ButtonDefaults.outlinedButtonColors(
+                                containerColor = Color.White.copy(alpha = 0.14f),
+                                contentColor = Color.White
+                            ),
+                            border = BorderStroke(1.dp, Color.White.copy(alpha = 0.7f)),
+                            shape = RoundedCornerShape(12.dp),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(48.dp)
+                                .testTag("btn_field_log_handover_pv")
+                        ) {
+                            Icon(Icons.Default.Description, contentDescription = null, modifier = Modifier.size(18.dp))
+                            Spacer(modifier = Modifier.width(8.dp))
+                            Text(
+                                text = "Générer le PV de Réception (PDF / .zip + .rsc)",
+                                fontWeight = FontWeight.Bold,
+                                fontSize = 12.sp
+                            )
+                        }
                     }
                 }
             }
@@ -437,6 +461,13 @@ fun FieldLogScreen(
                     }
                 }
             }
+        )
+    }
+
+    if (showHandoverDialog) {
+        SiteHandoverDialog(
+            metrics = uiState.filteredMetrics.ifEmpty { uiState.allMetrics },
+            onDismiss = { showHandoverDialog = false }
         )
     }
 }
