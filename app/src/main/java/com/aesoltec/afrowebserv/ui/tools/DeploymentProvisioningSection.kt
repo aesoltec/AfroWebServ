@@ -8,6 +8,8 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -379,6 +381,7 @@ fun DeploymentProvisioningSection(
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun ProvisioningCommandConfigDialog(
     initial: LinuxProvisioningConfig,
@@ -422,20 +425,20 @@ private fun ProvisioningCommandConfigDialog(
                     color = LocalAfroPalette.current.textMuted
                 )
 
-                Row(
+                FlowRow(
                     modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(4.dp)
                 ) {
                     ProvisioningPreset.entries.forEach { item ->
                         FilterChip(
                             selected = preset == item,
                             onClick = { preset = item },
-                            label = { Text(item.labelFr, fontSize = 11.sp, maxLines = 1) },
+                            label = { Text(item.labelFr, fontSize = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis) },
                             colors = FilterChipDefaults.filterChipColors(
                                 selectedContainerColor = AfroGreenPrimary,
                                 selectedLabelColor = Color.White
-                            ),
-                            modifier = Modifier.weight(1f)
+                            )
                         )
                     }
                 }
@@ -451,10 +454,11 @@ private fun ProvisioningCommandConfigDialog(
                         OutlinedTextField(
                             value = packagesList,
                             onValueChange = { packagesList = it },
-                            label = { Text("Liste des paquets APT") },
-                            placeholder = { Text("curl dnsutils jq openssl") },
+                            label = { Text("Liste des paquets APT", maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                            placeholder = { Text("curl dnsutils jq openssl", maxLines = 1, overflow = TextOverflow.Ellipsis) },
                             minLines = 2,
                             maxLines = 4,
+                            shape = RoundedCornerShape(12.dp),
                             modifier = Modifier.fillMaxWidth()
                         )
                     }
@@ -462,9 +466,10 @@ private fun ProvisioningCommandConfigDialog(
                         OutlinedTextField(
                             value = scriptPath,
                             onValueChange = { scriptPath = it },
-                            label = { Text("Chemin du script sur le serveur") },
-                            placeholder = { Text("~/setup_tools.sh") },
+                            label = { Text("Chemin du script sur le serveur", maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                            placeholder = { Text("~/setup_tools.sh", maxLines = 1, overflow = TextOverflow.Ellipsis) },
                             singleLine = true,
+                            shape = RoundedCornerShape(12.dp),
                             modifier = Modifier.fillMaxWidth()
                         )
                     }
@@ -472,10 +477,11 @@ private fun ProvisioningCommandConfigDialog(
                         OutlinedTextField(
                             value = customCommand,
                             onValueChange = { customCommand = it },
-                            label = { Text("Commande SSH de provisionnement") },
-                            placeholder = { Text("sudo apt update && sudo apt install -y ...") },
+                            label = { Text("Commande SSH de provisionnement", maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                            placeholder = { Text("sudo apt update && sudo apt install -y ...", maxLines = 1, overflow = TextOverflow.Ellipsis) },
                             minLines = 3,
                             maxLines = 5,
+                            shape = RoundedCornerShape(12.dp),
                             modifier = Modifier.fillMaxWidth()
                         )
                     }
@@ -484,9 +490,10 @@ private fun ProvisioningCommandConfigDialog(
                 OutlinedTextField(
                     value = timeoutStr,
                     onValueChange = { timeoutStr = it.filter { ch -> ch.isDigit() } },
-                    label = { Text("Délai maximal SSH (secondes, 30–300)") },
+                    label = { Text("Délai maximal SSH (secondes, 30–300)", maxLines = 1, overflow = TextOverflow.Ellipsis) },
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                     singleLine = true,
+                    shape = RoundedCornerShape(12.dp),
                     modifier = Modifier.fillMaxWidth()
                 )
 

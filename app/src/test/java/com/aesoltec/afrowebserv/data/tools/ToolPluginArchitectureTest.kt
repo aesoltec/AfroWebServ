@@ -1,5 +1,7 @@
 package com.aesoltec.afrowebserv.data.tools
 
+import com.aesoltec.afrowebserv.data.security.assessment.ScopePolicyValidator
+import com.aesoltec.afrowebserv.data.security.assessment.ScopeValidationResult
 import com.aesoltec.afrowebserv.ui.tools.HelpJsonExamples
 import com.sun.net.httpserver.HttpServer
 import kotlinx.coroutines.runBlocking
@@ -326,5 +328,102 @@ class ToolPluginArchitectureTest {
             scriptPath = "../../etc/passwd"
         )
         assertTrue(badScript.validate() != null)
+    }
+
+    @Test
+    fun nativeHttpAuditBlocksOutOfScopeRedirects() = runBlocking {
+        val server = HttpServer.create(InetSocketAddress(InetAddress.getByName("127.0.0.1"), 0), 0)
+        val port = server.address.port
+        server.createContext("/start") { exchange ->
+            exchange.responseHeaders.add("Location", "http://169.254.169.254/latest/meta-data/")
+            exchange.sendResponseHeaders(302, -1)
+            exchange.close()
+        }
+        server.start()
+        try {
+            val tool = ToolDefinition(
+                id = "test_http_redirect",
+                name = "Test Redirect",
+                category = ToolCategory.WEB_API,
+                description = "Test",
+                executionMode = ExecutionMode.NATIVE_KOTLIN,
+                nativeAction = "http_tls_headers",
+                commandTemplate = "native-http-tls --url {{url}}",
+                outputFormat = OutputFormat.JSON,
+                requiresScopeAuthorization = true
+            )
+            val initialUrl = "http://127.0.0.1:$port/start"
+            val executor = NativeDiagnosticExecutor { rawTarget, scope, confirmed, resolveDns ->
+                if (rawTarget == initialUrl) {
+                    ScopeValidationResult(allowed = true, normalizedTarget = "127.0.0.1", matchedRule = "test-initial")
+                } else {
+                    ScopePolicyValidator.validateTarget(rawTarget, scope, confirmed, resolveDns)
+                }
+            }
+            val result = executor.execute(
+                tool = tool,
+                validatedParams = mapOf(
+                    "url" to initialUrl,
+                    "timeout_ms" to "4000",
+                    "follow_redirects" to "true"
+                ),
+                scopePolicy = null,
+                authorizationConfirmed = true
+            )
+            assertEquals(ToolRunStatus.FAILED, result.status)
+            assertTrue(result.errorMessage.orEmpty().contains("Redirection bloquée"))
+        } finally {
+            server.stop(0)
+        }
+    }
+
+    @Test
+    fun portParserNormalizesWhitespaceAndRepoRejectsInvalidProfiles() {
+        assertEquals(
+            listOf(8000, 8001, 8002, 8003, 443),
+            ToolParameterValidator.parsePortList("8000 - 8003, 443")
+        )
+
+        val badBinary = """
+            {
+              "id": "bad_bin",
+              "name": "Bad Bin",
+              "category": "SYSTEME",
+              "description": "Test",
+              "executionMode": "LOCAL_BINARY_ARM64",
+              "binaryName": "../sh",
+              "commandTemplate": "sh -c id"
+            }
+        """.trimIndent()
+        assertTrue(ToolProfileRepository.validateToolDefinition(badBinary).isFailure)
+
+        val badNativeAction = """
+            {
+              "id": "bad_native",
+              "name": "Bad Native",
+              "category": "WEB_API",
+              "description": "Test",
+              "executionMode": "NATIVE_KOTLIN",
+              "nativeAction": "unknown_action",
+              "commandTemplate": "noop"
+            }
+        """.trimIndent()
+        assertTrue(ToolProfileRepository.validateToolDefinition(badNativeAction).isFailure)
+
+        val badRegex = """
+            {
+              "id": "bad_regex",
+              "name": "Bad Regex",
+              "category": "SYSTEME",
+              "description": "Test",
+              "executionMode": "REMOTE_SSH",
+              "commandTemplate": "id",
+              "outputFormat": "REGEX_LINES",
+              "regexRules": [
+                { "pattern": "[unclosed", "title": "Oops", "severity": "LOW" }
+              ]
+            }
+        """.trimIndent()
+        assertTrue(ToolProfileRepository.validateToolDefinition(badRegex).isFailure)
     }
 }

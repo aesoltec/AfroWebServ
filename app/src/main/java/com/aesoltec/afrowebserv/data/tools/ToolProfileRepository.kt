@@ -159,7 +159,10 @@ class ToolProfileRepository(private val context: Context) {
         private const val MAX_SOURCE_FILE_BYTES = 20 * 1024 * 1024
         private const val MAX_JSON_ENTRY_BYTES = 512 * 1024
         private const val MAX_ZIP_JSON_ENTRIES = 100
+        private const val MAX_ZIP_TOTAL_ENTRIES = 500
         private val ID_REGEX = Regex("^[a-zA-Z0-9_-]{2,64}$")
+        private val SAFE_BINARY_NAME_REGEX = Regex("^lib[a-zA-Z0-9_-]+\\.so$")
+        private val SUPPORTED_NATIVE_ACTIONS = setOf("http_tls_headers", "tcp_dns_inventory")
 
         private val sharedJson = Json {
             ignoreUnknownKeys = true
@@ -191,6 +194,40 @@ class ToolProfileRepository(private val context: Context) {
                 return Result.failure(
                     IllegalArgumentException("Nom et modèle de commande obligatoires pour « ${parsed.id} ».")
                 )
+            }
+            if (parsed.timeoutSeconds !in 5..300) {
+                return Result.failure(
+                    IllegalArgumentException("timeoutSeconds hors plage (5..300 s) pour « ${parsed.id} ».")
+                )
+            }
+            if (parsed.executionMode == ExecutionMode.NATIVE_KOTLIN && parsed.nativeAction !in SUPPORTED_NATIVE_ACTIONS) {
+                return Result.failure(
+                    IllegalArgumentException("nativeAction non reconnue « ${parsed.nativeAction} » pour « ${parsed.id} ».")
+                )
+            }
+            if (parsed.executionMode == ExecutionMode.LOCAL_BINARY_ARM64 && !SAFE_BINARY_NAME_REGEX.matches(parsed.binaryName.trim())) {
+                return Result.failure(
+                    IllegalArgumentException("binaryName invalide « ${parsed.binaryName} » (attendu : lib*.so dans jniLibs).")
+                )
+            }
+            if (parsed.resultFilePath.contains("..")) {
+                return Result.failure(
+                    IllegalArgumentException("resultFilePath interdit (..) pour « ${parsed.id} ».")
+                )
+            }
+            parsed.parameters.forEach { param ->
+                if (param.validationRegex.isNotBlank() && runCatching { Regex(param.validationRegex) }.isFailure) {
+                    return Result.failure(
+                        IllegalArgumentException("Expression régulière invalide sur le paramètre « ${param.key} ».")
+                    )
+                }
+            }
+            parsed.regexRules.forEach { rule ->
+                if (runCatching { Regex(rule.pattern) }.isFailure) {
+                    return Result.failure(
+                        IllegalArgumentException("Expression régulière invalide dans regexRules : « ${rule.pattern} ».")
+                    )
+                }
             }
             return Result.success(parsed)
         }
@@ -259,10 +296,16 @@ class ToolProfileRepository(private val context: Context) {
             skipped: MutableList<String>
         ) {
             var jsonEntryCount = 0
+            var totalEntryCount = 0
             runCatching {
                 ZipInputStream(ByteArrayInputStream(zipBytes)).use { zis ->
                     var entry = zis.nextEntry
                     while (entry != null) {
+                        totalEntryCount++
+                        if (totalEntryCount > MAX_ZIP_TOTAL_ENTRIES) {
+                            skipped += "$archiveName : trop d'entrées dans l'archive (> $MAX_ZIP_TOTAL_ENTRIES)"
+                            break
+                        }
                         val entryName = entry.name.orEmpty()
                         if (!entry.isDirectory && isAllowedZipJsonEntry(entryName)) {
                             jsonEntryCount++
@@ -326,14 +369,9 @@ class ToolProfileRepository(private val context: Context) {
             internalToolsDir: File?
         ) {
             val safeFileName = "$toolId.json"
-            if (externalCustomToolsDir != null) {
-                if (!externalCustomToolsDir.exists()) externalCustomToolsDir.mkdirs()
-                File(externalCustomToolsDir, safeFileName).writeText(rawJson, Charsets.UTF_8)
-            }
-            if (internalToolsDir != null) {
-                if (!internalToolsDir.exists()) internalToolsDir.mkdirs()
-                File(internalToolsDir, safeFileName).writeText(rawJson, Charsets.UTF_8)
-            }
+            val targetDir = externalCustomToolsDir ?: internalToolsDir ?: return
+            if (!targetDir.exists()) targetDir.mkdirs()
+            File(targetDir, safeFileName).writeText(rawJson, Charsets.UTF_8)
         }
 
         private fun isAllowedZipJsonEntry(entryName: String): Boolean {

@@ -280,6 +280,7 @@ fun ServerManagerScreen(
                                 onValueChange = { if (it.length <= 5) portInput = it.filter { c -> c.isDigit() } },
                                 label = { Text("Port HTTP", maxLines = 1, overflow = TextOverflow.Ellipsis) },
                                 singleLine = true,
+                                shape = RoundedCornerShape(12.dp),
                                 modifier = Modifier.weight(1f)
                             )
                             Button(
@@ -544,6 +545,7 @@ fun ServerManagerScreen(
                 OutlinedTextField(
                     value = editingContent,
                     onValueChange = { editingContent = it },
+                    shape = RoundedCornerShape(12.dp),
                     modifier = Modifier.fillMaxWidth().height(260.dp),
                     textStyle = androidx.compose.ui.text.TextStyle(
                         fontFamily = JetBrainsMonoFontFamily,
@@ -583,6 +585,7 @@ fun ServerManagerScreen(
                     onValueChange = { fileName = it },
                     label = { Text("Nom (ex: index.html, style.css)", maxLines = 1, overflow = TextOverflow.Ellipsis) },
                     singleLine = true,
+                    shape = RoundedCornerShape(12.dp),
                     modifier = Modifier.fillMaxWidth()
                 )
             },

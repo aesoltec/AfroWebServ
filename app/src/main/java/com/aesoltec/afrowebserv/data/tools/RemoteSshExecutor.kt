@@ -3,6 +3,8 @@ package com.aesoltec.afrowebserv.data.tools
 import android.content.Context
 import android.util.Base64
 import com.aesoltec.afrowebserv.data.security.assessment.AuditScopePolicy
+import com.aesoltec.afrowebserv.data.security.assessment.SarifAndReportExporter
+import com.aesoltec.afrowebserv.data.security.assessment.ScopePolicyValidator
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
@@ -79,6 +81,45 @@ class RemoteSshExecutor(
             )
         }
 
+        if (tool.requiresScopeAuthorization) {
+            if (!authorizationConfirmed) {
+                val msg = "Confirmation explicite d'autorisation requise avant tout contrôle."
+                appendConsole("[ERREUR] $msg")
+                _executionState.update {
+                    it.copy(status = ToolRunStatus.FAILED, errorMessage = msg, finishedAtMs = System.currentTimeMillis())
+                }
+                return@withContext ToolExecutionResult(
+                    status = ToolRunStatus.FAILED,
+                    rawOutput = "",
+                    consoleLog = _executionState.value.consoleLines.joinToString("\n"),
+                    errorMessage = msg
+                )
+            }
+            val scopedTarget = validatedParams["url"]?.takeIf { it.isNotBlank() }
+                ?: validatedParams["target"]?.takeIf { it.isNotBlank() }
+            if (scopedTarget != null) {
+                val scopeCheck = ScopePolicyValidator.validateTarget(
+                    rawTarget = scopedTarget,
+                    scope = scopePolicy,
+                    explicitAuthorizationConfirmed = authorizationConfirmed,
+                    resolveDns = false
+                )
+                if (!scopeCheck.allowed) {
+                    val msg = scopeCheck.rejectionReason ?: "Cible hors périmètre autorisé."
+                    appendConsole("[ERREUR] $msg")
+                    _executionState.update {
+                        it.copy(status = ToolRunStatus.FAILED, errorMessage = msg, finishedAtMs = System.currentTimeMillis())
+                    }
+                    return@withContext ToolExecutionResult(
+                        status = ToolRunStatus.FAILED,
+                        rawOutput = "",
+                        consoleLog = _executionState.value.consoleLines.joinToString("\n"),
+                        errorMessage = msg
+                    )
+                }
+            }
+        }
+
         ensureBouncyCastleTailProvider()
 
         val client = SSHClient(DefaultConfig())
@@ -139,16 +180,18 @@ class RemoteSshExecutor(
                     val outJob = async(Dispatchers.IO) {
                         cmd.inputStream.bufferedReader(Charsets.UTF_8).useLines { lines ->
                             lines.forEach { line ->
-                                stdoutBuilder.append(line).append('\n')
-                                appendConsole(line)
+                                val safeLine = SarifAndReportExporter.redactSecrets(line)
+                                stdoutBuilder.append(safeLine).append('\n')
+                                appendConsole(safeLine)
                             }
                         }
                     }
                     val errJob = async(Dispatchers.IO) {
                         cmd.errorStream.bufferedReader(Charsets.UTF_8).useLines { lines ->
                             lines.forEach { line ->
-                                stderrBuilder.append(line).append('\n')
-                                appendConsole("[stderr] $line")
+                                val safeLine = SarifAndReportExporter.redactSecrets(line)
+                                stderrBuilder.append(safeLine).append('\n')
+                                appendConsole("[stderr] $safeLine")
                             }
                         }
                     }
@@ -161,35 +204,45 @@ class RemoteSshExecutor(
             var downloadedPath: String? = null
             val renderedResultPath = CommandTemplateBuilder.renderPathTemplate(tool.resultFilePath, validatedParams)
             if (renderedResultPath.isNotBlank() && !cancelledByUser) {
+                require(!renderedResultPath.contains("..")) { "Chemin SFTP interdit (..)." }
                 _executionState.update { it.copy(progress = 0.85f) }
                 appendConsole("[SFTP] Téléchargement du fichier résultat : $renderedResultPath…")
                 val outDir = File(context.filesDir, "tool_artifacts").apply { mkdirs() }
-                val safeName = File(renderedResultPath).name.ifBlank { "${tool.id}_result.txt" }
+                val safeName = File(renderedResultPath).name
+                    .replace("..", "")
+                    .replace('/', '_')
+                    .ifBlank { "${tool.id}_result.txt" }
                 val localFile = File(outDir, "${System.currentTimeMillis()}_$safeName")
                 client.newSFTPClient().use { sftp ->
+                    val attrs = sftp.stat(renderedResultPath)
+                    require(attrs.size <= MAX_SFTP_DOWNLOAD_BYTES) {
+                        "Fichier SFTP trop volumineux (${attrs.size} octets > 5 Mo)."
+                    }
                     sftp.get(renderedResultPath, localFile.absolutePath)
                 }
                 downloadedPath = localFile.absolutePath
                 appendConsole("[SFTP] Fichier rapatrié (${localFile.length()} octets).")
             }
 
-            val rawOutput = buildString {
-                if (stdoutBuilder.isNotEmpty()) append(stdoutBuilder.toString().trimEnd())
-                if (stderrBuilder.isNotEmpty()) {
-                    if (isNotEmpty()) append("\n")
-                    append(stderrBuilder.toString().trimEnd())
-                }
-                if (downloadedPath != null) {
-                    val artifactFile = File(downloadedPath)
-                    if (artifactFile.exists() && artifactFile.length() <= 512_000L) {
-                        val content = runCatching { artifactFile.readText(Charsets.UTF_8) }.getOrNull().orEmpty()
-                        if (content.isNotBlank()) {
-                            if (isNotEmpty()) append("\n")
-                            append(content)
+            val rawOutput = SarifAndReportExporter.redactSecrets(
+                buildString {
+                    if (stdoutBuilder.isNotEmpty()) append(stdoutBuilder.toString().trimEnd())
+                    if (stderrBuilder.isNotEmpty()) {
+                        if (isNotEmpty()) append("\n")
+                        append(stderrBuilder.toString().trimEnd())
+                    }
+                    if (downloadedPath != null) {
+                        val artifactFile = File(downloadedPath)
+                        if (artifactFile.exists() && artifactFile.length() <= 512_000L) {
+                            val content = runCatching { artifactFile.readText(Charsets.UTF_8) }.getOrNull().orEmpty()
+                            if (content.isNotBlank()) {
+                                if (isNotEmpty()) append("\n")
+                                append(content)
+                            }
                         }
                     }
                 }
-            }
+            )
 
             val finishedMs = System.currentTimeMillis()
             val status = when {
@@ -282,5 +335,9 @@ class RemoteSshExecutor(
         _executionState.update { current ->
             current.copy(consoleLines = (current.consoleLines + line).takeLast(1500))
         }
+    }
+
+    companion object {
+        private const val MAX_SFTP_DOWNLOAD_BYTES = 5L * 1024L * 1024L
     }
 }

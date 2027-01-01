@@ -1,5 +1,6 @@
 package com.aesoltec.afrowebserv.ui.tools
 
+import android.content.ActivityNotFoundException
 import android.content.Intent
 import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -10,6 +11,8 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -135,14 +138,7 @@ fun ToolPluginsScreen(
         contract = ActivityResultContracts.OpenDocument()
     ) { uri ->
         if (uri != null) {
-            val raw = runCatching {
-                context.contentResolver.openInputStream(uri)?.bufferedReader(Charsets.UTF_8)?.use { it.readText() }
-            }.getOrNull()
-            if (raw != null) {
-                viewModel.importCustomProfileJson(raw)
-            } else {
-                onShowToast("Impossible de lire le fichier JSON sélectionné.")
-            }
+            viewModel.importCustomProfileUri(uri)
         }
     }
 
@@ -178,7 +174,11 @@ fun ToolPluginsScreen(
                 coroutineScope.launch {
                     val intent = viewModel.buildPdfShareIntent()
                     if (intent != null) {
-                        context.startActivity(Intent.createChooser(intent, "Partager le rapport PDF"))
+                        try {
+                            context.startActivity(Intent.createChooser(intent, "Partager le rapport PDF"))
+                        } catch (_: ActivityNotFoundException) {
+                            onShowToast("Aucune application disponible pour partager le PDF.")
+                        }
                     } else {
                         onShowToast("Aucun rapport structuré à exporter.")
                     }
@@ -485,6 +485,7 @@ fun ToolPluginsScreen(
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun ToolPluginCard(
     tool: ToolDefinition,
@@ -525,7 +526,10 @@ private fun ToolPluginCard(
                 Spacer(Modifier.height(4.dp))
                 Text(tool.description, fontSize = 12.sp, lineHeight = 16.sp, color = AfroTextMuted, maxLines = 3, overflow = TextOverflow.Ellipsis)
                 Spacer(Modifier.height(8.dp))
-                Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
                     BadgeChip(tool.category.displayName, accent)
                     BadgeChip(tool.executionMode.badgeLabel, modeColor(tool.executionMode))
                     BadgeChip(tool.outputFormat.displayName, AfroTextMuted)
@@ -539,6 +543,7 @@ private fun ToolPluginCard(
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun HistoryExecutionCard(
     entry: ToolExecutionEntity,
@@ -574,7 +579,10 @@ private fun HistoryExecutionCard(
                     color = AfroTextMuted
                 )
                 Spacer(Modifier.height(6.dp))
-                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
                     BadgeChip("Score ${entry.scorePercent}/100", scoreColor)
                     BadgeChip("${entry.findingsCount} constat(s)", AfroInfo)
                     BadgeChip(entry.status, AfroTextMuted)
@@ -619,51 +627,57 @@ internal fun SshProfileConfigDialog(
                 OutlinedTextField(
                     value = host,
                     onValueChange = { host = it },
-                    label = { Text("Hôte / IP Linux") },
-                    placeholder = { Text("192.168.10.20") },
+                    label = { Text("Hôte / IP Linux", maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                    placeholder = { Text("192.168.10.20", maxLines = 1, overflow = TextOverflow.Ellipsis) },
                     singleLine = true,
+                    shape = RoundedCornerShape(12.dp),
                     modifier = Modifier.fillMaxWidth()
                 )
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     OutlinedTextField(
                         value = portStr,
                         onValueChange = { portStr = it.filter { ch -> ch.isDigit() } },
-                        label = { Text("Port") },
+                        label = { Text("Port", maxLines = 1, overflow = TextOverflow.Ellipsis) },
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                         singleLine = true,
+                        shape = RoundedCornerShape(12.dp),
                         modifier = Modifier.weight(0.35f)
                     )
                     OutlinedTextField(
                         value = username,
                         onValueChange = { username = it },
-                        label = { Text("Utilisateur") },
+                        label = { Text("Utilisateur", maxLines = 1, overflow = TextOverflow.Ellipsis) },
                         singleLine = true,
+                        shape = RoundedCornerShape(12.dp),
                         modifier = Modifier.weight(0.65f)
                     )
                 }
                 OutlinedTextField(
                     value = privateKeyPem,
                     onValueChange = { privateKeyPem = it },
-                    label = { Text("Clé privée SSH (OpenSSH / PEM)") },
-                    placeholder = { Text("-----BEGIN OPENSSH PRIVATE KEY-----") },
+                    label = { Text("Clé privée SSH (OpenSSH / PEM)", maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                    placeholder = { Text("-----BEGIN OPENSSH PRIVATE KEY-----", maxLines = 1, overflow = TextOverflow.Ellipsis) },
                     minLines = 3,
                     maxLines = 5,
+                    shape = RoundedCornerShape(12.dp),
                     modifier = Modifier.fillMaxWidth()
                 )
                 OutlinedTextField(
                     value = passphrase,
                     onValueChange = { passphrase = it },
-                    label = { Text("Phrase secrète (optionnelle)") },
+                    label = { Text("Phrase secrète (optionnelle)", maxLines = 1, overflow = TextOverflow.Ellipsis) },
                     visualTransformation = PasswordVisualTransformation(),
                     singleLine = true,
+                    shape = RoundedCornerShape(12.dp),
                     modifier = Modifier.fillMaxWidth()
                 )
                 OutlinedTextField(
                     value = fingerprint,
                     onValueChange = { fingerprint = it },
-                    label = { Text("Empreinte hôte SHA256 (TOFU auto si vide)") },
-                    placeholder = { Text("SHA256:...") },
+                    label = { Text("Empreinte hôte SHA256 (TOFU auto si vide)", maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                    placeholder = { Text("SHA256:...", maxLines = 1, overflow = TextOverflow.Ellipsis) },
                     singleLine = true,
+                    shape = RoundedCornerShape(12.dp),
                     modifier = Modifier.fillMaxWidth()
                 )
             }

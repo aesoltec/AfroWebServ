@@ -61,4 +61,4 @@
 -dontwarn org.slf4j.**
 -dontwarn java.lang.management.**
 -dontwarn javax.naming.**
-
+-dontwarn sun.security.x509.X509Key

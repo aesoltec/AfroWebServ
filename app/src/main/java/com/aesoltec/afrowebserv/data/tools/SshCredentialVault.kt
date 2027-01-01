@@ -45,6 +45,22 @@ class SshCredentialVault(context: Context) {
     }
 
     fun save(config: SshConnectionConfig) {
+        val newHost = config.host.trim()
+        val newPort = config.port.coerceIn(1, 65535)
+        val oldHost = prefs.getString(KEY_HOST, "").orEmpty().trim()
+        val oldPort = prefs.getInt(KEY_PORT, 22)
+        val oldFingerprint = prefs.getString(KEY_HOST_FINGERPRINT, "").orEmpty().trim()
+        val requestedFingerprint = config.expectedHostFingerprintSha256.trim()
+
+        val effectiveFingerprint = if (
+            (newHost != oldHost || newPort != oldPort) &&
+            requestedFingerprint == oldFingerprint
+        ) {
+            ""
+        } else {
+            requestedFingerprint
+        }
+
         val encKey = if (config.privateKeyPem.isNotBlank()) {
             KeystorePrefsCrypto.encrypt(config.privateKeyPem.trim())
         } else ""
@@ -53,12 +69,12 @@ class SshCredentialVault(context: Context) {
         } else ""
 
         prefs.edit()
-            .putString(KEY_HOST, config.host.trim())
-            .putInt(KEY_PORT, config.port.coerceIn(1, 65535))
+            .putString(KEY_HOST, newHost)
+            .putInt(KEY_PORT, newPort)
             .putString(KEY_USER, config.username.trim())
             .putString(KEY_PRIV_KEY_ENC, encKey)
             .putString(KEY_PASSPHRASE_ENC, encPass)
-            .putString(KEY_HOST_FINGERPRINT, config.expectedHostFingerprintSha256.trim())
+            .putString(KEY_HOST_FINGERPRINT, effectiveFingerprint)
             .apply()
     }
 

@@ -31,7 +31,7 @@ class ToolHistoryRepository(context: Context) {
 
         val safeRaw = SarifAndReportExporter.redactSecrets(result.rawOutput).take(48_000)
         val reportJson = json.encodeToString(report)
-        val paramsJson = json.encodeToString(parameters)
+        val paramsJson = SarifAndReportExporter.redactSecrets(json.encodeToString(parameters))
 
         dao.insert(
             ToolExecutionEntity(

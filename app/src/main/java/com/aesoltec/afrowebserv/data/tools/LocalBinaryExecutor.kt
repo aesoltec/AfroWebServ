@@ -2,6 +2,8 @@ package com.aesoltec.afrowebserv.data.tools
 
 import android.content.Context
 import com.aesoltec.afrowebserv.data.security.assessment.AuditScopePolicy
+import com.aesoltec.afrowebserv.data.security.assessment.SarifAndReportExporter
+import com.aesoltec.afrowebserv.data.security.assessment.ScopePolicyValidator
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
@@ -48,13 +50,34 @@ class LocalBinaryExecutor(private val context: Context) : ToolExecutor {
         )
 
         try {
+            if (tool.requiresScopeAuthorization) {
+                if (!authorizationConfirmed) {
+                    throw SecurityException("Confirmation explicite d'autorisation requise avant tout contrôle.")
+                }
+                val scopedTarget = validatedParams["url"]?.takeIf { it.isNotBlank() }
+                    ?: validatedParams["target"]?.takeIf { it.isNotBlank() }
+                if (scopedTarget != null) {
+                    val scopeCheck = ScopePolicyValidator.validateTarget(
+                        rawTarget = scopedTarget,
+                        scope = scopePolicy,
+                        explicitAuthorizationConfirmed = authorizationConfirmed,
+                        resolveDns = true
+                    )
+                    if (!scopeCheck.allowed) {
+                        throw SecurityException(scopeCheck.rejectionReason ?: "Cible hors périmètre autorisé.")
+                    }
+                }
+            }
+
             val binaryFile = resolveSafeNativeBinary(tool.binaryName)
             val templateArgv = CommandTemplateBuilder.buildLocalArgv(tool.commandTemplate, validatedParams)
-            val finalArgv = if (templateArgv.isEmpty()) {
-                listOf(binaryFile.absolutePath)
-            } else {
-                listOf(binaryFile.absolutePath) + templateArgv.drop(1)
-            }
+            val trimmedFirst = templateArgv.firstOrNull().orEmpty()
+            val dropsLeadingBinaryToken = trimmedFirst == binaryFile.name ||
+                trimmedFirst == tool.binaryName.trim() ||
+                trimmedFirst.endsWith("/${binaryFile.name}") ||
+                trimmedFirst == "php" && binaryFile.name == "libphp.so"
+            val effectiveArgs = if (dropsLeadingBinaryToken) templateArgv.drop(1) else templateArgv
+            val finalArgv = listOf(binaryFile.absolutePath) + effectiveArgs
 
             appendConsole("[ARM64] Lancement : ${binaryFile.name} (${finalArgv.size - 1} argument(s))")
             val workDir = File(context.cacheDir, "tool_workdir").apply { mkdirs() }
@@ -75,16 +98,18 @@ class LocalBinaryExecutor(private val context: Context) : ToolExecutor {
                 val outReader = async(Dispatchers.IO) {
                     process.inputStream.bufferedReader(Charsets.UTF_8).useLines { lines ->
                         lines.forEach { line ->
-                            stdoutBuilder.append(line).append('\n')
-                            appendConsole(line)
+                            val safeLine = SarifAndReportExporter.redactSecrets(line)
+                            stdoutBuilder.append(safeLine).append('\n')
+                            appendConsole(safeLine)
                         }
                     }
                 }
                 val errReader = async(Dispatchers.IO) {
                     process.errorStream.bufferedReader(Charsets.UTF_8).useLines { lines ->
                         lines.forEach { line ->
-                            stderrBuilder.append(line).append('\n')
-                            appendConsole("[stderr] $line")
+                            val safeLine = SarifAndReportExporter.redactSecrets(line)
+                            stderrBuilder.append(safeLine).append('\n')
+                            appendConsole("[stderr] $safeLine")
                         }
                     }
                 }
@@ -104,13 +129,15 @@ class LocalBinaryExecutor(private val context: Context) : ToolExecutor {
 
             val exitCode = process.exitValue()
             val finishedMs = System.currentTimeMillis()
-            val combinedOutput = buildString {
-                append(stdoutBuilder.toString().trimEnd())
-                if (stderrBuilder.isNotEmpty()) {
-                    if (isNotEmpty()) append("\n")
-                    append(stderrBuilder.toString().trimEnd())
+            val combinedOutput = SarifAndReportExporter.redactSecrets(
+                buildString {
+                    append(stdoutBuilder.toString().trimEnd())
+                    if (stderrBuilder.isNotEmpty()) {
+                        if (isNotEmpty()) append("\n")
+                        append(stderrBuilder.toString().trimEnd())
+                    }
                 }
-            }
+            )
 
             val status = when {
                 cancelledByUser -> ToolRunStatus.CANCELLED

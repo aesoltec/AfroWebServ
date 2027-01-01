@@ -1366,3 +1366,18 @@ Les fonctionnalités actuelles couvrent déjà Mikhmon local, l’API RouterOS, 
   - Périmètre strictement défensif confirmé (aucune requête réseau, aucun payload ni exploitation active).
   - Suite recommandée : découper `SecurityAssessmentViewModel.kt` (`ARCH-03`, désormais > 2 180 l.) pour alléger sa maintenance.
 
+#### [2027-01-01] — Audit & Compilation : Catalogue **Profils d'Outils Dynamiques** (Natif, ARM64, SSH, Déploiement & Room v3)
+- **Périmètre audité** : `data/tools/*`, `ui/tools/*`, `assets/tools/*.json`, `data/storage/AfroLocalDatabase.kt` (v3, `MIGRATION_2_3`), `ToolExecutionDao.kt`, `ToolExecutionEntities.kt`, `proguard-rules.pro`, `OutilsScreen.kt`, `ServerManagerScreen.kt`, `navigation/*` et `home/*`.
+- **Correctifs appliqués** :
+  - `data/tools/NativeDiagnosticExecutor.kt` : réutilisation d'un client HTTP partagé (`baseClient`), suppression des retours/sauts de ligne et blocage des en-têtes `Host`/`Proxy-Authorization`, et validation explicite de chaque redirection HTTP (`max 5` sauts) par `ScopePolicyValidator` avant toute connexion sortante.
+  - `data/tools/LocalBinaryExecutor.kt` & `data/tools/RemoteSshExecutor.kt` : contrôle du mandat d'autorisation et du périmètre avant exécution, suppression sûre du premier token de commande uniquement s'il correspond au binaire, contrôle de taille SFTP maximal (5 Mo) et garde anti-traversée de chemin, ainsi que masquage des secrets dans les journaux console et sorties brutes.
+  - `data/tools/SshCredentialVault.kt` : réinitialisation automatique de l'empreinte TOFU si l'hôte ou le port SSH est modifié sans nouvelle empreinte explicite.
+  - `data/tools/ToolProfileRepository.kt`, `data/tools/ToolPluginModels.kt` & `data/tools/ToolHistoryRepository.kt` : durcissement de `validateToolDefinition` (plage `timeoutSeconds`, `nativeAction`, nommage `lib*.so`, regex compilables, anti-`..`), plafond anti-saturation sur les archives ZIP (`500` entrées max), stockage unifié sans fantômes, normalisation des espaces dans les plages de ports (`8000 - 8010`), et masquage des paramètres dans l'historique Room.
+  - `ui/tools/ToolPluginsViewModel.kt`, `ToolPluginsCatalogScreen.kt`, `ToolExecutionScreen.kt`, `DeploymentProvisioningSection.kt`, `ServerManagerScreen.kt` & `OutilsScreen.kt` : correction de la condition de course sur l'arrêt (`stopExecution`), import JSON déplacé hors du thread UI (`importCustomProfileUri`), gestion `ActivityNotFoundException` au partage PDF, passage des rangées de badges/puces en `FlowRow`, uniformisation `RoundedCornerShape(12.dp)` + libellés `maxLines = 1` ellipsés sur tous les champs `OutlinedTextField`, et correction du mot-clé `sgbd`.
+  - `app/proguard-rules.pro` : ajout de `-dontwarn sun.security.x509.X509Key` pour le bon passage de R8 avec `sshj`/`eddsa` en release.
+  - `app/src/test/java/com/aesoltec/afrowebserv/data/tools/ToolPluginArchitectureTest.kt` : ajout de tests sur le blocage des redirections hors périmètre, les plages de ports avec espaces et le rejet des profils JSON invalides.
+- **Vérifications exécutées** :
+  - Tests unitaires (`./gradlew :app:testDebugUnitTest --console=plain`) : **OK — 155/155 tests passés** (0 échec, 0 erreur, 0 ignoré).
+  - Build debug (`./gradlew :app:assembleDebug --console=plain`) : **OK** — `apk/AfroWebServ-v10.21.apk` (**15 Mo**).
+  - Build release R8 (`./gradlew :app:assembleRelease --console=plain`) : **OK** (R8 + `lintVitalRelease` validés).
+

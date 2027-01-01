@@ -275,8 +275,9 @@ object ToolParameterValidator {
     }
 
     fun parsePortList(spec: String): List<Int> {
+        val normalizedSpec = spec.replace(Regex("\\s*-\\s*"), "-")
         val result = linkedSetOf<Int>()
-        for (rawToken in spec.split(',', ';', ' ')) {
+        for (rawToken in normalizedSpec.split(',', ';', ' ')) {
             val token = rawToken.trim()
             if (token.isEmpty()) continue
             if (token.contains('-')) {
@@ -294,6 +295,7 @@ object ToolParameterValidator {
                 val port = token.toIntOrNull() ?: return emptyList()
                 if (port !in 1..65535) return emptyList()
                 result += port
+                if (result.size > 256) return result.toList()
             }
         }
         return result.toList()

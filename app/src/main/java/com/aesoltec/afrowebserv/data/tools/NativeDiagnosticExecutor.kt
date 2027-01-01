@@ -2,6 +2,7 @@ package com.aesoltec.afrowebserv.data.tools
 
 import com.aesoltec.afrowebserv.data.security.assessment.AuditScopePolicy
 import com.aesoltec.afrowebserv.data.security.assessment.ScopePolicyValidator
+import com.aesoltec.afrowebserv.data.security.assessment.ScopeValidationResult
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -43,7 +44,12 @@ internal data class NativeDiagnosticJsonPayload(
  * Moteur 1 : Diagnostic réseau et HTTP/TLS natif en Kotlin pur (OkHttp + Coroutines + Socket).
  * Fonctionne sans root et valide chaque cible via [ScopePolicyValidator] avant connexion.
  */
-class NativeDiagnosticExecutor : ToolExecutor {
+class NativeDiagnosticExecutor(
+    private val targetValidator: (String, AuditScopePolicy?, Boolean, Boolean) -> ScopeValidationResult =
+        { rawTarget, scope, confirmed, resolveDns ->
+            ScopePolicyValidator.validateTarget(rawTarget, scope, confirmed, resolveDns)
+        }
+) : ToolExecutor {
 
     private val _executionState = MutableStateFlow(ToolExecutionState())
     override val executionState: StateFlow<ToolExecutionState> = _executionState.asStateFlow()
@@ -155,11 +161,11 @@ class NativeDiagnosticExecutor : ToolExecutor {
 
         appendConsole("[SCOPE] Validation du périmètre pour $url…")
         if (tool.requiresScopeAuthorization) {
-            val scopeCheck = ScopePolicyValidator.validateTarget(
-                rawTarget = url,
-                scope = scopePolicy,
-                explicitAuthorizationConfirmed = authorizationConfirmed,
-                resolveDns = true
+            val scopeCheck = targetValidator(
+                url,
+                scopePolicy,
+                authorizationConfirmed,
+                true
             )
             if (!scopeCheck.allowed) {
                 throw SecurityException(scopeCheck.rejectionReason ?: "Cible refusée par la politique de périmètre.")
@@ -168,86 +174,126 @@ class NativeDiagnosticExecutor : ToolExecutor {
         }
 
         _executionState.update { it.copy(progress = 0.25f) }
-        val client = OkHttpClient.Builder()
+        val client = baseClient.newBuilder()
             .connectTimeout(timeoutMs, TimeUnit.MILLISECONDS)
             .readTimeout(timeoutMs, TimeUnit.MILLISECONDS)
-            .followRedirects(followRedirects)
-            .followSslRedirects(followRedirects)
+            .followRedirects(false)
+            .followSslRedirects(false)
             .build()
 
-        val reqBuilder = Request.Builder()
-            .url(url)
-            .header("User-Agent", "AfroWebServ-Diagnostic/1.0")
+        var sanitizedHeader: Pair<String, String>? = null
         if (customHeader.contains(':')) {
-            val name = customHeader.substringBefore(':').trim()
-            val value = customHeader.substringAfter(':').trim()
-            if (name.isNotBlank() && !name.equals("Authorization", true) && !name.equals("Cookie", true)) {
-                reqBuilder.header(name, value)
+            val name = customHeader.substringBefore(':').replace("\r", "").replace("\n", "").trim()
+            val value = customHeader.substringAfter(':').replace("\r", "").replace("\n", "").trim()
+            val blocked = name.equals("Authorization", true) ||
+                name.equals("Cookie", true) ||
+                name.equals("Host", true) ||
+                name.equals("Proxy-Authorization", true)
+            if (name.isNotBlank() && !blocked) {
+                sanitizedHeader = name to value
             }
         }
 
         appendConsole("[HTTP] Envoi requête GET vers $url (redirections=$followRedirects)…")
         val findings = mutableListOf<ToolParsedFinding>()
+        var currentUrl = url
         var finalUrl = url
         var code = 0
+        var hop = 0
+        val maxRedirects = 5
 
-        client.newCall(reqBuilder.build()).execute().use { response ->
-            code = response.code
-            finalUrl = response.request.url.toString()
-            appendConsole("[HTTP] Réponse $code ${response.message} · URL finale : $finalUrl")
-            _executionState.update { it.copy(progress = 0.6f) }
+        while (true) {
+            val reqBuilder = Request.Builder()
+                .url(currentUrl)
+                .header("User-Agent", "AfroWebServ-Diagnostic/1.0")
+            sanitizedHeader?.let { (name, value) -> reqBuilder.header(name, value) }
 
-            findings += ToolParsedFinding(
-                title = "Statut HTTP $code (${response.protocol})",
-                severity = if (code in 200..399) FindingSeverity.INFO else FindingSeverity.LOW,
-                details = "URL finale : $finalUrl · Durée estimée : ${response.receivedResponseAtMillis - response.sentRequestAtMillis} ms"
-            )
+            val response = client.newCall(reqBuilder.build()).execute()
+            val redirectLocation = response.header("Location")
+            val isRedirect = response.code in listOf(301, 302, 303, 307, 308)
 
-            // TLS inspection
-            val handshake = response.handshake
-            if (handshake == null) {
-                if (finalUrl.startsWith("http://", ignoreCase = true)) {
-                    findings += ToolParsedFinding(
-                        title = "Connexion HTTP en clair (sans TLS)",
-                        severity = FindingSeverity.CRITICAL,
-                        details = "Le service répond sans chiffrement TLS sur $finalUrl.",
-                        recommendation = "Activer HTTPS (TLS 1.2/1.3) et rediriger le port 80 vers 443."
-                    )
-                    appendConsole("[TLS] ALERTE : Trafic non chiffré (HTTP).")
+            if (followRedirects && isRedirect && !redirectLocation.isNullOrBlank() && hop < maxRedirects) {
+                val resolvedUrl = response.request.url.resolve(redirectLocation)?.toString()
+                response.close()
+                if (resolvedUrl.isNullOrBlank()) {
+                    throw SecurityException("Redirection HTTP invalide ou malformée.")
                 }
-            } else {
-                val tlsName = handshake.tlsVersion.javaName
-                val cipher = handshake.cipherSuite.javaName
-                appendConsole("[TLS] Version=$tlsName · Suite=$cipher")
-                val weakTls = tlsName.contains("1.0") || tlsName.contains("1.1") || tlsName.contains("SSL")
-                findings += ToolParsedFinding(
-                    title = "Poignée de main TLS ($tlsName)",
-                    severity = if (weakTls) FindingSeverity.CRITICAL else FindingSeverity.INFO,
-                    details = "Protocole : $tlsName · Suite : $cipher",
-                    recommendation = if (weakTls) "Désactiver TLS 1.0/1.1 et n'autoriser que TLS 1.2 et TLS 1.3." else ""
-                )
-
-                val leafCert = handshake.peerCertificates.firstOrNull() as? X509Certificate
-                if (leafCert != null) {
-                    val daysLeft = ((leafCert.notAfter.time - System.currentTimeMillis()) / 86_400_000L)
-                    val certSev = when {
-                        daysLeft < 0 -> FindingSeverity.CRITICAL
-                        daysLeft <= 15 -> FindingSeverity.MEDIUM
-                        daysLeft <= 30 -> FindingSeverity.LOW
-                        else -> FindingSeverity.INFO
+                if (tool.requiresScopeAuthorization) {
+                    val hopCheck = targetValidator(
+                        resolvedUrl,
+                        scopePolicy,
+                        authorizationConfirmed,
+                        true
+                    )
+                    if (!hopCheck.allowed) {
+                        throw SecurityException(
+                            "Redirection bloquée par le périmètre : ${hopCheck.rejectionReason ?: resolvedUrl}"
+                        )
                     }
-                    appendConsole("[CERT] Sujet=${leafCert.subjectX500Principal.name} · Expiration dans $daysLeft j")
-                    findings += ToolParsedFinding(
-                        title = "Certificat X.509 (${if (daysLeft < 0) "Expiré" else "Valide $daysLeft j"})",
-                        severity = certSev,
-                        details = "Sujet : ${leafCert.subjectX500Principal.name} | Émetteur : ${leafCert.issuerX500Principal.name}",
-                        recommendation = if (daysLeft <= 30) "Renouveler le certificat TLS avant expiration." else ""
-                    )
                 }
+                hop++
+                appendConsole("[HTTP] Redirection #$hop -> $resolvedUrl")
+                currentUrl = resolvedUrl
+                continue
             }
 
-            // Security headers inspection
-            val headers = response.headers
+            response.use { finalResponse ->
+                code = finalResponse.code
+                finalUrl = finalResponse.request.url.toString()
+                appendConsole("[HTTP] Réponse $code ${finalResponse.message} · URL finale : $finalUrl")
+                _executionState.update { it.copy(progress = 0.6f) }
+
+                findings += ToolParsedFinding(
+                    title = "Statut HTTP $code (${finalResponse.protocol})",
+                    severity = if (code in 200..399) FindingSeverity.INFO else FindingSeverity.LOW,
+                    details = "URL finale : $finalUrl · Durée estimée : ${finalResponse.receivedResponseAtMillis - finalResponse.sentRequestAtMillis} ms"
+                )
+
+                // TLS inspection
+                val handshake = finalResponse.handshake
+                if (handshake == null) {
+                    if (finalUrl.startsWith("http://", ignoreCase = true)) {
+                        findings += ToolParsedFinding(
+                            title = "Connexion HTTP en clair (sans TLS)",
+                            severity = FindingSeverity.CRITICAL,
+                            details = "Le service répond sans chiffrement TLS sur $finalUrl.",
+                            recommendation = "Activer HTTPS (TLS 1.2/1.3) et rediriger le port 80 vers 443."
+                        )
+                        appendConsole("[TLS] ALERTE : Trafic non chiffré (HTTP).")
+                    }
+                } else {
+                    val tlsName = handshake.tlsVersion.javaName
+                    val cipher = handshake.cipherSuite.javaName
+                    appendConsole("[TLS] Version=$tlsName · Suite=$cipher")
+                    val weakTls = tlsName.contains("1.0") || tlsName.contains("1.1") || tlsName.contains("SSL")
+                    findings += ToolParsedFinding(
+                        title = "Poignée de main TLS ($tlsName)",
+                        severity = if (weakTls) FindingSeverity.CRITICAL else FindingSeverity.INFO,
+                        details = "Protocole : $tlsName · Suite : $cipher",
+                        recommendation = if (weakTls) "Désactiver TLS 1.0/1.1 et n'autoriser que TLS 1.2 et TLS 1.3." else ""
+                    )
+
+                    val leafCert = handshake.peerCertificates.firstOrNull() as? X509Certificate
+                    if (leafCert != null) {
+                        val daysLeft = ((leafCert.notAfter.time - System.currentTimeMillis()) / 86_400_000L)
+                        val certSev = when {
+                            daysLeft < 0 -> FindingSeverity.CRITICAL
+                            daysLeft <= 15 -> FindingSeverity.MEDIUM
+                            daysLeft <= 30 -> FindingSeverity.LOW
+                            else -> FindingSeverity.INFO
+                        }
+                        appendConsole("[CERT] Sujet=${leafCert.subjectX500Principal.name} · Expiration dans $daysLeft j")
+                        findings += ToolParsedFinding(
+                            title = "Certificat X.509 (${if (daysLeft < 0) "Expiré" else "Valide $daysLeft j"})",
+                            severity = certSev,
+                            details = "Sujet : ${leafCert.subjectX500Principal.name} | Émetteur : ${leafCert.issuerX500Principal.name}",
+                            recommendation = if (daysLeft <= 30) "Renouveler le certificat TLS avant expiration." else ""
+                        )
+                    }
+                }
+
+                // Security headers inspection
+                val headers = finalResponse.headers
             val isHttps = finalUrl.startsWith("https://", ignoreCase = true)
             if (isHttps) {
                 val hsts = headers["Strict-Transport-Security"]
@@ -356,6 +402,8 @@ class NativeDiagnosticExecutor : ToolExecutor {
                     )
                 }
             }
+            }
+            break
         }
 
         val critCount = findings.count { it.severity == FindingSeverity.CRITICAL }
@@ -382,11 +430,11 @@ class NativeDiagnosticExecutor : ToolExecutor {
 
         appendConsole("[SCOPE] Validation de la cible $target…")
         if (tool.requiresScopeAuthorization) {
-            val scopeCheck = ScopePolicyValidator.validateTarget(
-                rawTarget = target,
-                scope = scopePolicy,
-                explicitAuthorizationConfirmed = authorizationConfirmed,
-                resolveDns = true
+            val scopeCheck = targetValidator(
+                target,
+                scopePolicy,
+                authorizationConfirmed,
+                true
             )
             if (!scopeCheck.allowed) {
                 throw SecurityException(scopeCheck.rejectionReason ?: "Cible hors périmètre autorisé.")
@@ -513,5 +561,9 @@ class NativeDiagnosticExecutor : ToolExecutor {
         _executionState.update { current ->
             current.copy(consoleLines = (current.consoleLines + line).takeLast(1500))
         }
+    }
+
+    companion object {
+        private val baseClient = OkHttpClient()
     }
 }

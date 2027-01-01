@@ -253,7 +253,7 @@ fun OutilsScreen(
                 color = AfroGreenPrimary,
                 icon = Icons.Default.Terminal,
                 testTag = "tool_dynamic_plugins",
-                keywords = "plugin json outil ssh arm64 okhttp tls cookies sgbdd ad pdf",
+                keywords = "plugin json outil ssh arm64 okhttp tls cookies sgbd sql ad pdf",
                 onClick = onOpenToolPlugins
             ),
             CategorizedToolItem(

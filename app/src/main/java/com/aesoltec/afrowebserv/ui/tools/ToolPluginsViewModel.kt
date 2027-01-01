@@ -111,7 +111,7 @@ class ToolPluginsViewModel(application: Application) : AndroidViewModel(applicat
     }
 
     fun openTool(tool: ToolDefinition) {
-        stopExecution()
+        stopExecution(forceCancelJob = true)
         val defaults = tool.parameters.associate { it.key to it.defaultValue }
         _uiState.update {
             it.copy(
@@ -128,7 +128,7 @@ class ToolPluginsViewModel(application: Application) : AndroidViewModel(applicat
     }
 
     fun closeTool() {
-        stopExecution()
+        stopExecution(forceCancelJob = true)
         _uiState.update {
             it.copy(
                 activeTool = null,
@@ -239,10 +239,12 @@ class ToolPluginsViewModel(application: Application) : AndroidViewModel(applicat
         }
     }
 
-    fun stopExecution() {
+    fun stopExecution(forceCancelJob: Boolean = false) {
         activeExecutor?.stop()
-        executionJob?.cancel()
-        activeExecutor = null
+        if (forceCancelJob) {
+            executionJob?.cancel()
+            activeExecutor = null
+        }
     }
 
     fun saveSshConfig(config: SshConnectionConfig) {
@@ -281,6 +283,25 @@ class ToolPluginsViewModel(application: Application) : AndroidViewModel(applicat
         }
     }
 
+    fun importCustomProfileUri(uri: Uri) {
+        viewModelScope.launch {
+            val packResult = profileRepository.importPackFromUris(listOf(uri))
+            if (packResult.importedTools.isNotEmpty()) {
+                refreshProfiles()
+                val names = packResult.importedTools.joinToString(", ") { it.name }
+                _uiState.update {
+                    it.copy(bannerMessage = "Profil(s) importé(s) : $names.")
+                }
+            } else {
+                val reason = packResult.skippedEntries.firstOrNull()
+                    ?: "Impossible d'importer le fichier sélectionné."
+                _uiState.update {
+                    it.copy(bannerMessage = reason)
+                }
+            }
+        }
+    }
+
     fun openHistoryEntry(entry: ToolExecutionEntity) {
         val matchingTool = _uiState.value.tools.firstOrNull { it.id == entry.toolId }
             ?: ToolDefinition(
@@ -294,7 +315,11 @@ class ToolPluginsViewModel(application: Application) : AndroidViewModel(applicat
             )
 
         val decodedReport = historyRepository.decodeReport(entry)
-        val lines = entry.rawOutput.lines().ifEmpty { listOf("(Sortie vide)") }
+        val lines = if (entry.rawOutput.isBlank()) {
+            listOf("(Aucune sortie — statut ${entry.status})")
+        } else {
+            entry.rawOutput.lines()
+        }
         val status = runCatching { ToolRunStatus.valueOf(entry.status) }.getOrDefault(ToolRunStatus.COMPLETED)
 
         _uiState.update {
@@ -362,6 +387,6 @@ class ToolPluginsViewModel(application: Application) : AndroidViewModel(applicat
 
     override fun onCleared() {
         super.onCleared()
-        stopExecution()
+        stopExecution(forceCancelJob = true)
     }
 }

@@ -5,6 +5,8 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -91,7 +93,7 @@ import com.aesoltec.afrowebserv.ui.theme.AfroTextInk
 import com.aesoltec.afrowebserv.ui.theme.AfroTextMuted
 import java.util.Locale
 
-@OptIn(ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
 fun ToolExecutionScreen(
     tool: ToolDefinition,
@@ -427,7 +429,10 @@ fun ToolExecutionScreen(
                                         )
                                     }
                                 }
-                                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                FlowRow(
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                                ) {
                                     BadgeChip("${report.criticalCount} Critique", AfroError)
                                     BadgeChip("${report.mediumCount} Moyen", AfroOrange)
                                     BadgeChip("${report.lowCount} Faible", AfroInfo)
@@ -540,7 +545,13 @@ private fun DynamicParameterField(
                 value = value,
                 onValueChange = onValueChange,
                 enabled = enabled,
-                label = { Text(if (param.required) "${param.label} *" else param.label) },
+                label = {
+                    Text(
+                        text = if (param.required) "${param.label} *" else param.label,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                },
                 placeholder = if (param.placeholder.isNotBlank()) {
                     { Text(param.placeholder, maxLines = 1, overflow = TextOverflow.Ellipsis) }
                 } else null,
